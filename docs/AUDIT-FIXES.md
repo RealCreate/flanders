@@ -14,3 +14,4 @@ What changed in the rules, the network messages and the saves, so that old and n
 | A1.7 | `demolish` is refused during a battle (as `garrison_set` already was). | A history that demolished mid-battle replays with that refused. |
 | A1.10 | A robbed caravan's escort comes home (the goods are lost). | |
 | A1.7 | At the end of a battle, the archers of a tower or keep that fell and are still standing go back to the barracks. | |
+| A1.8 | Training needs healthy adults: at most `adults − sick − 1` recruits (-13 otherwise). | A history that trained from children replays with that refused. |

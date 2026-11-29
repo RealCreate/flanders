@@ -1294,7 +1294,7 @@ impl World {
         let best_tier = self.buildings.iter().filter(|b| b.kind == BARRACKS).map(|b| b.tier as i32).max();
         let Some(bt) = best_tier else { return -11 }; // no barracks
         if (bt as u8) < u.tier { return -12; }          // barracks too basic
-        if self.population < n.saturating_add(3) { return -13; }
+        if self.population < n.saturating_add(3) || self.adults().saturating_sub(self.sick) < n.saturating_add(1) { return -13; }   // recruits are healthy adults, and one stays behind (children were taken: audit A1.8)
         for &(r, c) in u.cost { if (self.stock[r as usize] as i64) < c as i64 * n as i64 { return -6; } }
         for &(r, c) in u.cost { self.stock[r as usize] -= c * n as i32; }
         self.enlist(n);

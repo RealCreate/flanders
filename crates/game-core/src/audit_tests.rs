@@ -49,3 +49,16 @@ fn a1_7_survivors_of_a_destroyed_tower_go_back_to_the_barracks() {
     assert!(w.battle.is_none(), "the raid is over");
     assert_eq!(w.army[1], 4, "the four survivors are back in the barracks");
 }
+
+/// A1.8: training took children: a fresh village of 3 children and 7 adults could train 7 spearmen, leaving no adults at all.
+#[test]
+fn a1_8_soldiers_are_trained_from_the_adults_only() {
+    let mut w = rich(); put_t(&mut w, BARRACKS, 0, 20.0, 10.0);
+    w.population = 10; w.children = 3; w.elders = 0; w.sick = 0;
+    assert_eq!(w.train(0, 7), -13, "seven would leave no adult");
+    assert_eq!(w.train(0, 6), 0, "six leave one");
+    assert!(w.adults() >= 1);
+    let mut w = rich(); put_t(&mut w, BARRACKS, 0, 20.0, 10.0);
+    w.population = 10; w.children = 3; w.elders = 0; w.sick = 2;
+    assert_eq!(w.train(0, 5), -13, "the sick are not recruits"); assert_eq!(w.train(0, 4), 0);
+}
