@@ -1,5 +1,5 @@
 import { cleanWorld, withWorld } from '../worldname';
-import { touchWording } from '../touchtext';
+import { touchHint, touchWording } from '../touchtext';
 import { dayPhase, clockText, nightFactor } from '../daycycle';
 import { HALF } from '../render/terrain';
 import { CATS, RES, defs, units, fmtCost, resIcon, KIND_ICON, LEVEL_TOOL, PLANT_TOOL, TIER_NAMES, tierName, type BuildingDef } from '../data';
@@ -137,6 +137,7 @@ const relWord = (r: number) => r >= 80 ? 'devoted' : r >= 50 ? 'friendly' : r >=
 
 import { parseWinter, winterTip, winterWarning, winterLines } from '../winter';
 /** Hints and notices are written for a mouse: on a phone or tablet (`body.mobile`, see device.ts) they name the touch gestures instead. */
+const isTouchUi = () => typeof document !== 'undefined' && document.body.classList.contains('mobile');
 const forTouch = (text: string) => typeof document !== 'undefined' && document.body.classList.contains('mobile') ? touchWording(text) : text;
 const SEASONS = ['Spring', 'Summer', 'Autumn', 'Winter'];
 const BUILDABLE = defs.filter(d => d.id !== 15).sort((a, b) => a.cat - b.cat || a.id - b.id);
@@ -231,7 +232,7 @@ export class UI {
     <div id="build-results">
       <div class="cards" id="cards"></div>
       <div id="build-empty" hidden><p class="muted">No matching buildings or tools.</p><button type="button" id="build-reset" class="chip">Search all categories</button></div>
-      <p id="build-help" class="muted">Pick a building, then click the ground. <b>R</b> rotates, <b>Esc</b> cancels. Buildings level the ground beneath them and clear the trees.</p>
+      <p id="build-help" class="muted">Pick a building, then click the ground.<span class="kbd-only"> <b>R</b> rotates, <b>Esc</b> cancels.</span> Buildings level the ground beneath them and clear the trees.</p>
     </div>
   </section>
   <section class="pane" id="pane-army">
@@ -240,7 +241,7 @@ export class UI {
     <p class="muted" id="army-info"></p>
     <div class="sect"><h3>Field armies</h3>
       <div id="det-list" class="armies"></div>
-      <p class="muted tiny">Click an army's banner (or press <b>Tab</b>) to select it, then <b>right-click</b> the ground to march. <b>G</b> halts it, <b>B</b> sends it home. Armies walk round buildings, fell trees in their way and bridge or ferry over water.</p>
+      <p class="muted tiny">Click an army's banner<span class="kbd-only"> (or press <b>Tab</b>)</span> to select it, then <b>right-click</b> the ground to march.<span class="kbd-only"> <b>G</b> halts it, <b>B</b> sends it home.</span><span class="touch-only"> Halt and Home are on the army's card.</span> Armies walk round buildings, fell trees in their way and bridge or ferry over water.</p>
       <label class="tiny" title="Armies may spend planks to shorten new routes across water. With shortcuts off, they build only if no route over land or an existing bridge is available."><input id="army-bridging" type="checkbox"> Allow automatic bridge shortcuts</label>
       <details id="muster-box"><summary>Muster a new army</summary>
         <p class="muted tiny">Take soldiers out of the barracks into a field army.</p>
@@ -311,7 +312,7 @@ export class UI {
       ${icon('deer', 16)} Hunters <span class="arrow">→</span> Hunter's Lodge <span class="arrow">→</span> ${icon('meat', 16)} Meat<br>
       Fishing Hut <span class="arrow">→</span> ${icon('fish', 16)} Fish + ${icon('wood', 16)} <span class="arrow">→</span> Smokehouse <span class="arrow">→</span> ${icon('smokedfish', 16)} Smoked fish (or ${icon('meat', 16)} Meat + ${icon('wood', 16)} <span class="arrow">→</span> ${icon('smokedmeat', 16)} Smoked meat, when set to meat)<br>
       Farm <span class="arrow">→</span> ${icon('grain', 16)} Grain + ${icon('wood', 16)} <span class="arrow">→</span> Bakery <span class="arrow">→</span> ${icon('bread', 16)} Bread. Cooked food fills more than raw: the village eats from all its stores together.</div>
-      <p class="muted" style="margin-top:6px">Mines and quarries must stand beside a deposit — press <b>V</b> to reveal them. Rates are per minute.</p></div>
+      <p class="muted" style="margin-top:6px">Mines and quarries must stand beside a deposit<span class="kbd-only"> — press <b>V</b> to reveal them</span>. Rates are per minute.</p></div>
   </section>
   <section class="pane" id="pane-sel">
     <button type="button" class="paneclose" data-act="deselect" aria-label="Deselect" title="Deselect (Esc)">${bi('close', 14)}</button>
@@ -1425,7 +1426,7 @@ export class UI {
     const t = document.createElement('div'); t.className = 'toast ' + tone; if (iconName) t.innerHTML = `${icon(iconName, 16, { mono: true })} ${esc(text)}`; else t.textContent = text; $('toasts').appendChild(t);
     setTimeout(() => { t.style.transition = 'opacity .5s'; t.style.opacity = '0'; setTimeout(() => t.remove(), 500); }, 6000);
   }
-  hint(text: string | null, bad = false) { const h = $('hint'); h.hidden = !text; if (text) { text = forTouch(text); h.innerHTML = esc(text).replace(/&lt;kbd&gt;(.*?)&lt;\/kbd&gt;/g, '<kbd>$1</kbd>'); h.classList.toggle('bad', bad); } }   // key names come as <kbd> tags: keep those, escape the rest
+  hint(text: string | null, bad = false) { const h = $('hint'); h.hidden = !text; if (text) { text = isTouchUi() ? touchHint(text) : text; h.innerHTML = esc(text).replace(/&lt;kbd&gt;(.*?)&lt;\/kbd&gt;/g, '<kbd>$1</kbd>'); h.classList.toggle('bad', bad); } }   // key names come as <kbd> tags: keep those, escape the rest
   tip(html: string | null, x = 0, y = 0) {
     const t = $('tooltip'); t.hidden = !html; if (!html) return;
     t.innerHTML = html; t.style.left = Math.min(innerWidth - 280, x + 16) + 'px'; t.style.top = (y + 18) + 'px';
