@@ -2660,6 +2660,8 @@ function startVillageWatch() {
     else playerPresent();
   });
   addEventListener('pagehide', () => { watch.observe(performance.now(), true); persist(); });
+  addEventListener('flanders:persist', () => persist());   // the graphics were taken away (boot.ts): save before anything else can go wrong
+  addEventListener('flanders:graphics', () => { if (lv) { refreshAll(); lv.afterTick(); } });   // ...and given back: every mesh is uploaded again
   addEventListener('pageshow', e => { if (e.persisted) playerPresent(); });
 }
 

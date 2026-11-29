@@ -49,4 +49,16 @@ function crashed(what: unknown) {
 addEventListener('error', e => { if (e.message && /ResizeObserver loop/.test(e.message)) return; crashed(e.error ?? e.message); });
 // a failed promise (a relay that is down, a peer that left) is routine on a peer-to-peer network: log it, do not interrupt the player
 addEventListener('unhandledrejection', e => console.warn('Unhandled promise rejection:', e.reason));
-addEventListener('webglcontextlost', e => { e.preventDefault(); overlay('The graphics were reset', 'The browser took the graphics card away from the game (this happens when it is overloaded or the computer sleeps). Reload to continue; your village is saved.', [['Reload', () => location.reload()]]); }, true);
+// The browser can take the graphics away (iOS does under memory pressure and when switching apps). The village is saved at once (main.ts listens for
+// `flanders:persist`), and when the browser gives the graphics back the message goes and the game carries on (`flanders:graphics`); a reload is the way out
+// if they never come back. It used to wait for a reload, with only the last periodic save to go back to (audit B7).
+const LOST = 'The graphics were reset';
+addEventListener('webglcontextlost', e => {
+  e.preventDefault();   // (this is what tells the browser we want the context back)
+  dispatchEvent(new Event('flanders:persist'));
+  overlay(LOST, 'The browser took the graphics card away from the game (this happens when it is short of memory, when you switch apps, or when the computer sleeps). Your village was saved just now. The game carries on by itself if the graphics come back; otherwise reload.', [['Reload', () => location.reload()]]);
+}, true);
+addEventListener('webglcontextrestored', () => {
+  if (document.querySelector('#boot-msg h2')?.textContent === LOST) document.getElementById('boot-msg')?.remove();
+  dispatchEvent(new Event('flanders:graphics'));
+}, true);
