@@ -25,3 +25,13 @@ What changed in the rules, the network messages and the saves, so that old and n
 | 12b | The core keeps the box of ground changed by craters, scorch and ruins (`take_terrain_box`, derived, not hashed; the terrain version moves exactly as before). When the version moved only by those, the client re-levels that box alone, and with no building added or lost it skips the full building sync. | None. |
 | 12c | A Software preset, chosen by itself when gpucheck finds a software renderer: trees to 200 m, only half of each tile's trees beyond 120 m, the plain far trees from 70 m and the coarse ground buffers from a third of the usual distance. | None (display only). |
 | 12d | Per-tick work: syncField reuses the buildings afterTick already read and reads the bridges once; the builders' job objects are refilled, not rebuilt; the minimap's entry for a village is rebuilt only when its buildings changed, and the explored map is read once a tick. | None. |
+
+## Leftovers (branch `audit-leftovers`)
+
+None of these change the rules, the state hash or the network messages, so `SYNC_PROTOCOL` stays 5.
+
+| Audit | Change | Effect on old histories |
+| --- | --- | --- |
+| A1.10 | `world_restore` refuses a snapshot whose fields the rules would use as an impossible index or place: a building kind outside the catalogue or a tier past its kind's last, non-finite positions or hit points, a deposit kind's `aux` past the deposit list, a ruin of no whole kind, a fog map of the wrong size, more wild places visited than the map has, a battle unit of no kind or a boss past the list. A shorter list of wild places visited is filled up with "not yet". | A refused checkpoint falls back to replaying the history, as before. |
+| A1.1 (follow-up) | Your own history has no count limit either: `validSavedLog` reads all of it, a backup's saved village and a restart's archive are not refused past 60,000 commands, and the backup's 24 MB total no longer counts saved villages. Peers keep `maxLogEntries` and the cap on a rival's log. | Saves past 60,000 commands load whole. |
+| A1.10 | The village clock keeps real time down to 2 frames a second (a frame moves it by up to 0.5 s), runs at most 2 ticks a frame and owes at most 2 (`clock.ts`). | None (peers stay in step through command ticks). |
