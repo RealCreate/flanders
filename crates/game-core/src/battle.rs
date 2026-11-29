@@ -1182,7 +1182,8 @@ impl World {
     /// Cost to rebuild a ruin: 60% of the base cost plus 40% of each upgrade it had.
     pub(crate) fn rebuild_cost(kind: u8, tier: u8) -> Vec<Amount> {
         let mut v: Vec<Amount> = Self::base_cost(kind).into_iter().map(|(r, n)| (r, ((n as f32) * 0.6).ceil() as i32)).collect();
-        for t in 1..=tier { for (r, n) in upgrade_cost(DEFS[kind as usize].weight, t) { let add = ((n as f32) * 0.4).ceil() as i32; if let Some(e) = v.iter_mut().find(|e| e.0 == r) { e.1 += add } else { v.push((r, add)) } } }
+        // (what each upgrade really cost: the Iron Mine's tools included, audit A1.10)
+        for t in 1..=tier { for (r, n) in upgrade_cost_for(kind, t) { let add = ((n as f32) * 0.4).ceil() as i32; if let Some(e) = v.iter_mut().find(|e| e.0 == r) { e.1 += add } else { v.push((r, add)) } } }
         v
     }
 

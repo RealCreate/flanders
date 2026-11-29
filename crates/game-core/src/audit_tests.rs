@@ -94,3 +94,11 @@ fn a1_10_refunds_stay_within_the_stores() {
     assert_eq!(w.train(0, 3), 0); let cap = w.storage_cap(); w.stock = [cap; N_RES];
     assert_eq!(w.train_cancel(0, 3), 0); assert!(w.stock.iter().all(|&s| s <= cap), "cancelled training");
 }
+
+/// A1.10: rebuilding an Iron Mine skipped the tools its upgrades cost.
+#[test]
+fn a1_10_rebuilding_an_iron_mine_costs_its_tools_too() {
+    let k = DEFS.iter().position(|d| d.name == "Iron Mine").unwrap() as u8;
+    let c = World::rebuild_cost(k, 2);
+    assert!(c.iter().any(|&(r, n)| r == TL && n > 0), "{c:?}");
+}

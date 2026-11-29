@@ -18,3 +18,4 @@ What changed in the rules, the network messages and the saves, so that old and n
 | A1.9 | Tax is worked out exactly (`tax_payment`: each payment is what the running total gained since the last), with no per-payment rounding and no floor of 1. | Older histories pay different tax when replayed (small villages more at normal and high tax, less at low). |
 | A1.10 | Unpaid wages: the deserter is the cheapest soldier (spearmen first), not a ram or catapult. Still one deserter a day, whatever is owed (unchanged: see the balance proposal). | |
 | A1.10 | Demolition and cancelled-training refunds fill the stores only up to the storage cap. | |
+| A1.10 | `rebuild_cost` adds up `upgrade_cost_for` (the Iron Mine's tools included). | |
