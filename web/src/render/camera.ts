@@ -4,7 +4,7 @@ import { HALF } from './terrain';
 import { keys } from '../keys';
 import { viewW, viewH } from '../viewport';
 import { settings } from '../settings';
-import { cachedRect, DragCounter, Glide, grabShift, rayOnPlane, TOUCH_DRAG_PIXELS, touchFrame, TwistGate, twoFingerMode, zoomAbout, type P2, type TouchPoint } from './camerafx';
+import { cachedRect, DragCounter, Glide, grabShift, rayOnPlane, TOUCH_DRAG_PIXELS, touchFrame, newTouchFrame, TwistGate, twoFingerMode, zoomAbout, type P2, type TouchPoint } from './camerafx';
 
 /** How far the camera draws. The scene's fog (`FogExp2`, density 0.0016 in sky.ts) leaves 1.3% of a surface's colour at 1,300 m and 0.14% at 1,600 m, so anything
  *  further away is drawn only to be painted over with fog: ground chunks, rivers and sea out there cost draw calls and pixels for nothing. The sky is drawn on the
@@ -49,6 +49,9 @@ export class CameraRig {
     const twoStart = new Map<number, TouchPoint>(); let twoMode: 'tilt' | 'map' | null = null;
     const twist = new TwistGate();
     const startTwo = () => { twoStart.clear(); for (const [id, p] of touches) twoStart.set(id, { clientX: p.clientX, clientY: p.clientY }); twoMode = null; twist.reset(); };
+    // reused by every touch move (audit B9): the fingers in a list, and the frame before and after the move
+    const fingerList: TouchPoint[] = [], frameBefore = newTouchFrame(), frameAfter = newTouchFrame();
+    const fingers = () => { fingerList.length = 0; for (const p of touches.values()) fingerList.push(p); return fingerList; };
     const startTouchPan = (point: TouchPoint) => {
       this.stopFollowing(); this.glide.stop();
       const ray = aim(point), hit = terrain.pick(ray);
@@ -84,9 +87,9 @@ export class CameraRig {
     dom.addEventListener('pointermove', e => {
       if (e.pointerType === 'touch') {
         if (!touches.has(e.pointerId)) return;
-        const before = touchFrame([...touches.values()]);
+        const before = touchFrame(fingers(), frameBefore);
         touches.set(e.pointerId, e);
-        const after = touchFrame([...touches.values()]);
+        const after = touchFrame(fingers(), frameAfter);
         if (!this.touchConsumed && !touchDrawingStroke
           && Math.hypot(e.clientX - touchStart.clientX, e.clientY - touchStart.clientY) > TOUCH_DRAG_PIXELS) {
           this.touchConsumed = true;
