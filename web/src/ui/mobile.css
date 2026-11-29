@@ -42,6 +42,7 @@ body.mobile .tools > .btn { font-size: 0; gap: 0; padding: 0; min-width: 40px; h
 body.mobile .tools > .btn svg { width: 20px; height: 20px; }
 body.mobile .tools > .btn #mp-count { display: none; }
 body.mobile .speed .btn { min-width: 36px; width: 36px; height: 40px; padding: 0; }
+body.mobile { -webkit-touch-callout: none; }   /* a long press on an icon, an image or a link must not open the iOS callout (audit B8) */
 body.mobile .pill, body.mobile .vitals .pill { min-height: 44px; }   /* a finger-sized target (they were 22 and 34 px: audit L4) */
 body.mobile .build-search { min-height: 44px; }
 body.mobile #build-search { min-height: 42px; }   /* the field itself, not only its box, takes the tap */

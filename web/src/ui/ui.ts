@@ -580,6 +580,8 @@ export class UI {
       $('pane-sel').onmouseover = up; $('pane-sel').onmouseleave = () => this.h.upgradeHover(false); }
     $('pane-sel').onclick = e => { const a = (e.target as HTMLElement).closest<HTMLElement>('[data-act]'); if (a && !(a as HTMLButtonElement).disabled) this.h.act(a.dataset.act!); };
     $('btn-map').onclick = () => this.toggleMap(); $('btn-full').onclick = () => toggleFullscreen();
+    // iPhone Safari has no element full screen: the button would do nothing there, so it goes, with its row in the settings (audit B7)
+    if (!document.fullscreenEnabled) { const row = $('btn-full').closest('.setrow') as HTMLElement | null; (row ?? $('btn-full')).hidden = true; }   // (toggleFullscreen uses the standard API)
     $('bigmap').onclick = e => { const r = $('bigmap').getBoundingClientRect(); this.h.minimapClick(((e.clientX - r.left) / r.width - 0.5) * HALF * 2, ((e.clientY - r.top) / r.height - 0.5) * HALF * 2); this.toggleMap(false); };
     // the browser's own context menu never shows: right-click belongs to the game
     addEventListener('contextmenu', e => e.preventDefault(), true);
