@@ -3,7 +3,8 @@ import type { World } from './wasm/game_core.js';
 import { parseCmd } from './net/validate.ts';
 import type { Cmd, Signed } from './net/p2p.ts';
 
-export function applyCmd(w: World, c: Cmd) {
+/** Applies a command. For `sendatk` and `sendaid` it returns the soldiers that really left (what `det_send` took out of the field), whatever the command claims. */
+export function applyCmd(w: World, c: Cmd): number[] | undefined {
   switch (c.op) {
     case 'place':
       if (c.h === undefined) w.place(c.kind!, c.x!, c.y!, c.rot ?? 0);
@@ -66,8 +67,8 @@ export function applyCmd(w: World, c: Cmd) {
     case 'split': w.det_split(c.idx!, Uint32Array.from(c.units ?? [])); break;
     case 'merge': w.det_merge(c.idx!, c.kind!); break;
     case 'halt': w.det_halt(c.idx!); break;
-    case 'sendatk': w.det_send(c.idx!); break;
-    case 'sendaid': w.det_send(c.idx!); break;   // our soldiers go to help an ally: they leave the field (and are counted as away until they come home)
+    case 'sendatk': return Array.from(w.det_send(c.idx!));   // (the units in the command are only what the sender claims: see attackUnits)
+    case 'sendaid': return Array.from(w.det_send(c.idx!));   // our soldiers go to help an ally: they leave the field (and are counted as away until they come home)
     case 'host': w.host_guests(c.tag ?? 0, Uint32Array.from(c.units ?? [])); break;   // the host village took an ally's soldiers in (only the host's village and its copies run this)
     case 'unhost': w.release_guests(c.tag ?? 0); break;   // ...and sent them home
     case 'recallaid': case 'ask': break;   // requests between players: they change nothing in any village
@@ -82,6 +83,11 @@ export function applyCmd(w: World, c: Cmd) {
       break;
     default: break; // 'refuse' has no effect on the issuer's own world
   }
+}
+/** The army a defender fights: what `det_send` really sent on our copy of the attacker's village, never the units written into their command (audit A1.2). Null when nothing left. */
+export function attackUnits(sent: ArrayLike<number> | undefined): number[] | null {
+  const u = sent ? Array.from(sent) : [];
+  return u.some(n => n > 0) ? u : null;
 }
 /** Step a world to a tick. The ticks in a history are bounded by the checks in validate.ts, so this only guards against nonsense (a command must land on its own tick, never an earlier one). */
 export const stepTo = (w: World, t: number) => { let n = 0; while (w.tick() < BigInt(t) && n++ < 2_000_000) w.step(); };

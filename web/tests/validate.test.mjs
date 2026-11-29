@@ -54,7 +54,7 @@ test('numbers must be finite and sane', () => {
     assert.equal(ok({ op: 'march', ...f }), null, JSON.stringify(f));
   assert.ok(ok({ op: 'march', x: 12.5, y: -300.25, idx: 3, to: KEY, ax: 5.5, ay: 6 }));
 });
-test('keys must look like keys', () => { assert.equal(ok({ op: 'attack', to: '<img src=x>' }), null); assert.equal(ok({ op: 'attack', to: 5 }), null); assert.ok(ok({ op: 'attack', to: KEY })); });
+test('keys must look like keys', () => { assert.equal(ok({ op: 'sendatk', to: '<img src=x>' }), null); assert.equal(ok({ op: 'sendatk', to: 5 }), null); assert.ok(ok({ op: 'sendatk', to: KEY })); });
 test('arrays are bounded and must hold whole numbers', () => {
   assert.equal(ok({ op: 'batch', units: new Array(LIMITS.maxNumbers + 1).fill(1) }), null);
   assert.equal(ok({ op: 'batch', units: [1, 2, 'x'] }), null);

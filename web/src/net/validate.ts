@@ -2,8 +2,8 @@
 // a player can sign any garbage with their own key. So every incoming command is rebuilt here field by field, with fixed types and ranges, before the game sees it.
 // This file has no imports so it can be tested under plain node (tests/validate.test.mjs).
 
-/** Commands a peer may send. `cheat`, `flatten` and `demo` are testing tools: they exist in your own game on localhost but are never accepted from the network. */
-export const PEER_OPS = ['place', 'upgrade', 'demolish', 'train', 'untrain', 'attack', 'raid', 'refuse', 'return', 'form', 'march', 'recall', 'split', 'merge', 'halt', 'sendatk', 'repair', 'rebuild', 'garrison', 'bridge', 'option', 'treaty', 'caravan', 'choose', 'visit', 'batch', 'road', 'goods', 'accept', 'settle', 'turnback', 'carhome', 'hero', 'style', 'gate', 'field', 'envoy', 'marriage', 'war', 'clear', 'link', 'journey', 'arrive', 'defend', 'retreat', 'reinforce', 'buy', 'level', 'restart', 'workers', 'bribe', 'research', 'armybridge', 'battleorder', 'reserve', 'plant', 'zone', 'rally', 'sendaid', 'host', 'unhost', 'recallaid', 'ask', 'wild', 'realm'] as const;
+/** Commands a peer may send. `cheat`, `flatten` and `demo` are testing tools: they exist in your own game on localhost but are never accepted from the network (nor is the legacy `attack`, see LEGACY). */
+export const PEER_OPS = ['place', 'upgrade', 'demolish', 'train', 'untrain', 'raid', 'refuse', 'return', 'form', 'march', 'recall', 'split', 'merge', 'halt', 'sendatk', 'repair', 'rebuild', 'garrison', 'bridge', 'option', 'treaty', 'caravan', 'choose', 'visit', 'batch', 'road', 'goods', 'accept', 'settle', 'turnback', 'carhome', 'hero', 'style', 'gate', 'field', 'envoy', 'marriage', 'war', 'clear', 'link', 'journey', 'arrive', 'defend', 'retreat', 'reinforce', 'buy', 'level', 'restart', 'workers', 'bribe', 'research', 'armybridge', 'battleorder', 'reserve', 'plant', 'zone', 'rally', 'sendaid', 'host', 'unhost', 'recallaid', 'ask', 'wild', 'realm'] as const;
 export type PeerOp = typeof PEER_OPS[number];
 
 export interface WireCmd {
@@ -42,6 +42,8 @@ export const LIMITS = {
 
 const OPS = new Set<string>(PEER_OPS);
 const TESTING = new Set<string>(['cheat', 'flatten', 'demo']);
+/** Ops no client sends any more. They are never accepted from a peer, but an old saved history of your own that has one still loads. `attack` named its own army size (audit A1.2). */
+const LEGACY = new Set<string>(['attack']);
 const KEY = /^[A-Za-z0-9+/_=-]{20,100}$/;
 // x and y are whole numbers for buildings but real positions for armies and distances for caravans, so they only have to be finite and sane
 const INT_FIELDS = ['kind', 'rot', 'idx', 'tag'] as const;
@@ -66,7 +68,7 @@ function numbers(v: unknown): number[] | null {
 export function sanitizeCmd(raw: unknown, allowTesting = false): WireCmd | null {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
   const r = raw as Record<string, unknown>;
-  if (typeof r.op !== 'string' || !(OPS.has(r.op) || (allowTesting && TESTING.has(r.op)))) return null;
+  if (typeof r.op !== 'string' || !(OPS.has(r.op) || (allowTesting && (TESTING.has(r.op) || LEGACY.has(r.op))))) return null;
   if (!isInt(r.tick) || r.tick < 0) return null;
   if (!isInt(r.n) || r.n < 0) return null;
   const out: WireCmd = { op: r.op as PeerOp, tick: r.tick, n: r.n };   // (a testing op is only let through for your own saved history)

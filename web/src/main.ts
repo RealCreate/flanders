@@ -71,7 +71,7 @@ import { loadFlag, packFlag, unpackFlag, randomFlag, hasSavedFlag, drawFlag, typ
 import { territoryOutline } from './render/border';
 import { showChoice } from './ui/choicebox';
 import { showPopulationInfo } from './ui/hudinfo';
-import { applyCmd, stepTo, validSavedLog } from './commands';
+import { applyCmd, attackUnits, stepTo, validSavedLog } from './commands';
 import { replayInSlices, warmNavigationInSlices, collectInSlices } from './loader';
 import { resumeFromCheckpoint, checksum, loadCheckpoint, saveCheckpoint, deleteCheckpoint, type Checkpoint } from './checkpoint';
 import type { ReplicaReplayReply, ReplicaReplayRequest } from './replica-replay.worker';
@@ -603,6 +603,7 @@ function connect() {
       if (c.op === 'restart') { onRivalRestart(r, c); return; }
       if (r.log.length < 60000) r.log.push(c);
       if (replay?.target === r.village || r.loading) return;   // (while a copy is being rebuilt the new command waits in the log: the rebuilt copy plays it last)
+      let sent: number[] | undefined;   // for a sendatk: the soldiers it really took out of the field on our copy
       try {
         if (c.op === 'return' && c.kind !== 1) {   // check an actual battle result against the defender's copy
           for (const o of rivals.values()) if (o !== r) o.village.advanceTo(c.tick);   // (your own village is live: it is already as far as it will get)
@@ -610,7 +611,7 @@ function connect() {
           if (v.lied) { r.liar = true; r.sync = 'claimed false loot'; console.warn(`${r.name} reported loot or survivors that the battle did not give; the real result was used.`); }
         }
         if (!r.village.advanceTo(c.tick)) { startResync(r, 'a command far ahead of the copy'); return; }   // (never apply a command at the wrong tick)
-        applyCmd(r.village.world, c); r.track.applied(c.op);
+        sent = applyCmd(r.village.world, c); r.track.applied(c.op);
         // the scene of their village is brought up to date at most a few times a second (flushRivals), not after every command: an autopilot sends many, and each
         // full refresh re-levels the whole village's ground and rebuilds its buildings and the forest. Every player paid that for every other village.
         r.dirty = true;
@@ -620,7 +621,7 @@ function connect() {
         if (c.op === 'battleorder') battleBanner();
       } catch (e) { quarantine(r, e); return; }
       judged(r, r.track.recheck(r.village.world, PART_NAMES, t => advanceReplica(r, t), performance.now()));   // a hash that was waiting for this command can be judged now
-      if ((c.op === 'attack' || c.op === 'sendatk') && c.to === identity.pub) defendAgainst(r, c);
+      if (c.op === 'sendatk' && c.to === identity.pub) defendAgainst(r, sent);
       else if (c.op === 'refuse' && c.to === identity.pub) {
         if (returnRefusedArmy(c.units ?? [])) ui.toast('Your army returned. The village is away or already under attack.', 'info');
       }
@@ -1522,8 +1523,11 @@ function attackAway(r: Rival, u: number[]) {
 }
 
 /** A rival sent soldiers against us: start the fight in our own (authoritative) village. */
-function defendAgainst(att: Rival, c: Cmd): 'raid' | 'reinforce' | 'refuse' {
-  const u = c.units ?? [], angle = Math.atan2(att.village.oz - lv.oz, att.village.ox - lv.ox), tag = tagOf(att.key), tech = att.village.world.military_tech();
+/** `sent` is what their sendatk took out of the field on our copy of their village: the units written into the command are only a claim (audit A1.2). */
+function defendAgainst(att: Rival, sent: number[] | undefined): 'raid' | 'reinforce' | 'refuse' | 'none' {
+  const u = attackUnits(sent);
+  if (!u) { console.warn(`${att.name} sent an attack with no army behind it (on our copy of their village); it was ignored.`); return 'none'; }
+  const angle = Math.atan2(att.village.oz - lv.oz, att.village.ox - lv.ox), tag = tagOf(att.key), tech = att.village.world.military_tech();
   watch.observe(performance.now(), document.hidden);
   if (!watch.away && lv.world.start_raid_equipped(angle, Uint32Array.from(u), tag, tech)) { commit({ op: 'raid', from: att.key, units: u, angle, tag, tech }); ui.toast(`${att.name} attacks your village!`, 'bad'); lv.afterTick(); return 'raid'; }
   else if (lv.world.battle_active() && lv.world.battle_tag() === tag && lv.world.battle_reinforce_equipped(tag, Uint32Array.from(u), tech)) { commit({ op: 'reinforce', from: att.key, units: u, tag, tech }); ui.toast(`${att.name} sends more soldiers into the fight!`, 'bad'); lv.afterTick(); return 'reinforce'; }
@@ -2444,8 +2448,8 @@ function tickAi(r: Rival, live = true) {
 /** The computer's army stands at our border: it attacks the way a player's army does (the same path as another player's `sendatk`). */
 function aiRaid(r: Rival, units: number[]) {
   if (replay?.target === lv) { r.ai!.refused(r.village.world, Uint32Array.from(units)); return; }
-  const outcome = defendAgainst(r, { op: 'sendatk', tick: Number(lv.world.tick()), n: 0, units, to: identity.pub });
-  if (outcome === 'refuse') r.ai!.refused(r.village.world, Uint32Array.from(units));
+  const outcome = defendAgainst(r, units);   // (these come from our own copy of the computer's village: what its army really holds)
+  if (outcome === 'refuse' || outcome === 'none') r.ai!.refused(r.village.world, Uint32Array.from(units));
 }
 
 /** A battle at our village ended: if the attackers were a computer village's army, its survivors go home with the loot. */
