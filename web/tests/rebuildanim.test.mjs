@@ -9,7 +9,7 @@ const noop = () => {};
 const ctx = new Proxy({}, { get: (_, k) => k === 'getImageData' ? (_x, _y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }) : k === 'measureText' ? () => ({ width: 10 }) : k === 'createLinearGradient' || k === 'createRadialGradient' ? () => ({ addColorStop: noop }) : noop, set: () => true });
 globalThis.document ??= { createElement: () => ({ width: 0, height: 0, getContext: () => ctx, style: {} }) };
 globalThis.window ??= globalThis;
-const dir = new URL('./.tmp/', import.meta.url);
+const dir = new URL('./.tmp/rebuildanim/', import.meta.url);
 async function load(entry) {
   const out = await build({
     configFile: false, logLevel: 'silent', root: new URL('..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'),
