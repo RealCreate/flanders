@@ -122,8 +122,8 @@ impl World {
     pub(crate) fn plague_step(&mut self) {
         if self.tick % STEP != 0 { return; }
         self.camp_step();
-        let wells = self.buildings.iter().filter(|b| b.kind == WELL).count() as u32;
-        let parks = self.buildings.iter().filter(|b| b.kind == PARK).count() as u32;
+        let wells: u32 = self.buildings.iter().filter(|b| b.kind == WELL).map(|b| b.tier as u32 + 1).sum();   // (a better well or park counts for more, as a chapel does)
+        let parks: u32 = self.buildings.iter().filter(|b| b.kind == PARK).map(|b| b.tier as u32 + 1).sum();
         let chapels: u32 = self.buildings.iter().filter(|b| b.kind == CHAPEL).map(|b| b.tier as u32 + 1).sum();
         let beds = self.hospital_beds();
         if self.sick == 0 && self.plague_idle() {

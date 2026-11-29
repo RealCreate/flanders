@@ -38,10 +38,10 @@ body.mobile .pill b { min-width: 3ch; }
 body.mobile #v-pop b { min-width: 4ch; }
 body.mobile .pill .d { display: none; }
 /* icon-only buttons: the text goes (font-size 0), the icon stays; every one is a finger-sized target */
-body.mobile .tools > .btn { font-size: 0; gap: 0; padding: 0; min-width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; }   /* flex, not grid: the hidden label text would otherwise become a second grid row and push the icon up */
+body.mobile .tools > .btn { font-size: 0; gap: 0; padding: 0; min-width: var(--tap); height: var(--tap); display: flex; align-items: center; justify-content: center; }   /* flex, not grid: the hidden label text would otherwise become a second grid row and push the icon up */
 body.mobile .tools > .btn svg { width: 20px; height: 20px; }
 body.mobile .tools > .btn #mp-count { display: none; }
-body.mobile .speed .btn { min-width: 36px; width: 36px; height: 40px; padding: 0; }
+body.mobile .speed .btn { min-width: var(--tap); width: var(--tap); height: var(--tap); padding: 0; }   /* 44 px, the smallest a finger hits reliably (they were 36 x 40: audit B3) */
 body.mobile { -webkit-touch-callout: none; }   /* a long press on an icon, an image or a link must not open the iOS callout (audit B8) */
 body.mobile .pill, body.mobile .vitals .pill { min-height: 44px; }   /* a finger-sized target (they were 22 and 34 px: audit L4) */
 body.mobile .build-search { min-height: 44px; }
@@ -217,7 +217,16 @@ body.tablet .workrow .pbtn, body.tablet .card.unit .btnrow:not(.tiles) .pbtn, bo
 @media (orientation: landscape) {
   /* a phone on its side: the guide card beside the minimap's buttons, the toasts above it */
   body.phone #tutorial { left: calc(max(8px, env(safe-area-inset-left)) + 56px); }
-  body.phone.guide-up:has(#ledger) #toasts { bottom: calc(16px + var(--guide-h, 0px)); }
+  /* (audit B2) there is not the height for anything above the card either: the toasts grew up over the goals and the top bar, and the hint under the tool dock sat in
+     the middle of the screen, half under the card. With the guide up both move into the column to the right of the card: the toasts at the top, the dock at the bottom. */
+  body.phone.guide-up:has(#ledger) {
+    --beside-guide: calc(max(8px, env(safe-area-inset-left)) + 56px + min(300px, 46vw) + 8px);
+    --right-free: calc(max(8px, env(safe-area-inset-right)) + 52px);
+  }
+  body.phone.guide-up:has(#ledger) #toasts { left: var(--beside-guide); right: var(--right-free); width: auto; top: calc(var(--top-h, 52px) + 6px); bottom: auto; flex-direction: column; }
+  body.phone.guide-up:has(#ledger) #tool-dock, body.phone.guide-up:has(#ledger) #tool-dock:not(:has(.tool-panel:not([hidden]))) {
+    left: var(--beside-guide); right: var(--right-free); transform: none; max-width: none; bottom: max(8px, env(safe-area-inset-bottom)); align-items: stretch;
+  }
   /* there is not the height for the guide's text and a building tool at once: while a tool is open the card keeps its title and buttons */
   body.phone.guide-up:has(#tool-dock .tool-panel:not([hidden])) #tutorial p { display: none; }
   /* a tablet on its side: the guide card above the minimap, the toasts above the guide */

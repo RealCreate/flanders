@@ -12,6 +12,10 @@ pub const WELL_SPARK_RANGE: f32 = 16.0;
 pub const YARD_FIRE_RANGE: f32 = 45.0;
 /// A staffed fire station this close to a burning building fights it with or without a well, and wets down its neighbours (sparks take half as often).
 pub const STATION_RANGE: f32 = 50.0;
+/// ... and this much farther for each tier above the first (50, 58, 66, 74).
+pub const STATION_RANGE_PER_TIER: f32 = 8.0;
+/// How far a fire station of this tier reaches.
+pub fn station_range(tier: u8) -> f32 { STATION_RANGE + STATION_RANGE_PER_TIER * tier.min(3) as f32 }
 /// How far a ground-level archer shoots.
 pub const ARCHER_RANGE: f32 = 22.0;
 /// How far a garrison shoots from a tower or keep.
@@ -34,7 +38,7 @@ pub fn effect_radii(kind: u8, tier: u8) -> Vec<(f32, u8, u32)> {
     match kind {
         WELL => vec![(WELL_FULL_RANGE, FX_FIRE_FULL, 100), (WELL_HALF_RANGE, FX_FIRE_HALF, 50), (WELL_SPARK_RANGE, FX_SPARK_GUARD, 50)],
         BUILDERS => vec![(YARD_FIRE_RANGE, FX_YARD_HELP, 100)],
-        FIRE_STATION => vec![(STATION_RANGE, FX_STATION, 100)],
+        FIRE_STATION => vec![(station_range(tier), FX_STATION, 100)],
         TOWER | KEEP => vec![(TOWER_RANGE, FX_SHOOT, 100)],
         WALL | GATE if tier >= 1 => vec![(ARCHER_RANGE * WALL_HEIGHT_RANGE, FX_SHOOT, 100)],
         _ => vec![],

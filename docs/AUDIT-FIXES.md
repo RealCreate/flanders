@@ -35,3 +35,55 @@ None of these change the rules, the state hash or the network messages, so `SYNC
 | A1.10 | `world_restore` refuses a snapshot whose fields the rules would use as an impossible index or place: a building kind outside the catalogue or a tier past its kind's last, non-finite positions or hit points, a deposit kind's `aux` past the deposit list, a ruin of no whole kind, a fog map of the wrong size, more wild places visited than the map has, a battle unit of no kind or a boss past the list. A shorter list of wild places visited is filled up with "not yet". | A refused checkpoint falls back to replaying the history, as before. |
 | A1.1 (follow-up) | Your own history has no count limit either: `validSavedLog` reads all of it, a backup's saved village and a restart's archive are not refused past 60,000 commands, and the backup's 24 MB total no longer counts saved villages. Peers keep `maxLogEntries` and the cap on a rival's log. | Saves past 60,000 commands load whole. |
 | A1.10 | The village clock keeps real time down to 2 frames a second (a frame moves it by up to 0.5 s), runs at most 2 ticks a frame and owes at most 2 (`clock.ts`). | None (peers stay in step through command ticks). |
+
+## Second round (audit of 29 November 2026, fixes)
+
+Rules that change how a history replays are marked; `rules_fingerprint` now mixes in `RULES_REVISION` (1), so builds with and without these rules tell each other apart even though its scripted village never repairs in a battle or builds a mint. `SYNC_PROTOCOL` stays 5 (no message changed).
+
+| Audit | Change | Effect on old histories |
+| --- | --- | --- |
+| A1 | The interface keeps the selected building, ruin and group by kind and place (`selkeep.ts`), not only by index: a building that burns down, or a ruin the Builders' Yard raises, no longer moves the selection (and Upgrade or Demolish) onto the neighbour. | None (interface only). |
+| A2 | **Rule.** Repair and rebuild are refused during a battle (-104), and the Builders' Yard waits for the fight to end. A full repair was instant and cheap, so a gate under a ram could be made whole again at once. | A history that repaired or rebuilt mid-battle replays with that refused. |
+| A3 | On load, only saves of an *older* map version are cleared away (`saveIsOlderMap`). An old copy of the page (a cache, an old tab) used to delete every save of a newer map version. | None. |
+| A4 | **Rule.** Once the felled-tree list is full (500), the nearest small clearing grows (up to 7) instead of felling stopping for good: forests no longer become endless. A point inside a larger clearing is not felled twice. | Villages with a full list fell differently. |
+| A5 | **Rule.** Demolishing a burning building gives nothing back (it still stops the fire), nor does demolishing a bridge an army built. Both paid back more than they cost. | Different refunds when replayed. |
+| Gold | **Rule.** Gold ore is worth 2 (was 6) and the mint strikes 6 coins from 2 ore (was 2). A ship paid about 4.8 coins for an ore the mint made one coin of. | Different port sales, caravan prices for ore, and mint output. |
+| A7 | A no-op line in the winter decision removed. | None. |
+| B1 | A touch device is not classified again while a text field has the focus (an Android keyboard made a tablet a phone mid-typing); it is measured again when the field loses the focus. | None. |
+| B2 | A phone on its side with the guide up: the toasts and the tool dock (with the hint) stand in the column right of the guide card instead of over the goals and under the card. | None. |
+| B3, B4, B6 | Phone top-bar and speed buttons 44 px; the narrow-window minimap uses `dvh` like the panel; `#stage` reaches the real bottom edge when a home-screen iPhone measures itself short. | None. |
+| PWA | A service worker (`public/sw.js`): the page and `version.json` from the network first (updates as before), hashed assets from its cache, so a home-screen app starts offline. 18 more iOS launch images (iPhone 16 Pro/Pro Max, mini, XR/11, XS Max/11 Pro Max, iPad mini 6, iPad 7–9, iPad Pro M4). | None. |
+| Options | Chapel "Graveyard", Graveyard "Memorial cross" and "Yew trees", and the Barracks "Stable" say they are for the look. | None. |
+
+Not changed in this round (design decisions, see the audit report): house and happiness costs (Tier 0 houses and cheap happiness dominate), wages and desertion, the rounding that makes some converter upgrades (Sawmill Tier 2) a loss, and the terrain's GPU memory on iPad.
+
+## Third round: every tier counts (balance)
+
+All **rules** (they change how a history replays); `RULES_REVISION` is 2.
+
+**Measured** (seed 7, full staff, one day, the real core before and after):
+
+| | Tier 0 | Tier 1 | Tier 2 | Tier 3 |
+| --- | ---: | ---: | ---: | ---: |
+| Sawmill planks per worker, before | 40 | 50 | **47** | 50 |
+| Sawmill planks per worker, after | 40 | 50 | 53 | 60 |
+| Charcoal per worker, before | 48 | 60 | **56** | 60 |
+| Charcoal per worker, after | 48 | 60 | 64 | 72 |
+| Farm grain a day, before | 393 | 783 | 1143 | 1533 |
+| Farm grain a day, after | 393 | 798 | 1203 | 1743 |
+
+Four Tier 0 parks: happiness 62 at 60 villagers and 62 at 120 before; 61 and 53 after, and 61 at 120 again once they are Tier 1. `tools/balance-audit.mjs` (opening and the unattended first year) gives the same table before and after: it builds only Tier 0 buildings, no amenities and no soldiers, so the opening is unchanged.
+
+| Change | Before | After |
+| --- | --- | --- |
+| A workplace's tier sets how fast it runs its recipe (`TIER_PACE`), not the batch size. The recipe never changes, so nothing is rounded away. | Output x1, 2.25, 3.5, 4.75 (rounded per batch; Sawmill and Charcoal Burner Tier 2 made no more than Tier 1) for 1, 2, 3, 4 times the workers | Speed x1, 2.5, 4, 6: per worker 100%, 125%, 133%, 150% |
+| House beds (`HOUSE_BEDS`). | 5, 10, 15, 20 | 5, 12, 20, 30 |
+| Amenities serve so many villagers per tier step (`AMENITIES`): the full bonus while they serve everyone, that share of it beyond. | Counted by number (parks, wells, markets, courthouses) or tiers (chapels), whatever the population; park and well tiers did nothing | Park 15 (+16), Well 20 (+6), Garden 10 (+8), Chapel 30 (+20), Market 40 (+8), Courthouse 50 (+8) |
+| Plague: a better well or park counts for more, as a chapel did. | By number | By tier |
+| Fire stations by tier: firefighters, reach, cut and quench; a staffed station beats back forest fires in its reach. | 4 firefighters and 50 reach at every tier; no effect on forest fires | 4/6/8/10 firefighters, reach 50/58/66/74, and forest fires in reach burn out and shrink faster |
+| Foresters: a wider zone by tier, and each cycle the nearest felled clearing in the zone (not under a building) shrinks until the wood stands again. | Zone 10 at every tier; tiers only took more workers | Zone 10/12/14/16, and cycles x1, 2.5, 4, 6 |
+| Wages: a coin a day per soldier at home, two in the field; unpaid, one deserter per two coins owed, at most a tenth of the army a day. | One coin per three at home and per two in the field; one deserter a day whatever was owed | As described |
+
+The interface reads these numbers from the core (`tier_pace_of`, `beds_of`, `amenities_flat`, `station_of`, `forester_zone_of`), and the upgrade panel shows each change as now → after (work done per worker, beds, villagers served, firefighters, reach, planting zone).
+
+**Terrain (display only).** Each ground chunk keeps its own vertices and all chunks share three small 16-bit index buffers. Before, one grid of 923k vertices was indexed by 225 chunks with 32-bit indices of their own (about 29 MB on the GPU and as much in JavaScript).

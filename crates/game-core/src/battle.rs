@@ -40,9 +40,16 @@ pub const WELL_CREW: f32 = 2.0;
 pub const BUILDER_CREW: f32 = 3.0;
 pub const HELP_CUT: f32 = 0.06;
 /// A staffed fire station within `STATION_RANGE` (at most two count): `STATION_CREW` firefighters each, villagers who need no well, `STATION_EXTRA_CUT` more off the damage beyond the usual cap, and fires burn out `STATION_QUENCH` faster per station.
+/// Each tier of a station adds `STATION_CREW_PER_TIER` firefighters (4, 6, 8, 10), `STATION_CUT_PER_TIER` to its cut and `STATION_QUENCH_PER_TIER` to how fast it puts fires out,
+/// and it reaches farther (`radii::station_range`). A staffed station also fights forest fires in its reach: they burn out `STATION_WILD_QUENCH` times faster per tier step and shrink.
 pub const STATION_CREW: f32 = 4.0;
+pub const STATION_CREW_PER_TIER: f32 = 2.0;
 pub const STATION_EXTRA_CUT: f32 = 0.12;
+pub const STATION_CUT_PER_TIER: f32 = 0.03;
 pub const STATION_QUENCH: f32 = 1.5;
+pub const STATION_QUENCH_PER_TIER: f32 = 0.5;
+pub const STATION_WILD_QUENCH: f32 = 1.0;
+pub const STATION_WILD_SHRINK: f32 = 0.25;
 
 /// A ram does this many times its blow to a gate (doors), a wall, and anything else it is set against; it hits soldiers for a fraction (see its stats in military.rs).
 pub const RAM_VS_GATE: f32 = 4.0;
@@ -324,7 +331,7 @@ impl World {
     /// The terrain version moves on for a change `terrain_local` has boxed (any other move of it means the whole village: audit 12b).
     pub(crate) fn terrain_bump_local(&mut self) { self.terrain_ver += 1; self.terrain_box_n += 1; }
 
-    fn start_wildfire(&mut self, x: f32, y: f32) {
+    pub(crate) fn start_wildfire(&mut self, x: f32, y: f32) {
         if self.wildfires.len() >= 10 || self.scorch.len() >= 80 { return; }
         self.scorch.push([x, y, 1.5]);
         self.wildfires.push(Wildfire { x, y, r: 1.5, life: 50.0, scorch: self.scorch.len() - 1 });
@@ -338,7 +345,7 @@ impl World {
         let nb = self.buildings.len();
         let wells: Vec<(f32, f32)> = self.buildings.iter().filter(|b| b.kind == WELL).map(|b| (b.x, b.y)).collect();
         let yards: Vec<(f32, f32)> = self.buildings.iter().filter(|b| b.kind == BUILDERS && b.staff > 0 && b.hp > 0.0).map(|b| (b.x, b.y)).collect();
-        let stations: Vec<(f32, f32)> = self.buildings.iter().filter(|b| b.kind == FIRE_STATION && b.staff > 0 && b.hp > 0.0).map(|b| (b.x, b.y)).collect();
+        let stations: Vec<(f32, f32, u8)> = self.buildings.iter().filter(|b| b.kind == FIRE_STATION && b.staff > 0 && b.hp > 0.0).map(|b| (b.x, b.y, b.tier.min(3))).collect();
         let mut ignite: Vec<usize> = vec![];
         let mut forest_spawn: Vec<(f32, f32)> = vec![];
         let fighters = self.firefighters() as f32;
@@ -353,11 +360,15 @@ impl World {
             let mut help = 0.0f32;
             if w18 > 0 { help = fighters + WELL_CREW * w18.min(2) as f32 } else if w36 > 0 { help = fighters * 0.5 + WELL_CREW * 0.5 }
             help += BUILDER_CREW * near(&yards, radii::YARD_FIRE_RANGE).min(2) as f32;
-            let ns = near(&stations, radii::STATION_RANGE).min(2) as f32;
-            if ns > 0.0 { if w18 == 0 { help += fighters * 0.5; } help += STATION_CREW * ns; }
-            let cut = ((help * HELP_CUT).min(0.75) + STATION_EXTRA_CUT * ns).min(0.93);
+            // the stations that reach this fire, the best two (each by its own tier: crew, reach, cut and how fast it quenches)
+            let mut reach: Vec<u8> = stations.iter().filter(|s| ((s.0 - bx).powi(2) + (s.1 - by).powi(2)).sqrt() <= radii::station_range(s.2)).map(|s| s.2).collect();
+            reach.sort_unstable_by(|a, b| b.cmp(a)); reach.truncate(2);
+            let ns = reach.len() as f32;
+            let (crew, extra, quench) = reach.iter().fold((0.0f32, 0.0f32, 0.0f32), |(c, e, q), &t| (c + STATION_CREW + STATION_CREW_PER_TIER * t as f32, e + STATION_EXTRA_CUT + STATION_CUT_PER_TIER * t as f32, q + STATION_QUENCH + STATION_QUENCH_PER_TIER * t as f32));
+            if ns > 0.0 { if w18 == 0 { help += fighters * 0.5; } help += crew; }
+            let cut = ((help * HELP_CUT).min(0.75) + extra).min(0.95);
             self.buildings[i].hp -= FIRE_DAMAGE * (4.0 + 14.0 * fl) * dt * (1.0 - cut);
-            self.buildings[i].burning -= dt * (1.0 + help * 0.55 + STATION_QUENCH * ns);
+            self.buildings[i].burning -= dt * (1.0 + help * 0.55 + quench);
             if self.buildings[i].burning <= 0.0 && self.buildings[i].hp > 0.0 { put_out += 1; continue; }
             for j in 0..nb {
                 if j == i || self.buildings[j].burning > 0.0 || self.buildings[j].hp <= 0.0 { continue; }
@@ -368,7 +379,7 @@ impl World {
                 let flj = flammability(self.buildings[j].kind, self.buildings[j].tier);
                 let mut p = FIRE_SPREAD * flj * (1.0 - d / FIRE_RANGE) * (0.7 + 0.55 * align) * dt;
                 let wn = wells.iter().filter(|w| (w.0 - self.buildings[j].x).powi(2) + (w.1 - self.buildings[j].y).powi(2) < radii::WELL_SPARK_RANGE * radii::WELL_SPARK_RANGE).count().min(2);
-                let sn = stations.iter().filter(|s| (s.0 - self.buildings[j].x).powi(2) + (s.1 - self.buildings[j].y).powi(2) < radii::STATION_RANGE * radii::STATION_RANGE).count().min(2);
+                let sn = stations.iter().filter(|s| (s.0 - self.buildings[j].x).powi(2) + (s.1 - self.buildings[j].y).powi(2) < radii::station_range(s.2).powi(2)).count().min(2);
                 p *= 0.5f32.powi((wn + sn) as i32);                       // each well beside it (two count) halves the chance a spark takes
                 if self.rf() < p { ignite.push(j); }
             }
@@ -386,6 +397,11 @@ impl World {
             let dens = terrain::forest_near(self.seed, wf.x, wf.y, wf.r.max(3.0)).max(0.05);
             wf.r = (wf.r + (0.18 + dens * 0.6) * dt).min(14.0);
             wf.life -= dt;
+            // a staffed fire station in reach beats a forest fire back: it burns out sooner and shrinks (the best station counts, by its tier)
+            if let Some(t) = stations.iter().filter(|s| ((s.0 - wf.x).powi(2) + (s.1 - wf.y).powi(2)).sqrt() <= radii::station_range(s.2) + wf.r).map(|s| s.2).max() {
+                wf.life -= dt * STATION_WILD_QUENCH * (1.0 + t as f32);
+                wf.r = (wf.r - STATION_WILD_SHRINK * (1.0 + t as f32) * dt).max(1.0);
+            }
             if wf.scorch < self.scorch.len() { self.scorch[wf.scorch][2] = wf.r; }
             for (i, b) in self.buildings.iter().enumerate() {
                 let d = ((b.x - wf.x).powi(2) + (b.y - wf.y).powi(2)).sqrt();
@@ -1341,6 +1357,7 @@ impl World {
     pub(crate) fn do_repair(&mut self, idx: usize) -> i32 {
         let Some(b) = self.buildings.get(idx) else { return -1 };
         let max = max_hp(b.kind, b.tier);
+        if self.battle.is_some() { return -104; }   // no mending in the middle of a fight: a full repair was instant and cheap, so a gate under a ram was made whole again (audit A2)
         if b.burning > 0.0 { return -14; }
         if b.hp >= max - 0.5 { return -15; }
         let cost = Self::repair_cost_frac(b.kind, b.tier, 1.0 - b.hp / max);
@@ -1359,6 +1376,7 @@ impl World {
         let Some(r) = self.ruins.get(ri).copied() else { return -1 };
         let (x, y, kind, tier, rot) = (r[0], r[1], r[3] as u8, r[4] as u8, r[5] as u8);
         let d = &DEFS[kind as usize];
+        if self.battle.is_some() { return -104; }   // nor is a wall raised again under the attackers' feet (audit A2)
         if !self.rebuild_site_clear(x, y, d.r) { return -3; }
         let cost = Self::rebuild_cost(kind, tier);
         if !self.can_afford(&cost) { return -6; }
@@ -1380,6 +1398,7 @@ impl World {
 
     /// Builders' yards send carpenters and masons to mend damaged buildings and raise ruins again, as materials allow.
     pub(crate) fn builders_step(&mut self) {
+        if self.battle.is_some() { return; }   // the builders wait for the fight to end, as a repair or rebuild ordered by hand does (audit A2)
         let lodges: Vec<usize> = (0..self.buildings.len()).filter(|&i| self.buildings[i].kind == BUILDERS && self.buildings[i].staff > 0).collect();
         if lodges.is_empty() { return; }
         let winter_wood = if self.season() == 3 { 2 * self.winter_need().max(0) } else { 0 };

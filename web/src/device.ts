@@ -40,6 +40,15 @@ export function reclassify(was: DeviceClass, now: DeviceClass): DeviceClass {
   return now;
 }
 
+/** Is a text field being typed in (so an on-screen keyboard may be taking part of the window)? */
+export function isTextEntry(el: { tagName?: string; isContentEditable?: boolean; type?: string } | null | undefined): boolean {
+  if (!el) return false;
+  if (el.isContentEditable) return true;
+  if (el.tagName === 'TEXTAREA') return true;
+  return el.tagName === 'INPUT' && !/^(button|checkbox|radio|range|color|file|submit|reset|image|hidden)$/i.test(el.type ?? 'text');
+}
+const typing = () => { try { return isTextEntry(document.activeElement as HTMLElement | null); } catch { return false; } };
+
 /** Look at the browser once, and mark `<body>` (`mobile`, `phone` or `tablet`) so the stylesheet can follow. Call before the interface is built.
  *  On a touch device the phone/tablet mark follows the window afterwards (see `reclassify`); `onChange` hears about it. */
 export function initDevice(onChange?: (c: DeviceClass) => void): DeviceClass {
@@ -48,12 +57,19 @@ export function initDevice(onChange?: (c: DeviceClass) => void): DeviceClass {
   const forced = url === 'phone' || url === 'tablet' || url === 'desktop';
   if (forced) cls = url;
   if (cls !== 'desktop') document.body.classList.add('mobile', cls);
-  if (!forced && cls !== 'desktop') addEventListener('resize', () => {
-    const next = reclassify(cls, measure());
-    if (next === cls) return;
-    document.body.classList.replace(cls, next); cls = next;
-    onChange?.(next);
-  });
+  if (!forced && cls !== 'desktop') {
+    const again = () => {
+      // An on-screen keyboard (Android) makes the window shorter: a tablet with it open measured as a phone, and the whole layout jumped to the phone's while the
+      // player typed (audit B1). The kind of device is not looked at again while a text field has the focus; when it loses it, the window is measured afresh.
+      if (typing()) return;
+      const next = reclassify(cls, measure());
+      if (next === cls) return;
+      document.body.classList.replace(cls, next); cls = next;
+      onChange?.(next);
+    };
+    addEventListener('resize', again);
+    document.addEventListener('focusout', () => setTimeout(again, 300));   // (after the keyboard has gone and the window has its height back)
+  }
   return cls;
 }
 

@@ -9,3 +9,5 @@
   Cache-Control: public, max-age=31536000, immutable
 /version.json
   Cache-Control: no-store
+/sw.js
+  Cache-Control: no-cache

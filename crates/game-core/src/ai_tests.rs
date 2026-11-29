@@ -37,7 +37,7 @@ fn the_computer_obeys_the_rules() {
     assert!(w.stock.iter().all(|&s| s >= 0));
     assert!(w.population <= w.capacity() + 20, "pop {} cap {}", w.population, w.capacity());
     for b in w.buildings.iter().skip(1) {
-        if matches!(b.kind, ROAD | RAISE | LOWER | MOAT | RIVER) { continue; }
+        if matches!(b.kind, ROAD | BRIDGE | DRAWBRIDGE | PORT | RAISE | LOWER | MOAT | RIVER) { continue; }   // (infrastructure may stand outside the land: see `can_place_xy`; an army's bridge is a real bridge)
         assert!(w.in_territory(b.x, b.y), "a {} stands outside the land at {},{}", DEFS[b.kind as usize].name, b.x, b.y);
     }
 }

@@ -12,7 +12,7 @@
 html, body { height: 100%; margin: 0; }
 [hidden] { display: none !important; }
 body { background: #1a140e; color: var(--paper); font-family: var(--f-ui); font-size: 15px; overflow: hidden; user-select: none; }
-#stage { position: fixed; inset: 0; overflow: hidden; }
+#stage { position: fixed; inset: 0; bottom: calc(0px - var(--vp-gap, 0px)); overflow: hidden; }   /* (reaches the real bottom edge where a home-screen iPhone measures itself short, viewport.ts: the canvas is that much taller, audit B6) */
 #gl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 #labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .vignette { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse 80% 74% at 50% 50%, rgba(0,0,0,0) 58%, rgba(38,27,12,.34) 100%); }
@@ -593,7 +593,7 @@ body.cmd-mode #cs-sel { display: none; }
 /* map layers live with the minimap */
 #minimap-card .layers { display: flex; gap: 4px; padding-top: 5px; }
 #minimap-card .layers .btn { flex: 1; padding: 3px 4px; font-size: 12px; white-space: nowrap; }
-@media (max-width: 900px) { #minimap-card { display: block; width: auto; left: 8px; bottom: calc(46vh + 16px); } #minimap-card canvas, #minimap-card .cap { display: none; } }
+@media (max-width: 900px) { #minimap-card { display: block; width: auto; left: 8px; bottom: calc(min(46dvh, 100dvh - var(--top-h, 62px) - 60px) + 16px); } #minimap-card canvas, #minimap-card .cap { display: none; } }
 
 /* village status, and the sections that used to be pop-ups */
 .tab.alert::after { content: ''; display: inline-block; width: 7px; height: 7px; margin-left: 5px; border-radius: 50%; background: #e0a43a; vertical-align: 2px; }

@@ -51,11 +51,11 @@ fn better_houses_need_more_of_the_village() {
 #[test]
 fn soldiers_are_paid_and_desert_when_the_chest_is_empty() {
     let mut w = village(); w.army = [9, 0, 0, 0, 0, 0];
-    assert_eq!(w.wages().2, 3, "one coin a day for three at home");
-    let gold = w.stock[GD as usize]; next_day(&mut w); assert_eq!(w.stock[GD as usize], gold - 3);
-    let id = w.det_form(&[6, 0, 0, 0, 0, 0]); assert!(id > 0); assert_eq!(w.wages().2, 1 + 3, "one for two in the field");
+    assert_eq!(w.wages().2, 9, "a coin a day for each soldier at home");
+    let gold = w.stock[GD as usize]; next_day(&mut w); assert_eq!(w.stock[GD as usize], gold - 9);
+    let id = w.det_form(&[6, 0, 0, 0, 0, 0]); assert!(id > 0); assert_eq!(w.wages().2, 3 + 2 * 6, "two for each in the field");
     w.stock[GD as usize] = 0; w.take_events(); next_day(&mut w);
-    assert_eq!(w.army.iter().sum::<u32>() + w.dets.iter().map(|d| d.units.iter().sum::<u32>()).sum::<u32>(), 8, "one deserts");
+    assert_eq!(w.army.iter().sum::<u32>() + w.dets.iter().map(|d| d.units.iter().sum::<u32>()).sum::<u32>(), 8, "one deserts (a tenth of nine soldiers, but at least one)");
     assert!(w.take_events().chunks(4).any(|e| e[0] == EV_REALM && e[1] == R_DESERTED));
 }
 

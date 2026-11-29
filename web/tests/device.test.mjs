@@ -35,3 +35,16 @@ test('tablets start without glossy water and a lower pixel cap; touch devices us
   assert.deepEqual(touchLimits('desktop'), { lampLights: 4, crowdShadows: true });
   for (const c of ['phone', 'tablet']) { const l = touchLimits(c); assert.equal(l.crowdShadows, false); assert.ok(l.lampLights < 4); }
 });
+
+test('a text field being typed in holds the device class still (audit B1: an Android keyboard made a tablet a phone)', async () => {
+  const { isTextEntry } = await import('../src/device.ts');
+  assert.equal(isTextEntry({ tagName: 'INPUT', type: 'text' }), true);
+  assert.equal(isTextEntry({ tagName: 'INPUT', type: 'search' }), true);
+  assert.equal(isTextEntry({ tagName: 'INPUT' }), true);
+  assert.equal(isTextEntry({ tagName: 'TEXTAREA' }), true);
+  assert.equal(isTextEntry({ tagName: 'DIV', isContentEditable: true }), true);
+  assert.equal(isTextEntry({ tagName: 'INPUT', type: 'range' }), false);
+  assert.equal(isTextEntry({ tagName: 'INPUT', type: 'checkbox' }), false);
+  assert.equal(isTextEntry({ tagName: 'BUTTON' }), false);
+  assert.equal(isTextEntry(null), false);
+});

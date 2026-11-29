@@ -15,7 +15,7 @@ import { initDevice, deviceClass, touchDefaults, touchLimits, isTouchDevice } fr
 import { seedMobilePrefs, initMobileUi } from './ui/mobile';
 { const c = initDevice(); if (c !== 'desktop') seedMobilePrefs(c === 'phone'); initViewport(); }   // marks <body> as mobile/phone/tablet before the interface is built (the stylesheet follows those classes)
 import * as THREE from 'three';
-import init, { World, Ai, effect_radii, flammability_of, upgrade_cost_flat, road_resurface_cost_flat, village_sites, tunnels_flat, footprint_of, door_info, warm_navigation_step, world_restore, terrain_land_rows, trees_in_rows, trees_in_row_count, state_hash_part_names, rules_fingerprint, ledger_extra_names, military_upgrades } from './wasm/game_core.js';
+import init, { World, Ai, effect_radii, tier_pace_of, beds_of, amenities_flat, station_of, forester_zone_of, flammability_of, upgrade_cost_flat, road_resurface_cost_flat, village_sites, tunnels_flat, footprint_of, door_info, warm_navigation_step, world_restore, terrain_land_rows, trees_in_rows, trees_in_row_count, state_hash_part_names, rules_fingerprint, ledger_extra_names, military_upgrades } from './wasm/game_core.js';
 import { icon, unitIcon, type IconName } from './ui/icons';
 import { CommandScreen } from './ui/commandscreen';
 import { CompanyControl, type CoBattle, type CoOrder } from './companyui';
@@ -28,6 +28,7 @@ import { PenPreview } from './render/pen';
 import { AnchorGhost, anchorShape, doorInWorld } from './render/anchorghost';
 import { SelectionMark } from './render/selection';
 import { connectedWalls, planUpgrade } from './multiselect';
+import { anchorOf, relocate, BUILDINGS, RUINS, type Anchor } from './selkeep';
 import { RadiusRings } from './render/coverage';
 import { parseRadii, describe as describeRadii, uncoveredByWells, wallsOutOfReach, FX_FIRE_FULL, FX_FIRE_HALF, FX_SHOOT, type Radius } from './coverage';
 import { OVER_WATER_KINDS } from './render/ringheight';
@@ -76,7 +77,7 @@ import { showPopulationInfo } from './ui/hudinfo';
 import { applyCmd, attackUnits, stepTo, validSavedLog } from './commands';
 import { upgradeRefusal } from './upgradetext';
 import { initStack } from './ui/stack';
-import { saveStore, migrateSave, writePending, takePending, pendingKey, type SaveData } from './savestore';
+import { saveStore, migrateSave, writePending, takePending, pendingKey, saveIsOlderMap, type SaveData } from './savestore';
 import { replayInSlices, warmNavigationInSlices, collectInSlices } from './loader';
 import { resumeFromCheckpoint, checksum, loadCheckpoint, saveCheckpoint, deleteCheckpoint, type Checkpoint } from './checkpoint';
 import type { ReplicaReplayReply, ReplicaReplayRequest } from './replica-replay.worker';
@@ -230,6 +231,8 @@ let rallyPick: number | null = null;
 let levelR = DEFAULT_LEVEL_SIZE, levelCode = 99, levelH = LEVEL_AUTO, earthworkH = LEVEL_AUTO, levelHintKey = '', levelDisc!: THREE.Mesh;
 let selectedKind: number | null = null, rot = 0, ghost: THREE.Group | null = null, ghostCode = 99;
 let selectedIdx: number | null = null;
+/** What the selected building, ruin and group are, so the selection stays on them when the lists shift (selkeep.ts, audit A1). Null: take it afresh from the index. */
+let selAnchor: Anchor | null = null, ruinAnchor: Anchor | null = null, multiAnchors: (Anchor | null)[] = [];
 let selRing!: SelectionMark, growRing!: SelectionMark; const blockRings: SelectionMark[] = [];
 /** The border of the land you hold: the outline of the union of a patch round every building (not a circle). */
 const borderRing = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffd34d, transparent: true, opacity: 0.6 }));
@@ -301,9 +304,10 @@ function checkpoint(force = false) {
   savePveVillages();
   try { const bytes = lv.world.snapshot(); saveCheckpoint(checkpointKey(), { meta: { rules: myRules, v: SYNC_PROTOCOL, site: mySite, epoch: myEpoch, cmds: myLog.length, lastCmd: myLog[myLog.length - 1].cmd, tick: Number(lv.world.tick()), savedAt: Date.now(), hash: String(lv.world.state_hash()), sum: checksum(bytes) }, bytes }); } catch (e) { console.warn('Could not write a checkpoint.', e); }
 }
-// maps made by older generators are gone: their saved villages would not fit the new terrain, so they are removed
-try { for (const k of Object.keys(localStorage)) if (k.startsWith('flanders:save:') && !k.startsWith(`flanders:save:v${MAP_VERSION}:`)) localStorage.removeItem(k); } catch { /* storage blocked */ }
-void saveStore.keys().then(ks => { for (const k of ks) if (!k.startsWith(`flanders:save:v${MAP_VERSION}:`)) void saveStore.remove(k); });
+// maps made by older generators are gone: their saved villages would not fit the new terrain, so they are removed. Only *older* ones: a save of a newer map version
+// belongs to a newer build (this page may be an old copy still in a cache, or an old tab), and deleting it would lose the player's village (audit A3).
+try { for (const k of Object.keys(localStorage)) if (saveIsOlderMap(k, MAP_VERSION)) localStorage.removeItem(k); } catch { /* storage blocked */ }
+void saveStore.keys().then(ks => { for (const k of ks) if (saveIsOlderMap(k, MAP_VERSION)) void saveStore.remove(k); });
 
 /** Record a command that was already applied to your own village: sign it, save it and tell everyone. */
 async function commit(cmd: Omit<Cmd, 'tick' | 'n'>) {
@@ -584,6 +588,12 @@ async function updateNow(why: string) {
 
 /** Now and then (and whenever the page is shown again) ask the site which build is deployed. */
 function startUpdateWatch() {
+  // the offline copy for a home-screen app (public/sw.js): the page itself still comes from the network first, so this changes nothing about updates
+  if (!import.meta.env.DEV && 'serviceWorker' in navigator && isSecureContext) navigator.serviceWorker.register('./sw.js').then(() => navigator.serviceWorker.ready).then(reg => {
+    // what this page loaded before the worker was there is handed to it, so the very first visit is enough to start offline next time
+    const urls = performance.getEntriesByType('resource').map(e => e.name).filter(u => u.startsWith(location.origin) && u.includes('/assets/'));
+    reg.active?.postMessage({ keep: urls });
+  }).catch(() => { /* not allowed here: the game works without it */ });
   const check = async () => { if (updating || document.hidden) return; if (isOutdated(APP_ID, await deployedBuild(fetch))) void updateNow('A newer version of the game is out.'); };
   setInterval(check, 5 * 60_000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) void check(); });
@@ -833,7 +843,6 @@ function onRivalRestart(r: Rival, c: Cmd) {
 async function fullReset() {
   if (!(await ui.confirm('This deletes every saved village in this browser, in every world, and restarts from the empty map. Other players keep their own copies of your old village until they leave.', 'Delete everything', 'Reset the whole map?'))) return;
   resetting = true;
-  try { for (const k of Object.keys(localStorage)) if (k.startsWith('flanders:save:')) localStorage.removeItem(k); } catch { /* blocked */ }
   try { for (const k of Object.keys(localStorage)) if (k.startsWith('flanders:save:')) localStorage.removeItem(k); } catch { /* blocked */ }
   for (const k of await saveStore.keys()) await saveStore.remove(k);
   await deleteCheckpoint(checkpointKey()); try { indexedDB.deleteDatabase('flanders'); } catch { /* blocked */ }
@@ -2771,9 +2780,15 @@ function selectKind(k: number | null) {
   } else ui.hint(null);
 }
 
-/** Better buildings employ more people and make more: x1, x2.25, x3.5, x4.75. */
-/** Amounts per day at full staffing (a cycle is `cycle` ticks, a day 240), with the building's speed upgrades (`speed` in percent). */
-function perDay(d: { cycle: number }, a: [number, number][], tier: number, speed = 100): [number, number][] { return scaled(a, tier).map(([r, n]) => [r, Math.round(n * 240 / d.cycle * speed / 100)]); }
+/** An amenity (park, well, garden, chapel, market, courthouse): how many villagers each tier step serves and the most happiness it gives (`amenities_flat`, from the core). */
+let amenityTable: Map<number, { serves: number; max: number }> | null = null;
+function amenityOf(kind: number) {
+  if (!amenityTable) { amenityTable = new Map(); const a = amenities_flat(); for (let i = 0; i + 2 < a.length; i += 3) amenityTable.set(a[i], { serves: a[i + 1], max: a[i + 2] }); }
+  return amenityTable.get(kind) ?? null;
+}
+/** Amounts per day at full staffing (a cycle is `cycle` ticks, a day 240), with the building's speed upgrades (`speed` in percent). A better building runs the same recipe
+ *  faster (`tier_pace_of`, from the core: 100, 250, 400, 600%) with 1, 2, 3, 4 times the workers. */
+function perDay(d: { cycle: number }, a: [number, number][], tier: number, speed = 100): [number, number][] { const pace = tier_pace_of(tier); return a.map(([r, n]) => [r, Math.round(n * 240 / d.cycle * speed / 100 * pace / 100)]); }
 /** What a producer makes and uses per day at its present tier, and the same at the next one. */
 function perDayHtml(d: { cycle: number; maxTier: number; jobs: number }, tier: number, recipe: { inputs: [number, number][]; outputs: [number, number][] }, pace: number[] = [100, 100, 100]): string {
   const speed = Math.round(pace[0] * pace[1] * pace[2] / 10000), why = [pace[0] > 100 ? `upgrades +${pace[0] - 100}%` : '', pace[1] < 100 ? 'no road to the castle: half pace' : '', pace[2] < 100 ? `crew ${pace[2]}% staffed` : ''].filter(Boolean);
@@ -2784,7 +2799,6 @@ function perDayHtml(d: { cycle: number; maxTier: number; jobs: number }, tier: n
   const up = tier < d.maxTier;
   return `${paceNote}<div class="stats">${stat('Makes per day', perDay(d, recipe.outputs, tier, speed), up ? perDay(d, recipe.outputs, tier + 1, speed) : null, '+')}${recipe.inputs.length ? stat('Uses per day', perDay(d, recipe.inputs, tier, speed), up ? perDay(d, recipe.inputs, tier + 1, speed) : null, '−') : ''}</div>`;
 }
-function scaled(a: [number, number][], tier: number): [number, number][] { return a.map(([r, n]) => [r, Math.max(n, Math.floor((n * (4 + 5 * tier) + 2) / 4))]); }
 
 function placeHint(k: number) {
   if (k === PLANT_TOOL) return `Plant trees, ${plantR} wide — click to plant (1 wood a tree, young trees take a day and a half to grow) · R changes the size · Esc stops`;
@@ -3048,6 +3062,7 @@ function stockGo(res: number[], sign: number, kind?: number): boolean {
 let multiSel: number[] = []; const multiRings: SelectionMark[] = [];
 function setMulti(ids: number[]) {
   multiSel = ids;
+  { const f = ids.length ? lv.world.buildings_flat() : null; multiAnchors = f ? ids.map(i => anchorOf(f, i, BUILDINGS)) : []; }
   while (multiRings.length < ids.length - 1) { const m = new SelectionMark(terrain, 0xffd34d); m.visible = false; scene.add(m); multiRings.push(m); }
   multiRings.forEach(m => { m.visible = false; });
 }
@@ -3055,12 +3070,12 @@ function toggleMulti(i: number) {
   const base = multiSel.length ? multiSel : selectedIdx !== null ? [selectedIdx] : [];
   const next = base.includes(i) ? base.filter(k => k !== i) : [...base, i];
   if (next.length <= 1) { selectBuilding(next[0] ?? null); return; }
-  showUpgradeOutline(false); setMulti(next); selectedIdx = next[0]; selectedRuin = null; selectKind(null); ui.showSelectedTab(); updateSelection();
+  showUpgradeOutline(false); setMulti(next); selectedIdx = next[0]; selAnchor = null; selectedRuin = null; selectKind(null); ui.showSelectedTab(); updateSelection();
 }
 function selectWallRun(i: number) {
   const run = connectedWalls(lv.world.buildings_flat(), i);
   if (run.length < 2) { selectBuilding(i); return; }
-  showUpgradeOutline(false); setMulti(run); selectedIdx = run[0]; selectedRuin = null; selectKind(null); ui.showSelectedTab(); updateSelection();
+  showUpgradeOutline(false); setMulti(run); selectedIdx = run[0]; selAnchor = null; selectedRuin = null; selectKind(null); ui.showSelectedTab(); updateSelection();
   ui.toast(`${run.length} connected wall pieces selected.`, 'info');
 }
 /** The side pane for a group: how many, what they are, what upgrading them all costs, and who cannot be upgraded. */
@@ -3097,9 +3112,9 @@ function multiUpgrade() {
   afterLocalChange(); updateSelection();
 }
 
-function selectBuilding(i: number | null) { setMulti([]); showUpgradeOutline(false); selectedIdx = i; if (i !== null) selectedPlace = null; covRefocus(); if (hlOn()) applyHighlight(); if (i !== null) { selectedRuin = null; selectKind(null); ui.showSelectedTab(); } updateSelection(); }
+function selectBuilding(i: number | null) { setMulti([]); showUpgradeOutline(false); selectedIdx = i; selAnchor = null; if (i !== null) selectedPlace = null; covRefocus(); if (hlOn()) applyHighlight(); if (i !== null) { selectedRuin = null; selectKind(null); ui.showSelectedTab(); } updateSelection(); }
 
-function selectRuin(i: number | null) { selectedRuin = i; if (i !== null) { selectedPlace = null; selectedIdx = null; selectKind(null); ui.showSelectedTab(); } updateSelection(); }
+function selectRuin(i: number | null) { selectedRuin = i; ruinAnchor = null; if (i !== null) { selectedPlace = null; selectedIdx = null; selectKind(null); ui.showSelectedTab(); } updateSelection(); }
 
 function demolitionTip(world: World, idx: number) {
   const refund = world.demolition_refund_flat(idx), materials: string[] = [];
@@ -3120,7 +3135,7 @@ function realmHtml(): string {
   if (granted.length) h += `<p>${granted.map(c => `<b>${CHARTERS[c].name}</b> (${CHARTERS[c].effect})`).join(' · ')}</p>`;
   if (left > 0) h += `<p>You may grant ${left} charter${left > 1 ? 's' : ''}:</p><div class="btnrow wrap">${CHARTERS.map((c, i) => granted.includes(i) ? '' : `<button class="pbtn" data-act="realm:5:${i}" title="${c.effect}">${c.name}</button>`).join('')}</div>`;
   h += `</div><div class="act-sec"><h3>Focus</h3><p>${focus ? `<b>${FOCI[focus].name}</b> for ${focusDays} more day${focusDays === 1 ? '' : 's'}: ${FOCI[focus].effect}.` : 'None now. Every twelve days your reeve proposes a few.'}</p></div>`;
-  h += `<div class="act-sec"><h3>Soldiers' pay</h3><p>${resIcon(GOLD)} <b>${pay}</b> a day for ${home} at home and ${field} out (one coin for three at home, one for two out). An empty chest loses a deserter a day.</p></div>`;
+  h += `<div class="act-sec"><h3>Soldiers' pay</h3><p>${resIcon(GOLD)} <b>${pay}</b> a day for ${home} at home and ${field} out (a coin a day for each soldier at home, two for each one out). When the chest cannot pay, a soldier deserts for every two coins owed (at most a tenth of the army a day).</p></div>`;
   return h;
 }
 /** What a house needs to be content and to grow (see realm.rs). */
@@ -3156,8 +3171,26 @@ function productionProblemsHtml(idx: number): string {
   return `<div class="production-problem"><h3>${status === 0 ? 'Next production batch' : 'Production'}</h3>${lines.join('')}</div>`;
 }
 
+/** Keep the selection on what was selected: a building that burned down, or a ruin that was rebuilt, shifts the lists, and the indices kept here would name its neighbour. */
+function keepSelection(w: World) {
+  if (selectedIdx !== null || multiSel.length) {
+    const f = w.buildings_flat();
+    if (selectedIdx !== null) { if (selAnchor) selectedIdx = relocate(f, selectedIdx, selAnchor, BUILDINGS); selAnchor = selectedIdx === null ? null : anchorOf(f, selectedIdx, BUILDINGS); }
+    if (multiSel.length) {
+      const next: number[] = [];
+      multiSel.forEach((i, k) => { const a = multiAnchors[k]; const j = a ? relocate(f, i, a, BUILDINGS) : i; if (j !== null) next.push(j); });
+      if (next.length !== multiSel.length || next.some((j, k) => j !== multiSel[k])) setMulti(next.length >= 2 ? next : []);
+    }
+  }
+  if (selectedRuin !== null) {
+    const ru = w.ruins_flat();
+    if (ruinAnchor) selectedRuin = relocate(ru, selectedRuin, ruinAnchor, RUINS);
+    ruinAnchor = selectedRuin === null ? null : anchorOf(ru, selectedRuin, RUINS);
+  }
+}
 function updateSelection() {
   const w = lv.world;
+  keepSelection(w);
   if (selectedPlace !== null) {   // a wild place: what it is, what it holds, and the armies that could go in
     const p = placeInfo(selectedPlace.x, selectedPlace.z);
     if (!p) { selectedPlace = null; selRing.visible = false; ui.setSelectedPane(null); return; }
@@ -3170,11 +3203,11 @@ function updateSelection() {
     if (selectedRuin * 6 >= ru.length) { selectedRuin = null; selRing.visible = false; ui.setSelectedPane(null); return; }
     const o = selectedRuin * 6, x = ru[o], z = ru[o + 1], kind = ru[o + 3], tier = ru[o + 4], cc = w.rebuild_cost_of(selectedRuin), cost: [number, number][] = [], stocks = Array.from(w.stocks());
     for (let i = 0; i < cc.length; i += 2) cost.push([cc[i], cc[i + 1]]);
-    const ok = cost.every(([r, n]) => stocks[r] >= n);
+    const fighting = w.battle_active(), ok = !fighting && cost.every(([r, n]) => stocks[r] >= n);
     selRing.visible = true; selRing.set(x, z, ru[o + 2] + 1.1);
     ui.setSelectedPane(`<div><div class="eyebrow">Ruins</div><h2>${tierName(kind, tier)}</h2><p class="muted">${defs[kind].name} — burnt or smashed down</p></div><p>Rebuild it as it was, for less than a new one.</p>
       <div><h3>Rebuild cost</h3><div class="cost">${ui.costHtml(cost, stocks)}</div></div>
-      <button class="pbtn primary" data-act="rebuild" ${ok ? '' : 'disabled'}>${ok ? 'Rebuild' : 'Not enough resources'}</button>
+      <button class="pbtn primary" data-act="rebuild" ${ok ? '' : 'disabled'}>${ok ? 'Rebuild' : fighting ? PLACE_ERRORS[-104] : 'Not enough resources'}</button>
       <p class="muted">A Builders' Yard will rebuild ruins and mend damaged buildings on its own while you have the materials.</p>`);
     return;
   }
@@ -3198,8 +3231,8 @@ function updateSelection() {
   let repairHtml = '';   // damaged: offer repairs (shown with the other actions, below what the building does)
   if (health < 0.995 && !burning) {
     const rc = w.repair_cost(selectedIdx), rcost: [number, number][] = []; for (let i = 0; i < rc.length; i += 2) rcost.push([rc[i], rc[i + 1]]);
-    const rok = rcost.every(([r, n]) => stocks[r] >= n);
-    repairHtml = `<div class="act-sec"><h3>Repair</h3><div class="cost">${ui.costHtml(rcost, stocks)}</div></div><button class="pbtn primary" data-act="repair" ${rok ? '' : 'disabled'}>${rok ? 'Repair' : 'Not enough resources'}</button></div>`;
+    const fighting = w.battle_active(), rok = !fighting && rcost.every(([r, n]) => stocks[r] >= n);
+    repairHtml = `<div class="act-sec"><h3>Repair</h3><div class="cost">${ui.costHtml(rcost, stocks)}</div></div><button class="pbtn primary" data-act="repair" ${rok ? '' : 'disabled'}>${rok ? 'Repair' : fighting ? PLACE_ERRORS[-104] : 'Not enough resources'}</button></div>`;
   }
   if (kind === 49) { html += embassyHtml(selectedIdx, tier, stocks) + (repairHtml ? `<div class="actbar">${repairHtml}</div>` : ''); ui.setSelectedPane(html, demolitionTip(w, selectedIdx)); return; }
   if (kind === 3 || kind === 26) {   // towers and keeps need archers stationed inside to defend
@@ -3248,7 +3281,7 @@ function updateSelection() {
     html += `<div class="stats"><div class="stat"><b>${STATUS[status]}</b><span>Status</span></div><div class="stat"><b>${icon('worker', 20)} ${f[o + 8]} / ${d.jobs * (tier + 1)}</b><span>Workers</span></div></div>
       <div><div class="eyebrow">Production cycle</div><div class="bar"><i style="width:${pct}%"></i></div></div>${depositHtml(selectedIdx)}
 ${perDayHtml(d, tier, recipe, Array.from(w.work_pace(selectedIdx)))}`;
-  } else if (d.housing) html += `<div class="stats"><div class="stat"><b>${icon('house', 20)} ${f[o + 9]} / ${d.housing * (tier + 1)}</b><span>Residents</span></div></div><p class="muted">Residents walk the village paths to their workplaces each day.</p>`;
+  } else if (d.housing) html += `<div class="stats"><div class="stat"><b>${icon('house', 20)} ${f[o + 9]} / ${beds_of(kind, tier)}</b><span>Residents</span></div></div><p class="muted">Residents walk the village paths to their workplaces each day.</p>`;
   if (kind === 15) html += `<p class="muted">Raises storage to ${600 + 200 * tier} per resource and expands your border.</p><h3>Diplomacy</h3><p class="muted">Envoys, treaties, trade and war are handled from the town hall.</p><button class="pbtn primary" data-act="diplomacy">Open diplomacy</button>`;
   if (kind === 15) html += kingdomRoadsHtml(stocks);
   if (kind === 47) {
@@ -3288,7 +3321,11 @@ function upgradeGainsHtml(kind: number, tier: number, maxHp: number, recipe: { i
     if (recipe.inputs.length) rows.push(['Uses per day', io(perDay(d, recipe.inputs, tier, speed)), io(perDay(d, recipe.inputs, t1, speed))]);
   }
   if (d.jobs > 0) rows.push(['Workers', `${d.jobs * (tier + 1)}`, `${d.jobs * (tier + 2)}`]);
-  if (d.housing > 0) rows.push(['Housing', `${d.housing * (tier + 1)} people`, `${d.housing * (tier + 2)} people`]);
+  if (d.cycle && d.jobs > 0) rows.push(['Work done per worker', `${Math.round(tier_pace_of(tier) / (tier + 1))}%`, `${Math.round(tier_pace_of(t1) / (t1 + 1))}%`]);
+  if (d.housing > 0) rows.push(['Housing', `${beds_of(kind, tier)} people`, `${beds_of(kind, t1)} people`]);
+  { const am = amenityOf(kind); if (am) rows.push(['Serves', `${am.serves * (tier + 1)} villagers`, `${am.serves * (t1 + 1)} villagers`]); }
+  if (d.name === 'Fire Station') { const a = station_of(tier), b = station_of(t1); rows.push(['Firefighters', `${a[0]}`, `${b[0]}`], ['Reach', `${a[1]}`, `${b[1]}`]); }
+  if (d.name === 'Forester') rows.push(['Planting zone', `${forester_zone_of(tier)} wide`, `${forester_zone_of(t1)} wide`], ['Cycles per day', `${Math.round(240 / d.cycle * tier_pace_of(tier) / 100)}`, `${Math.round(240 / d.cycle * tier_pace_of(t1) / 100)}`]);
   if (kind === 15) {
     rows.push(['Storage per resource', `${600 + 200 * tier}`, `${600 + 200 * t1}`]);
     rows.push(['Guards', `${2 * (tier + 1)}`, `${2 * (tier + 2)}`]);
@@ -3442,6 +3479,7 @@ function workersHtml(idx: number): string {
 }
 
 function onAct(a: string) {
+  keepSelection(lv.world);
   if (a.startsWith('supply:')) {
     const [, resource, kindText] = a.split(':');
     if (resource === 'reserves') { ui.openReserves(); return; }
@@ -3470,7 +3508,7 @@ function onAct(a: string) {
     if (a === 'rebuild') {
       const code = lv.world.rebuild(selectedRuin);
       if (code === 0) { commit({ op: 'rebuild', idx: selectedRuin }); const ru = selectedRuin; void ru; selectedRuin = null; sound.place(2); ui.toast('The building is rising again.', 'good'); afterLocalChange(); rig.shake(0.1); }
-      else ui.toast(code === -3 ? 'Something has been built there since.' : 'Not enough resources.', 'bad');
+      else ui.toast(code === -3 ? 'Something has been built there since.' : code === -104 ? `${PLACE_ERRORS[-104]}: the ruins are raised again once the fighting is over.` : 'Not enough resources.', 'bad');
     }
     return;
   }
