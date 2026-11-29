@@ -43,3 +43,11 @@ export function mayReload(store: Pick<Storage, 'getItem' | 'setItem'>, id: strin
 export function reloadUrl(href: string, id: string): string {
   const u = new URL(href); u.searchParams.set('_u', id.slice(0, 40)); return u.toString();
 }
+
+/** Run `go` once `busy()` is false: at once if it already is, otherwise checking every `every` ms. `onWait` is told the first time it has to wait.
+ *  An update never reloads the page in the middle of a battle (it could come 4 s after a newer peer joined: audit B8); it waits until the fight is over. */
+export function whenCalm(busy: () => boolean, go: () => void, onWait: () => void = () => {}, every = 5000, later: (f: () => void, ms: number) => unknown = (f, ms) => setTimeout(f, ms)) {
+  let told = false;
+  const tryNow = () => { if (!busy()) { go(); return; } if (!told) { told = true; onWait(); } later(tryNow, every); };
+  tryNow();
+}

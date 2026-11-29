@@ -87,7 +87,7 @@ import { VillageWatch, stewardRisks, type StewardAction, type StewardMode } from
 import { Tutorial } from './tutorial';
 import { Replay } from './replay';
 import { ReplicaTrack, ResyncPolicy, SYNC_PROTOCOL, describe, sameBuild, isNewerBuild, type Verdict } from './net/sync';
-import { APP_ID, BUILD_TIME, deployedBuild, isOutdated, mayReload, reloadUrl } from './update';
+import { APP_ID, BUILD_TIME, deployedBuild, isOutdated, mayReload, reloadUrl, whenCalm } from './update';
 import { showReplayBar, type ReplayBar } from './replayui';
 import { runModelVillageIn } from './modelrunner';
 import { compassWord } from './ui/compass';
@@ -557,9 +557,13 @@ function giveWayToOtherTab(otherPeer: string) {
 
 let updating = false;
 /** A newer build exists (the site says so, or another player runs it): save, tell the player, and load it. A reload that did not help is not repeated (see update.ts). */
+/** A fight is on at home, or one of our armies is fighting at another village: a reload now would lose its course. */
+const inBattle = () => !!lv && (lv.world.battle_active() || awayFights.size > 0 || [...rivals.values()].some(r => r.village.world.battle_active() && r.village.world.battle_tag() === myTag()));
 async function updateNow(why: string) {
   if (updating) return;
   updating = true;
+  // never in the middle of a battle: the update waits until it is over (audit B8)
+  await new Promise<void>(res => whenCalm(inBattle, res, () => ui.toast(`${why} It will load when the battle is over.`, 'info')));
   const d = await deployedBuild(fetch);
   let allowed = false;
   try { allowed = !!d && isOutdated(APP_ID, d) && mayReload(sessionStorage, d.id, Date.now()); } catch { allowed = !!d && isOutdated(APP_ID, d); }
