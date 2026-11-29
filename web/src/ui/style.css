@@ -728,3 +728,10 @@ button.cs-co small { opacity: .75; font-style: italic; }
 #co-bar .co-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font: 600 13px var(--f-ui); }
 #co-bar .co-pick .tool-action { min-height: 24px; padding: 1px 7px; }
 #co-bar .co-btns[hidden], #co-bar .co-pick .tool-action[hidden] { display: none; }
+
+/* a study in the Library's panel: its name, what it does, its cost and its button, one under the other */
+.study { border: 1px solid var(--paper-edge, #c9b88f); border-radius: 3px; padding: 8px 10px; margin: 6px 0; }
+.study p { margin: 2px 0 4px; }
+.study .pbtn { width: 100%; margin-top: 6px; }
+.study.done { opacity: .72; }
+.study.done small { color: var(--good, #3f7a2c); }

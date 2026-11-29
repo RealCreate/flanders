@@ -51,6 +51,16 @@ pub const STATION_QUENCH_PER_TIER: f32 = 0.5;
 pub const STATION_WILD_QUENCH: f32 = 1.0;
 pub const STATION_WILD_SHRINK: f32 = 0.25;
 
+/// The late-game batteries on watchtowers and ramparts (catalog::battery_of): (reach, closest it can hit, seconds between shots, damage, splash damage, splash reach).
+/// A crossbow bolt goes through armour that stops an arrow and through a boss's plate; a gun ball smashes everyone where it lands and burns `GUN_POWDER` charcoal a shot.
+pub const CROSSBOW_BATTERY: (f32, f32, f32, f32, f32, f32) = (54.0, 0.0, 2.4, 38.0, 0.0, 0.0);
+pub const GUN_BATTERY: (f32, f32, f32, f32, f32, f32) = (64.0, 10.0, 6.5, 90.0, 40.0, 3.5);
+pub const GUN_POWDER: i32 = 1;
+/// What a rampart takes of a blow from a ram or an engine.
+pub const RAMPART_TAKES: f32 = 0.6;
+/// What a stone building takes of a blow once the library has studied masonry.
+pub const MASONRY_TAKES: f32 = 0.8;
+
 /// A ram does this many times its blow to a gate (doors), a wall, and anything else it is set against; it hits soldiers for a fraction (see its stats in military.rs).
 pub const RAM_VS_GATE: f32 = 4.0;
 pub const RAM_VS_WALL: f32 = 0.9;
@@ -283,6 +293,43 @@ impl World {
         true
     }
 
+    /// What a building takes of a blow from a ram, an engine or a soldier: a rampart is thick and takes `RAMPART_TAKES` of it, anything else all of it.
+    /// The library's masonry takes `MASONRY_TAKES` off every blow to walls, gates, towers, keeps and the hall.
+    pub(crate) fn blow_taken(&self, x: &Building) -> f32 {
+        let rampart = if x.kind == WALL && x.opts & (1 << RAMPART_BIT) != 0 { RAMPART_TAKES } else { 1.0 };
+        let masonry = if self.military_tech & tactics::MASONRY != 0 && matches!(x.kind, WALL | GATE | TOWER | KEEP | TOWN_HALL) { MASONRY_TAKES } else { 1.0 };
+        rampart * masonry
+    }
+
+    /// The batteries shoot: every watchtower and rampart that carries one (and still stands) fires at the nearest attacker in its reach when its time comes round.
+    /// Its time comes from the battle clock and the building's place (no state to keep: replays and snapshots agree), and nothing fires while the attackers deploy.
+    pub(crate) fn batteries_fire(&mut self, b: &mut Battle, dt: f32, deploying: bool, shots: &mut Vec<[f32; 7]>) {
+        if deploying { return; }
+        let guns: Vec<(f32, f32, u8)> = self.buildings.iter().filter(|x| x.hp > 0.0 && x.burning <= 0.0).filter_map(|x| {
+            let w = battery_mounted(x.kind, x.opts);
+            (w != 0).then_some((x.x, x.y, w))
+        }).collect();
+        let ballistics = self.military_tech & tactics::BALLISTICS != 0;   // (the library's study: harder and farther)
+        for (gx, gy, w) in guns {
+            let (reach, close, cd, dmg, splash, splash_r) = if w == 1 { CROSSBOW_BATTERY } else { GUN_BATTERY };
+            let (reach, dmg, splash) = if ballistics { (reach * 1.1, dmg * 1.25, splash * 1.25) } else { (reach, dmg, splash) };
+            let phase = ((gx * 12.9898 + gy * 78.233).sin() * 43758.547).fract().abs() * cd;
+            if ((b.t + phase) / cd).floor() == ((b.t - dt + phase) / cd).floor() { continue; }   // not its moment yet
+            let mut best = usize::MAX; let mut bd = f32::MAX;
+            for (j, u) in b.units.iter().enumerate() {
+                if !u.alive || u.side != 1 || u.escaped { continue; }
+                let d = (u.x - gx).hypot(u.y - gy);
+                if d <= reach && d >= close && d < bd { bd = d; best = j; }
+            }
+            if best == usize::MAX { continue; }
+            if w == 2 { if self.stock[CH as usize] < GUN_POWDER { continue; } self.stock[CH as usize] -= GUN_POWDER; }   // no powder, no shot
+            let (tx, ty) = (b.units[best].x, b.units[best].y);
+            shots.push(if w == 1 { [0.0, gx, gy, tx, ty, 0.0, 1.0] } else { [1.0, gx, gy, tx, ty, 0.0, 4.0] });   // (drawn as a bolt and as a ball: see `take_shots`)
+            let at = b.t + (bd / if w == 1 { 40.0 } else { 30.0 }).max(0.2);
+            b.tactics.strikes.push(tactics::Strike { attacker: best, target: best, at, dmg, x: tx, y: ty, reach: if w == 1 { 2.0 } else { splash_r }, kind: 2, splash });
+        }
+    }
+
     /// Does this building have a hoarding (a timber gallery with murder holes) to pour boiling oil from? Stone walls (option 2), towers and keeps (option 1).
     pub(crate) fn has_oil(w: &Building) -> bool { match w.kind { WALL => w.tier >= 2 && w.opts & 4 != 0, TOWER | KEEP => w.opts & 2 != 0, _ => false } }
 
@@ -488,6 +535,7 @@ impl World {
             let mut stats = unit_stat(&u);
             if u.kind == 1 && !u.held { stats.range += 2.5; }
             if u.kind == 3 && tech & tactics::CAVALRY_TACK != 0 { stats.speed *= 1.15; }
+            if u.kind == 1 && tech & tactics::YEW_LONGBOWS != 0 { stats.range *= 1.15; }   // (the library's longbows)
             if u.kind == 4 && tech & tactics::SIEGE_SLINGS != 0 { stats.range *= 1.2; stats.cd *= 0.85; }
             let ud = &stats;
             // morale: a unit running away does not fight; once clear of the field it is gone (alive, but out of the battle)
@@ -798,7 +846,8 @@ impl World {
                 }
             }
         }
-        for (k, d) in dmg_b { if k < self.buildings.len() { self.buildings[k].hp -= d; } }
+        self.batteries_fire(&mut b, dt, deploying, &mut shots);
+        for (k, d) in dmg_b { if k < self.buildings.len() { let f = self.blow_taken(&self.buildings[k]); self.buildings[k].hp -= d * f; } }
         for k in ignites { self.ignite(k); }
         for (x, y) in impacts {
             self.crater(x, y, 2.4, 1.0);

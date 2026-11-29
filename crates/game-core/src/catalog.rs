@@ -83,6 +83,7 @@ pub const STABLE: u8 = 47;
 pub const FORESTER: u8 = 48;
 pub const EMBASSY: u8 = 49;
 pub const FIRE_STATION: u8 = 50;
+pub const LIBRARY: u8 = 51;
 
 /// Highest upgrade tier of a building: simple fences, drawbridges and moats do not upgrade.
 pub fn max_tier(kind: u8) -> u8 { match kind { FENCE | DRAWBRIDGE | MOAT | RIVER | RAISE | LOWER | PLAZA | STABLE => 0, PASTURE | PIGSTY => 2, _ => 3 } }   // (a road has its four surfaces: dirt, gravel, cobbles, flagstones)
@@ -90,7 +91,7 @@ pub fn max_tier(kind: u8) -> u8 { match kind { FENCE | DRAWBRIDGE | MOAT | RIVER
 /// Pieces that reshape the ground instead of standing on it.
 pub fn is_edit(kind: u8) -> bool { matches!(kind, MOAT | RIVER | RAISE | LOWER) }
 
-pub static DEFS: [Def; 51] = [
+pub static DEFS: [Def; 52] = [
     Def { name: "House", cat: 0, r: 3.2, weight: 1, cost: &[(W, 12)], jobs: 0, inputs: &[], outputs: &[], cycle: 0, req: 0, req_arg: 0, housing: 5, max_slope: 0.35, pad: true, desc: "Homes for your villagers: 5, then 12, 20 and 30 at each better tier." },
     Def { name: "Farm", cat: 1, r: 6.5, weight: 2, cost: &[(W, 25)], jobs: 2, inputs: &[], outputs: &[(GR, 10)], cycle: 8, req: 0, req_arg: 0, housing: 0, max_slope: 0.22, pad: true, desc: "Grows grain to feed the village. Needs flat ground." },
     Def { name: "Wall", cat: 4, r: 2.4, weight: 1, cost: &[(ST, 5)], jobs: 0, inputs: &[], outputs: &[], cycle: 0, req: 0, req_arg: 0, housing: 0, max_slope: 2.4, pad: true, desc: "A wall segment. Rotate with R and chain them into a curtain wall." },
@@ -142,6 +143,7 @@ pub static DEFS: [Def; 51] = [
     Def { name: "Forester", cat: 2, r: 3.2, weight: 1, cost: &[(W, 20), (PL, 4)], jobs: 1, inputs: &[], outputs: &[], cycle: 10, req: 0, req_arg: 0, housing: 0, max_slope: 0.6, pad: true, desc: "Plants young trees over time in an area you choose, so a forest grows back where woodcutters and hunters work. Trees take a day and a half to grow; a woodcutter fells grown planted trees before the wild forest. Select it and pick Plant zone to choose the area. It also lets felled woodland in its zone grow back. A better forester plants faster and wider." },
     Def { name: "Embassy", cat: 5, r: 24.0, weight: 3, cost: &[(PL, 40), (ST, 40), (W, 20), (GD, 30)], jobs: 0, inputs: &[], outputs: &[], cycle: 0, req: 0, req_arg: 0, housing: 0, max_slope: 0.3, pad: true, desc: "A vast walled castle-like compound: a keep with a great hall, chapel, granary, armoury and blacksmith; gardens, a well, guard houses, an archery range and a dungeon; and a little hall for every other city with that city's flag on its roof. Upgrade it to send more parties out at once. Open its Diplomacy tab to send caravans, envoys, treaties, wedding parties, heralds and armies to other villages. Its four upgrades make each kind of party travel faster." },
     Def { name: "Fire Station", cat: 5, r: 3.8, weight: 2, cost: &[(PL, 20), (ST, 15), (W, 10)], jobs: 2, inputs: &[], outputs: &[], cycle: 0, req: 0, req_arg: 0, housing: 0, max_slope: 0.3, pad: true, desc: "A staffed fire brigade with its own water cart and ladders. Within its reach it fights any fire with or without a well, douses burning buildings faster and wets down the neighbours so sparks rarely take. Two stations in reach work together, and a staffed station beats back forest fires in its reach. A better station has more firefighters and reaches farther." },
+    Def { name: "Library", cat: 5, r: 4.4, weight: 3, cost: &[(ST, 40), (PL, 30), (GD, 20)], jobs: 2, inputs: &[], outputs: &[], cycle: 0, req: 0, req_arg: 0, housing: 0, max_slope: 0.3, pad: true, desc: "Scholars and scribes: every study of the village is made here, the armoury's and the library's own. A better library opens deeper studies (crop rotation, masonry, longbows, ballistics...)." },
 ];
 
 /// Resources needed to upgrade to `new_tier` (1..=3).
@@ -191,8 +193,8 @@ pub fn options(kind: u8) -> &'static [Opt] {
     match kind {
         HOUSE => &[("Chimney", "A second brick chimney on the ridge, with a curl of smoke. Gives the house room for one more villager.", 0), ("Flower boxes", "Window boxes and pots full of flowers. Each box adds +1 happiness (up to +6 from flowers).", 0), ("Woodshed", "A lean-to for firewood against the end wall. Stored firewood: the village burns less in winter.", 0), ("Dovecote", "A little tower for doves on the ridge. Brings in two grain a day.", 1), ("Loft room", "A bedroom under a dormer in the roof. Gives the house room for three more villagers.", 2), ("Kitchen garden", "Raised beds of cabbages, beans and herbs behind the house. Brings in three grain a day.", 2), ("Carved gable", "Carved and painted bargeboards and a sunburst on the gable end. +2 happiness (up to +10 from such pride).", 2), ("Cellar", "A stone-lined cellar with a hatch for firewood and roots. Stored firewood: the village burns less in winter, and the stores hold 25 more.", 2)],
         FARM => &[("Scarecrow", "Keeps the crows off the crop. This field works 10% faster.", 0), ("Haystacks", "Golden stacks beside the field. Winter harvest drops to 85% instead of 55%.", 0), ("Fenced yard", "A fence round the yard. This field works 5% faster.", 0), ("Barn", "A small timber barn at the field's edge. This field works 10% faster.", 1), ("Windmill", "A timber windmill grinds and lifts the grain. This field works 10% faster.", 2), ("Granary", "A raised granary on staddle stones. This field works 5% faster.", 2), ("Orchard", "Apple trees along the headland. +1 happiness (up to +10 from such pride).", 2), ("Bee skeps", "Straw hives for the blossom. This field works 5% faster.", 3)],
-        WALL => &[("Stairs", "A stone stair up to the wall walk. For the look of it: defenders already stand on the walk of any wall above timber.", 1), ("Banners", "Pennants on the parapet. Defenders fight 1% harder (up to +15% in all).", 0), ("Hoarding", "A timber gallery over the outer face. Pours boiling oil on anyone on a ladder against it.", 2), ("Braziers", "Iron fire baskets for the night watch.", 1)],
-        TOWER => &[("Banner", "A pennant on a pole. Defenders fight 1% harder (up to +15% in all).", 0), ("Hoarding", "A timber gallery round the top. Pours boiling oil on anyone climbing the wall below.", 1), ("Spire", "A tall slate spire with a gilded tip on the roof. The village is proud of it: +1 happiness (up to +10 from such pride).", 1), ("Beacon", "A signal fire basket. Signal fire: two more villagers take up arms when raiders come (up to 8).", 0)],
+        WALL => &[("Stairs", "A stone stair up to the wall walk. For the look of it: defenders already stand on the walk of any wall above timber.", 1), ("Banners", "Pennants on the parapet. Defenders fight 1% harder (up to +15% in all).", 0), ("Hoarding", "A timber gallery over the outer face. Pours boiling oil on anyone on a ladder against it.", 2), ("Braziers", "Iron fire baskets for the night watch.", 1), ("Rampart", "Widens this piece of wall into a broad rampart with a gun platform behind the parapet: rams and siege engines do 40% less to it, and it can take a crossbow or gun emplacement.", 2), ("Crossbow emplacement", "A heavy crossbow on the rampart, worked by its own crew: armour-piercing bolts every 2.4 s, up to 54 far, through a boss's plate too. Needs the rampart and a Barracks that trains knights. One emplacement per piece.", 3), ("Gun emplacement", "A bronze cannon on the rampart: a ball every 6.5 s up to 64 far (not closer than 10) that smashes everyone where it lands. Burns a charcoal a shot. Needs the rampart and a Barracks that builds catapults. One emplacement per piece.", 3)],
+        TOWER => &[("Banner", "A pennant on a pole. Defenders fight 1% harder (up to +15% in all).", 0), ("Hoarding", "A timber gallery round the top. Pours boiling oil on anyone climbing the wall below.", 1), ("Spire", "A tall slate spire with a gilded tip on the roof. The village is proud of it: +1 happiness (up to +10 from such pride).", 1), ("Beacon", "A signal fire basket. Signal fire: two more villagers take up arms when raiders come (up to 8).", 0), ("Crossbow battery", "A heavy crossbow on a turntable at the top, worked by its own crew: armour-piercing bolts every 2.4 s, up to 54 far, through a boss's plate too. Needs a Barracks that trains knights. One battery per tower.", 2), ("Gun battery", "A bronze cannon behind gun ports: a ball every 6.5 s up to 64 far (not closer than 10) that smashes everyone where it lands. Burns a charcoal a shot. Needs a Barracks that builds catapults. One battery per tower.", 3)],
         GATE => &[("Banners", "Pennants either side of the gate. Defenders fight 1% harder (up to +15% in all).", 0), ("Braziers", "Fire baskets on the pillars. Welcoming light: +1 happiness (up to +10 from such pride).", 0), ("Spikes", "Iron spikes along the lintel. Defenders fight 1% harder (up to +15% in all).", 1), ("Guard hut", "A little lean-to for the gate guard. One more villager takes up arms when raiders come (up to 8).", 1)],
         DRAWBRIDGE => &[("Banners", "Pennants on the bridge posts. +1 happiness (up to +10 from such pride).", 0), ("Lanterns", "Lanterns at both ends. +1 happiness (up to +10 from such pride).", 0)],
         BARRACKS => &[("Banner pole", "A tall standard. Defenders fight 1% harder (up to +15% in all).", 0), ("Training dummies", "Straw dummies in the yard. Recruits train 25% faster.", 0), ("Armoury rack", "Racks of spears and shields. Defenders fight 4% harder (up to +15% in all).", 1), ("Stable", "A lean-to stable. For the look of it.", 1), ("Archery butts", "Straw targets and a shooting line. Recruits train 15% faster.", 2), ("Forge shed", "A smith's shed keeps the weapons sharp. Defenders fight 2% harder (up to +15% in all).", 2), ("Watch post", "A lookout platform over the yard. Two more villagers take up arms when raiders come (up to 8).", 2), ("Parade ground", "A drilled yard with a reviewing stand. Recruits train 25% faster.", 3)],
@@ -228,10 +230,40 @@ pub fn option_cost(kind: u8, bit: u8, weight: u32) -> Vec<Amount> {
             _ => vec![(ST, 12), (PL, 6)],          // cellar: firewood and room for 25 more of everything
         };
     }
+    if let Some(c) = battery_cost(kind, bit) { return c; }
     let w = weight as i32;
     if bit >= TIER2_BIT { vec![(PL, 6 + 6 * w), (ST, 5 + 5 * w), (BR, 3 + 3 * w)] } else { vec![(PL, 4 + 4 * w), (ST, 3 + 3 * w)] }
 }
 
+/// The late-game defences: (kind, option bit) of each crossbow and gun battery, and of the rampart they need on a wall. Expensive on purpose: iron, tools and gold.
+pub const RAMPART_BIT: u8 = 4;
+pub const WALL_CROSSBOW_BIT: u8 = 5;
+pub const WALL_GUN_BIT: u8 = 6;
+pub const TOWER_CROSSBOW_BIT: u8 = 4;
+pub const TOWER_GUN_BIT: u8 = 5;
+/// The barracks tier a crossbow battery needs (the one that trains knights) and a gun battery (the one that builds catapults).
+pub const CROSSBOW_BARRACKS: u8 = 2;
+pub const GUN_BARRACKS: u8 = 3;
+/// Which weapon an option bit mounts on this kind: 1 crossbow, 2 gun, 0 none.
+pub fn battery_of(kind: u8, bit: u8) -> u8 {
+    match (kind, bit) { (WALL, WALL_CROSSBOW_BIT) | (TOWER, TOWER_CROSSBOW_BIT) => 1, (WALL, WALL_GUN_BIT) | (TOWER, TOWER_GUN_BIT) => 2, _ => 0 }
+}
+/// The weapon a building carries by its options: 1 crossbow, 2 gun, 0 none.
+pub fn battery_mounted(kind: u8, opts: u16) -> u8 {
+    match kind {
+        WALL => if opts & (1 << WALL_GUN_BIT) != 0 { 2 } else if opts & (1 << WALL_CROSSBOW_BIT) != 0 { 1 } else { 0 },
+        TOWER => if opts & (1 << TOWER_GUN_BIT) != 0 { 2 } else if opts & (1 << TOWER_CROSSBOW_BIT) != 0 { 1 } else { 0 },
+        _ => 0,
+    }
+}
+fn battery_cost(kind: u8, bit: u8) -> Option<Vec<Amount>> {
+    if kind == WALL && bit == RAMPART_BIT { return Some(vec![(ST, 40), (BR, 20), (PL, 10)]); }
+    Some(match battery_of(kind, bit) {
+        1 => vec![(IR, 25), (TL, 12), (PL, 30), (GD, 15)],
+        2 => vec![(IR, 60), (GD, 40), (TL, 20), (BR, 40), (CH, 30)],
+        _ => return None,
+    })
+}
 fn options_json(kind: u8) -> String {
     options(kind).iter().map(|o| format!("{{\"n\":\"{}\",\"d\":\"{}\",\"t\":{}}}", o.0, o.1, o.2)).collect::<Vec<_>>().join(",")
 }

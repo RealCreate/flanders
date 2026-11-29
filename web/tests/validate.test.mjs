@@ -34,7 +34,8 @@ test('military commands validate regiment, order, destination and research bits'
   for (const bad of [{ idx: 0, kind: 1, x: 0, y: 0, angle: 0, rot: 10 }, { idx: 1, kind: 4, x: 0, y: 0, angle: 0, rot: 10 }, { idx: 1, kind: 1, x: 0, y: 1201, angle: 0, rot: 10 },
     { idx: 1, kind: 1, x: 0, y: 0, rot: 10 }, { idx: 1, kind: 1, x: 0, y: 0, angle: 0, rot: 0 }, { idx: 1, kind: 1, x: 0, y: 0, angle: 0, rot: 31 }, { idx: 1, kind: 8, rot: 4 * 256 }, { idx: 1, kind: 8 }])
     assert.equal(ok({ op: 'coorder', ...bad }), null, JSON.stringify(bad));
-  assert.equal(ok({ op: 'research', kind: 8 }), null);
+  assert.notEqual(ok({ op: 'research', kind: 15 }), null, 'the library\'s studies are ids 8-15');
+  assert.equal(ok({ op: 'research', kind: 16 }), null);
   assert.equal(ok({ op: 'armybridge', kind: 2 }), null);
   assert.equal(ok({ op: 'raid', tech: 256 }), null);
   assert.equal(ok({ op: 'raid', tech: 9 }).tech, 9);

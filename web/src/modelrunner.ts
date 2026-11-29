@@ -14,8 +14,9 @@ export interface ModelCtx {
   changed(): void;
 }
 
-/** Clear every building except the town hall and build the model village. Returns false if it cannot be done now. */
-export function runModelVillageIn(ctx: ModelCtx): boolean {
+/** Clear every building except the town hall and build a planned village (the model village by default; the showcase village is the other plan).
+ *  Returns false if it cannot be done now, else what the plan returns (the showcase: the kinds it could not place). */
+export function runModelVillageIn(ctx: ModelCtx, plan: (api: ModelApi) => string[] | void = buildModelVillage): false | string[] {
   const w = ctx.world, commit = ctx.commit;
   if (w.battle_active()) return false;
   if (w.cheat(8, 0, 0)) commit({ op: 'cheat', kind: 8, x: 0, y: 0 });   // clear old earthworks, craters, scorch and ruins first
@@ -48,7 +49,7 @@ export function runModelVillageIn(ctx: ModelCtx): boolean {
     forestSpot(minR, maxR, from, to) { const v = w.forest_spot(minR, maxR, from, to); return v.length ? [v[0], v[1], v[2]] : null; },
     soldiers(kind, n) { if (w.cheat(2, kind, n)) commit({ op: 'cheat', kind: 2, x: kind, y: n }); },
   };
-  buildModelVillage(api);
+  const missing = plan(api) ?? [];
   ctx.changed();
-  return true;
+  return missing;
 }

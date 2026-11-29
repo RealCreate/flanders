@@ -74,7 +74,7 @@ test('a history preserves both chosen heights and older automatic earthworks', (
 test('research, bridge policy and battle orders replay and checkpoint in a running fight', () => {
   const cmds = [
     { op: 'cheat', kind: 3 },
-    { op: 'place', kind: 19, x: -20, y: 16 },
+    { op: 'place', kind: 51, x: -20, y: 16 },   // (a library: every study is made there)
     { op: 'research', kind: 0 },
     { op: 'armybridge', kind: 1 },
     { op: 'raid', tag: 25, units: [8, 3, 0, 2, 0, 0], tech: 32 },

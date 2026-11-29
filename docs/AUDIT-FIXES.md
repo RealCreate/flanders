@@ -87,3 +87,35 @@ Four Tier 0 parks: happiness 62 at 60 villagers and 62 at 120 before; 61 and 53 
 The interface reads these numbers from the core (`tier_pace_of`, `beds_of`, `amenities_flat`, `station_of`, `forester_zone_of`), and the upgrade panel shows each change as now → after (work done per worker, beds, villagers served, firefighters, reach, planting zone).
 
 **Terrain (display only).** Each ground chunk keeps its own vertices and all chunks share three small 16-bit index buffers. Before, one grid of 923k vertices was indexed by 225 chunks with 32-bit indices of their own (about 29 MB on the GPU and as much in JavaScript).
+
+## Fourth round: batteries and ramparts (late game)
+
+**Rules**, `RULES_REVISION` 3. Researched first: crossbows were the favoured garrison weapon (easy to train, steady to aim from cover); from the 15th century gun towers and battery towers (roundels) carried cannon at the corners of walls, and walls were thickened into ramparts with a terreplein, a broad platform behind the parapet for guns, before low bastions replaced them in the 16th.
+
+| Option | Where | Needs | Costs | Does |
+| --- | --- | --- | --- | --- |
+| Crossbow battery (bit 4) | Watchtower, tier 3 | Barracks that trains knights (tier 2) | 25 iron, 12 tools, 30 planks, 15 gold | A bolt every 2.4 s, 54 reach, 38 damage, through a boss's plate |
+| Gun battery (bit 5) | Watchtower, tier 4 | Barracks that builds catapults (tier 3) | 60 iron, 40 gold, 20 tools, 40 bricks, 30 charcoal | A ball every 6.5 s, 10 to 64 reach, 90 damage and 40 to everyone within 3.5; burns 1 charcoal a shot |
+| Rampart (bit 4) | Wall, tier 3 (stone) | | 40 stone, 20 bricks, 10 planks | Rams and engines do 40% less to it; carries an emplacement |
+| Crossbow / gun emplacement (bits 5, 6) | Wall with rampart, tier 4 | as the batteries | as the batteries | as the batteries |
+
+One weapon per tower or wall piece; pulling down a rampart takes its emplacement with it. A battery fires on its own (no garrison needed), not while the attackers deploy, and its moment comes from the battle clock and its place, so there is no new state to save or hash. Measured (`battery_tests`): of 12 raiders, 40 s after the warning, 10 are left with no battery, 8 with one crossbow battery, 6 with one gun battery.
+
+The client draws the rampart as a wall twice as thick and the weapons on the walk or on a platform off the tower; a group of wall pieces can be made a rampart in one go. The showcase village (`showcasevillage.ts`, Settings → testing) builds a square wall with round bastions, ramparts, batteries and one of every building.
+
+## Fifth round: the Library and its studies
+
+**Rules**, `RULES_REVISION` 4. A new building, the **Library** (kind 51; Scriptorium, Library, Great Library, University), is the central place for research: its panel lists every study of the village (the armoury's eight, moved here from the barracks, and eight of its own). The armoury's studies keep their tiers, now counted in library tiers (Padded armor at a Scriptorium; Braced spears and Fire arrows at a Library; Mail, Tempered blades, Cavalry tack and Ram shoes at a Great Library; Catapult slings at a University), their costs and what they build on. The library's studies use bits 8-15 of the same mask as the armoury's (`military_tech`, already saved in the snapshot), so the save format does not change; a peer accepts a `research` command up to id 15.
+
+| Study | Library tier | Needs | Does |
+| --- | --- | --- | --- |
+| Crop rotation | Scriptorium | | Fields wear their soil 40% slower (4 a cycle, not 6); a resting field recovers half again as fast |
+| Wheelbarrows | Scriptorium | | A workplace with no road to the castle works at 75% instead of 50% |
+| Drill manuals | Scriptorium | | Recruits train 25% faster |
+| Masonry | Library | | Walls, gates, towers, keeps and the hall take 20% less from every blow |
+| Guilds | Library | | Taxes +10% |
+| Cooperage | Library | Crop rotation | The stores hold a fifth more of everything |
+| Yew longbows | Great Library | Drill manuals | Archers shoot 15% farther |
+| Ballistics | University | Masonry | Crossbow and gun batteries hit 25% harder and reach 10% farther |
+
+An army attacking another village carries its armour and its longbows (`EQUIP_MASK`), not what its village knows at home. The Military tab lists the army's studies with where each stands and opens the Library. The computer's villages build a Library once they have a barracks and 30 villagers (day 8 on), and upgrade it on days 14, 24 and 36, so they still study armour. Tests: `library_tests.rs` (4), `tests/research.test.mjs`.
