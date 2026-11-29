@@ -42,7 +42,7 @@ function crashed(what: unknown) {
   if (shown) return; shown = true;   // one message is enough: a loop of errors should not bury the player
   overlay('Something went wrong', 'The game hit an unexpected error. Your village is saved in this browser every few seconds; reloading usually fixes it. If it keeps happening, save a backup file first.', [
     ['Reload', () => location.reload()],
-    ['Save a backup', () => { try { downloadBackup(); } catch (e) { console.error(e); } }],
+    ['Save a backup', () => { void downloadBackup().catch(e => console.error(e)); }],   // (a backup reads the village out of IndexedDB now: it is async)
     ['Keep playing', () => { document.getElementById('boot-msg')?.remove(); shown = false; }],
   ]);
 }
