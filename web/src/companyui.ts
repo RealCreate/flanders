@@ -234,7 +234,7 @@ export class CompanyControl {
         el.dataset.sig = sig; el.dataset.co = String(c.id);
         el.className = `co-plate ${mine ? 'mine' : 'foe'}${sel ? ' sel' : ''}`;
         el.title = `${KIND_PLURAL[c.kind] ?? 'Soldiers'} · ${c.alive} · ${orderText(c, false)}${mine ? '' : ' · right-click with companies selected to attack'}`;
-        el.innerHTML = `${this.icon(c.kind)}<b>${c.alive}</b>${c.flags & HOLD_FIRE ? '<em title="Holding fire">✋</em>' : ''}<i><s style="width:${Math.round(Math.max(0, Math.min(1, c.hp)) * 100)}%"></s></i>`;
+        el.innerHTML = `${this.icon(c.kind)}<b>${c.alive}</b>${c.flags & HOLD_FIRE ? '<em title="Holding fire">HF</em>' : ''}<i><s style="width:${Math.round(Math.max(0, Math.min(1, c.hp)) * 100)}%"></s></i>`;
       }
       if (el.hidden) el.hidden = false;
       el.style.transform = `translate(${Math.round(sx)}px, ${Math.round(sy)}px) translate(-50%, -100%)`;
