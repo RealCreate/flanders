@@ -474,14 +474,14 @@ pub fn world_restore(bytes: &[u8]) -> Option<World> {
     let mut rally: [Option<(f32, f32)>; 2] = [None; 2];
     let mut wilds: Option<wilds::Wilds> = None;
     let mut realm: Option<realm::Realm> = None;
-    // layout G: the armies away per target village (audit A1.4), as a length and its bytes, then a layout F body
+    // layout G: a layout F body, then a block with the armies away per target village and what each ruin was (audit A1.4, A1.6), then the block's length
     let mut away_to: Vec<(i32, [u32; NK])> = vec![];
     let mut ruin_extra: Vec<[i32; 4]> = vec![];
     let (magic, payload) = if magic == AUDIT_SNAP_MAGIC {
-        let (len, rest) = payload.split_at_checked(4)?;
-        let (aw, rest) = rest.split_at_checked(u32::from_le_bytes(len.try_into().ok()?) as usize)?;
-        (away_to, ruin_extra) = bincode::deserialize(aw).ok()?;
-        (REALM_SNAP_MAGIC as &[u8], rest)
+        let (rest, len) = payload.split_at_checked(payload.len().checked_sub(4)?)?;
+        let (body, g) = rest.split_at_checked(rest.len().checked_sub(u32::from_le_bytes(len.try_into().ok()?) as usize)?)?;
+        (away_to, ruin_extra) = bincode::deserialize(g).ok()?;
+        (REALM_SNAP_MAGIC as &[u8], body)
     } else { (magic, payload) };
     let (mut w, marches) = if magic == REALM_SNAP_MAGIC || magic == WILDS_SNAP_MAGIC || magic == RALLY_SNAP_MAGIC || magic == GUESTS_SNAP_MAGIC || magic == SNAP_MAGIC || magic == SIEGE_SNAP_MAGIC || magic == EXTRAS_SNAP_MAGIC || magic == VETS_SNAP_MAGIC || magic == TOOLS_SNAP_MAGIC || magic == ESTATE_SNAP_MAGIC || magic == OBJECTIVE_SNAP_MAGIC || magic == TACTICS_SNAP_MAGIC {
         type TacticalState = (World, Vec<march::SavedMarch>, u16, bool, Option<tactics::Tactics>);
@@ -670,14 +670,15 @@ impl World {
     /// The whole state of the village as bytes (the caches are not in it: they are rebuilt on demand). `world_restore` turns it back into the same world, to the last bit.
     pub fn snapshot(&self) -> Vec<u8> {
         let mut v = AUDIT_SNAP_MAGIC.to_vec();
-        let aw = bincode::serialize(&(&self.away_to, &self.ruin_extra)).expect("a world can be written");
-        v.extend((aw.len() as u32).to_le_bytes()); v.extend(aw);
         let marches: Vec<_> = self.dets.iter().map(march::Det::save_march).collect();
         let battle = self.battle.as_ref();
         let tactical_state = (self, marches, self.military_tech, self.auto_bridge, battle.map(|b| &b.tactics));
         let objective_state = (tactical_state, battle.and_then(|b| b.objective));
         let allies: Vec<i32> = self.dets.iter().map(|d| d.ally).collect();   // (whose soldiers each field army is: 0 ours; see `host_guests`)
         v.extend(bincode::serialize(&(((((((((objective_state, self.estate), self.emergency_tools), &self.planted), (self.vets, self.train_acc)), (battle.map(|b| &b.siege), self.plague_camp)), allies), self.rally), &self.wilds), &self.realm)).expect("a world can be written"));
+        // layout G: a layout F body, then the armies away per village and what each ruin was (audit A1.4, A1.6), then that block's length
+        let g = bincode::serialize(&(&self.away_to, &self.ruin_extra)).expect("a world can be written");
+        v.extend(&g); v.extend((g.len() as u32).to_le_bytes());
         v
     }
 
