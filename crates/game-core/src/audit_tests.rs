@@ -124,3 +124,13 @@ fn a3_every_option_does_what_it_says_and_they_stack() {
     assert!(perks(GRAVEYARD, 3, 1 << 0).happy > perks(GRAVEYARD, 3, 0).happy, "the chapel of rest brings comfort");
     let wall = options(WALL); assert!(!wall[0].1.contains("so guards can"), "the stairs promise nothing they do not do: {}", wall[0].1);
 }
+
+/// Audit A4: meat is not food, but the Hunter's Lodge said it fed the village and the Smokehouse that smoked meat fed more people.
+#[test]
+fn a4_no_building_says_meat_feeds_anybody() {
+    for d in DEFS.iter().filter(|d| d.outputs.iter().any(|&(r, _)| r == ME) || d.name == "Smokehouse") {
+        assert!(!d.desc.contains("feeds the village") && !d.desc.contains("Smoked food feeds"), "{}: {}", d.name, d.desc);
+        assert!(d.desc.contains("not a meal") || d.desc.contains("feeds nobody"), "{} should say meat is no meal: {}", d.name, d.desc);
+    }
+    assert!(!FOODS.iter().any(|&(r, _)| r == ME || r == SM), "the rule itself is unchanged: meat is not food");
+}
