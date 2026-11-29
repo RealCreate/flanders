@@ -3,6 +3,7 @@
 use super::*;
 use crate::tactics::{self, Strike, Tactics};
 use crate::military::*;
+use crate::company;
 
 const SUBSTEP: f32 = 0.25;
 pub(crate) const DEPLOY_SECS: f32 = 6.0;
@@ -286,7 +287,7 @@ impl World {
         let boss = b.units[j].boss;
         let plate = if boss > 0 && !siege { let bd = &BOSSES[(boss - 1) as usize]; if bd.heavy > 0.0 && dmg < bd.heavy { bd.soft } else { 1.0 } } else { 1.0 };
         let tech = b.tactics.tech_for(&b.units[j]);
-        let stance = tactics::stance_taken(b.tactics.order_for(&b.units[j], false).mode);
+        let stance = tactics::stance_taken(b.tactics.stance_for(&b.units[j], false));
         let armor = st.armor + if tech & tactics::PADDED_ARMOR != 0 { 1.0 } else { 0.0 } + if tech & tactics::MAIL_ARMOR != 0 { 1.4 } else { 0.0 };
         let d = (dmg * (1.0 - armor * 0.1)).max(1.0) * plate * if b.units[j].elev > 0.0 { 0.8 } else { 1.0 } * if b.units[j].wading { WADE_DAMAGE } else { 1.0 } * stance;
         b.units[j].hp -= d;
@@ -446,6 +447,9 @@ impl World {
         let mut shots: Vec<[f32; 7]> = vec![];
         let hero_mult = self.hero_dmg() * (1.0 + self.perks().banner_pct as f32 / 100.0);   // standards and armoury racks steady the defenders' hand   // the lord leads the defenders: they hit harder, and do not break so soon
         if b.rout.len() < n { b.rout.resize(n, 0.0); }
+        b.ensure_companies();
+        let plan = self.company_plan(&mut b, dt);   // where each soldier of a formed company should stand (company.rs)
+        let co_obst = plan.iter().any(Option::is_some).then(|| self.obst());
         let horns = if deploying { Vec::new() } else { Self::boss_step(&mut b, dt, &mut shots) };
         // how many are left on each side: soldiers who see their side break lose heart
         let mut left = [0u32; 2]; for u in b.units.iter().filter(|u| u.alive) { left[u.side as usize] += 1; }
@@ -508,7 +512,7 @@ impl World {
                 let knight = u.kind == 3;   // riders break late, and only when they are hurt
                 if ratio[u.side as usize] < 0.7 && (hpf < if knight { 0.35 } else { 0.5 } || (u.side == 1 && ratio[1] < 0.35)) {
                     let steadied = if u.side == 0 { (if self.hero.is_some() { 0.25 } else { 0.0 }) + self.perks().banner_pct as f32 / 100.0 } else if b.units.iter().any(|l| l.boss > 0 && l.alive && (l.x - u.x).powi(2) + (l.y - u.y).powi(2) < 24.0 * 24.0) { 0.3 } else { 0.0 };
-                    let nerve = tactics::stress(&b, i, hpf, ratio[u.side as usize], steadied + if knight { 0.2 } else { 0.0 } + tactics::stance_nerve(b.tactics.order_for(&u, false).mode));
+                    let nerve = tactics::stress(&b, i, hpf, ratio[u.side as usize], steadied + if knight { 0.2 } else { 0.0 } + tactics::stance_nerve(b.tactics.stance_for(&u, false)));
                     let chance = tactics::break_chance(nerve) * if u.side == 0 && b.tag == 0 { 0.7 } else { 1.0 };
                     if chance > 0.0 && self.rf() < chance { b.rout[i] = if ratio[u.side as usize] >= RALLY_SIDE { RALLY_FLAG + 7.0 } else { 7.0 }; continue; }
                 }
@@ -552,8 +556,16 @@ impl World {
             let tower_guard = tower_guards[i];
             let (from_x, from_y) = if tower_guard { (u.hx, u.hy) } else { (u.x, u.y) };
             let order = b.tactics.order_for(&u, tower_guard);
+            let slot = plan.get(i).copied().flatten();
+            // a soldier in a formed company holds (or falls back to) his own place in the ranks; one told to attack goes for the foes near the company's point
+            let order = match slot { Some(s) if order.mode != tactics::FOCUS => tactics::Order { mode: order.mode, x: s.0, y: s.1 }, _ => order };
+            let stance = b.tactics.stance_for(&u, tower_guard);
             let ordered = (order.x, order.y);
             let distance_to_order = (ordered.0 - u.x).hypot(ordered.1 - u.y);
+            if let (true, Some(s), Some(o)) = (deploying, slot, co_obst.as_ref()) {
+                self.co_walk(&mut b, i, s, ud.speed * dt, o, &bars, &wet, &cr, &mut want, &mut dmg_b);
+                continue;
+            }
             if deploying {
                 if (1..=tactics::FLANK).contains(&order.mode) && distance_to_order > 3.0 {
                     let step = (ud.speed * dt).min(distance_to_order);
@@ -591,12 +603,29 @@ impl World {
                 found
             };
             let d_enemy = bd.sqrt();
+            if let (Some(s), Some(o)) = (slot, co_obst.as_ref()) {
+                // formed up: he keeps his place until a foe comes close (archers: into bowshot, unless told to hold their fire), then fights as anyone does; falling back, he does not stop
+                let co = u.co as usize - 1;
+                let (mode, flags) = (b.tactics.companies[co].mode, b.tactics.companies[co].flags);
+                let contact = best != usize::MAX && match (u.kind, mode) {
+                    (1, _) if flags & company::HOLD_FIRE != 0 => d_enemy <= company::CONTACT,
+                    (1, _) => d_enemy <= ud.range,
+                    (_, tactics::FOCUS) => d_enemy <= ud.range + company::FOCUS_REACH,
+                    _ => d_enemy <= ud.range + company::CONTACT,
+                };
+                if !contact || mode == tactics::FALL_BACK {
+                    let pace = if mode == tactics::FALL_BACK { 1.15 } else { 1.0 };
+                    self.co_walk(&mut b, i, s, ud.speed * dt * pace, o, &bars, &wet, &cr, &mut want, &mut dmg_b);
+                    continue;
+                }
+                b.tactics.companies[co].calm = 0.0;
+            }
             let siege = u.kind == 4;
             if u.held && u.pelev > 0.0 && !bars.iter().any(|q| (q.1 - u.hx).powi(2) + (q.2 - u.hy).powi(2) < 3.2 * 3.2) { b.units[i].pelev = 0.0; b.units[i].elev = 0.0; }   // the wall they stood on is gone
             let u = b.units[i].clone();
             if u.held && u.pelev > 0.0 { let (dx, dy) = (u.hx - u.x, u.hy - u.y); b.units[i].elev = if (dx * dx + dy * dy).sqrt() < 1.8 { u.pelev } else { 0.0 }; }
             let rng = if tower_guard { radii::TOWER_RANGE } else if b.units[i].elev > 0.0 { ud.range * radii::WALL_HEIGHT_RANGE } else { ud.range };
-            let aggro = if tower_guard { rng } else { (if u.side == 1 { 26.0 } else if u.held { rng.max(ud.range + 5.0) } else { 34.0 }) * tactics::stance_reach(order.mode) };
+            let aggro = if tower_guard { rng } else { (if u.side == 1 { 26.0 } else if u.held { rng.max(ud.range + 5.0) } else { 34.0 }) * tactics::stance_reach(stance) };
             let pinned = (tower_guard || b.units[i].elev > 0.0) && d_enemy > rng;
             let move_to_order = match order.mode {
                 tactics::FALL_BACK => distance_to_order > 5.0,
@@ -656,7 +685,7 @@ impl World {
                         let hit = !ranged || self.rf() < if b.units[best].wading { WADE_HIT } else { HIT_CHANCE };
                         if hit {
                             let pace = if !tower_guard && u.boss == 0 && b.units[best].boss == 0 { 0.8 } else { 1.0 };
-                            let dmg = ud.dmg * charge * weapon * rear * pace * tactics::counter(&u, &b.units[best]) * tactics::rank(&u) * tactics::stance_dealt(order.mode) * if u.side == 0 { hero_mult } else if u.soak > 0.0 { SOAK_DAMAGE } else { 1.0 };
+                            let dmg = ud.dmg * charge * weapon * rear * pace * tactics::counter(&u, &b.units[best]) * tactics::rank(&u) * tactics::stance_dealt(stance) * if u.side == 0 { hero_mult } else if u.soak > 0.0 { SOAK_DAMAGE } else { 1.0 };
                             let (at, reach) = if ranged { ((d_enemy / 30.0).max(0.35), 1.7) } else { (0.5, rng + 0.65) };
                             b.tactics.strikes.push(Strike { attacker: i, target: best, at: b.t + at, dmg, x: tx, y: ty, reach, kind: ranged as u8, splash: 0.0 });
                         }
@@ -765,6 +794,34 @@ impl World {
         self.battle = Some(b);
         self.collect_destroyed();
         self.check_battle_end();
+    }
+
+    /// One step of a soldier of a formed company towards his place in the ranks: round buildings, walls, fields and water rather than through them (our own soldiers' usual walk only
+    /// minds the water), then he faces the way his company faces once he is there.
+    #[allow(clippy::too_many_arguments)]
+    fn co_walk(&mut self, b: &mut Battle, i: usize, to: (f32, f32), step: f32, o: &crate::members::Obst, bars: &[(usize, f32, f32, f32, u8)], wet: &[(f32, f32, f32)], cr: &[crate::lend::Cross], want: &mut Vec<u32>, damage: &mut Vec<(usize, f32)>) {
+        let u = &b.units[i];
+        let (x, y, side, kind) = (u.x, u.y, u.side, u.kind);
+        let d = (to.0 - x).hypot(to.1 - y);
+        if d > 0.25 {
+            let s = step.min(d);
+            match self.co_dir(o, x, y, to.0, to.1, s, company::spacing(kind).2) {
+                Some((dx, dy)) if side == 0 => {
+                    let (nx, ny) = (x + dx * s, y + dy * s);
+                    if !self.own_wet(b, wet, cr, nx, ny) || self.own_wet(b, wet, cr, x, y) { (b.units[i].x, b.units[i].y) = (nx, ny); b.units[i].face = dy.atan2(dx); }
+                    else { self.own_walk(b, i, to.0, to.1, s, wet, cr, want); }   // (the water: over a bridge or deck)
+                }
+                Some((dx, dy)) => {
+                    let blocked = self.move_attacker(b, i, (dx, dy), s, bars, wet);
+                    b.units[i].face = dy.atan2(dx);
+                    if let Some(blk) = blocked { self.on_block(b, i, blk, bars, damage, SUBSTEP); }
+                }
+                None => {}   // (hemmed in: he waits for the way to clear)
+            }
+        }
+        if (to.0 - b.units[i].x).hypot(to.1 - b.units[i].y) <= 1.0 {
+            if let Some(c) = b.tactics.company_of(&b.units[i]) { b.units[i].face = c.fy.atan2(c.fx); }
+        }
     }
 
     fn battle_move(&mut self, b: &mut Battle, i: usize, to: (f32, f32), step: f32, bars: &[(usize, f32, f32, f32, u8)], wet: &[(f32, f32, f32)], cr: &[crate::lend::Cross], want: &mut Vec<u32>, damage: &mut Vec<(usize, f32)>) {

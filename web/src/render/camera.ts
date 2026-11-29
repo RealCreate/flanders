@@ -29,6 +29,8 @@ export class CameraRig {
   /** Has the pointer been dragged (more than a few pixels in all) since the button went down? */
   get moved() { return this.counter.dragged; }
   touchConsumed = false;
+  /** Does a right-drag starting here draw something (a battle line) instead of turning the camera? */
+  rightDraws: (e: PointerEvent) => boolean = () => false;
   private shakeAmt = 0;
   private glide = new Glide();
   /** A short rumble, e.g. when a heavy building lands. */
@@ -76,7 +78,7 @@ export class CameraRig {
         return;
       }
       this.counter.reset();
-      if (e.button === 2) { this.drag = { x: e.clientX, y: e.clientY, mode: 'rot' }; dom.style.cursor = 'move'; }
+      if (e.button === 2 && !this.rightDraws(e)) { this.drag = { x: e.clientX, y: e.clientY, mode: 'rot' }; dom.style.cursor = 'move'; }
       else if (e.button === 1 || e.shiftKey) {
         this.stopFollowing();
         this.drag = { x: e.clientX, y: e.clientY, mode: 'pan' }; dom.style.cursor = 'grabbing';

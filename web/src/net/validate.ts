@@ -3,7 +3,7 @@
 // This file has no imports so it can be tested under plain node (tests/validate.test.mjs).
 
 /** Commands a peer may send. `cheat`, `flatten` and `demo` are testing tools: they exist in your own game on localhost but are never accepted from the network (nor is the legacy `attack`, see LEGACY). */
-export const PEER_OPS = ['place', 'upgrade', 'demolish', 'train', 'untrain', 'raid', 'refuse', 'return', 'form', 'march', 'recall', 'split', 'merge', 'halt', 'sendatk', 'repair', 'rebuild', 'garrison', 'bridge', 'option', 'treaty', 'caravan', 'choose', 'visit', 'batch', 'road', 'goods', 'accept', 'settle', 'turnback', 'carhome', 'hero', 'style', 'gate', 'field', 'envoy', 'marriage', 'war', 'clear', 'link', 'journey', 'arrive', 'defend', 'retreat', 'reinforce', 'buy', 'level', 'restart', 'workers', 'bribe', 'research', 'armybridge', 'battleorder', 'reserve', 'plant', 'zone', 'rally', 'sendaid', 'host', 'unhost', 'recallaid', 'ask', 'wild', 'realm'] as const;
+export const PEER_OPS = ['place', 'upgrade', 'demolish', 'train', 'untrain', 'raid', 'refuse', 'return', 'form', 'march', 'recall', 'split', 'merge', 'halt', 'sendatk', 'repair', 'rebuild', 'garrison', 'bridge', 'option', 'treaty', 'caravan', 'choose', 'visit', 'batch', 'road', 'goods', 'accept', 'settle', 'turnback', 'carhome', 'hero', 'style', 'gate', 'field', 'envoy', 'marriage', 'war', 'clear', 'link', 'journey', 'arrive', 'defend', 'retreat', 'reinforce', 'buy', 'level', 'restart', 'workers', 'bribe', 'research', 'armybridge', 'battleorder', 'coorder', 'reserve', 'plant', 'zone', 'rally', 'sendaid', 'host', 'unhost', 'recallaid', 'ask', 'wild', 'realm'] as const;
 export type PeerOp = typeof PEER_OPS[number];
 
 export interface WireCmd {
@@ -103,8 +103,14 @@ export function sanitizeCmd(raw: unknown, allowTesting = false): WireCmd | null 
   if (r.op === 'research' && !(isInt(out.kind) && out.kind >= 0 && out.kind < 8)) return null;
   if (r.op === 'armybridge' && out.kind !== 0 && out.kind !== 1) return null;
   if (r.op === 'battleorder') {
-    if (!(isInt(out.idx) && out.idx >= 0 && out.idx <= 4) || !(isInt(out.kind) && out.kind >= 0 && out.kind <= 4)) return null;
-    if (out.kind !== 0 && !(isNum(out.x) && isNum(out.y) && Math.abs(out.x) <= 1200 && Math.abs(out.y) <= 1200)) return null;
+    if (!(isInt(out.idx) && out.idx >= 0 && out.idx <= 4) || !(isInt(out.kind) && out.kind >= 0 && out.kind <= 6)) return null;   // (5 and 6 are the stances)
+    if (out.kind >= 1 && out.kind <= 4 && !(isNum(out.x) && isNum(out.y) && Math.abs(out.x) <= 1200 && Math.abs(out.y) <= 1200)) return null;   // (a stance has no point)
+    if (out.to && out.tag !== undefined) return null;
+  }
+  if (r.op === 'coorder') {   // one company's order (company.rs): idx the company, kind the mode, x, y the point, angle the facing, rot the files plus the flags (HOLD_FIRE 1, DOUBLE_RANK 2) times 256
+    if (!(isInt(out.idx) && out.idx >= 1 && out.idx <= 4096) || !(isInt(out.kind) && [0, 1, 2, 3, 5, 6, 8].includes(out.kind))) return null;
+    if (!(isInt(out.rot) && out.rot >= 0 && (out.rot & 255) <= 30 && (out.rot >> 8) <= 3 && out.rot < 1024)) return null;
+    if (out.kind >= 1 && out.kind <= 3 && !(isNum(out.x) && isNum(out.y) && Math.abs(out.x) <= 1200 && Math.abs(out.y) <= 1200 && isNum(out.angle) && Math.abs(out.angle) <= 16 && (out.rot & 255) >= 1)) return null;
     if (out.to && out.tag !== undefined) return null;
   }
   if ((out.op === 'raid' || out.op === 'reinforce') && r.tech !== undefined) {

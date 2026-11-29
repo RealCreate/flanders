@@ -56,6 +56,7 @@ pub(crate) struct Tactics {
     pub tech: [u16; 2],
     pub orders: [[Order; GROUPS]; 2],
     pub strikes: Vec<Strike>,
+    #[serde(skip)] pub companies: Vec<crate::company::Company>,   // (stored in their own part of the snapshot, see `World::snapshot`)
 }
 
 impl Tactics {
@@ -65,6 +66,11 @@ impl Tactics {
         for s in &self.strikes {
             mix(s.attacker as u64); mix(s.target as u64); mix(s.kind as u64);
             for v in [s.at, s.dmg, s.x, s.y, s.reach, s.splash] { mix(v.to_bits() as u64); }
+        }
+        for c in &self.companies {
+            mix(c.side as u64 | (c.kind as u64) << 8 | (c.mode as u64) << 16 | (c.stance as u64) << 24 | (c.flags as u64) << 32 | (c.files as u64) << 40); mix(c.det as u64);
+            for v in [c.gx, c.gy, c.gfx, c.gfy, c.cx, c.cy, c.fx, c.fy, c.calm] { mix(v.to_bits() as u64); }
+            for p in &c.route { mix(p[0].to_bits() as u64); mix(p[1].to_bits() as u64); }
         }
     }
 
@@ -76,8 +82,21 @@ impl Tactics {
         if tower_guard || (u.held && u.pelev > 0.0) || u.boss != 0 || (u.side == 0 && !u.from_army && u.det == 0) {
             return Order::default();
         }
+        if let Some(c) = self.company_of(u).filter(|c| c.mode != 0) { return Order { mode: c.mode, x: c.gx, y: c.gy }; }
         let group = match u.kind { 1 => 1, 3 => 2, 4 | 5 => 3, _ => 0 };
         self.orders[u.side as usize][group]
+    }
+
+    pub(crate) fn company_of(&self, u: &Unit) -> Option<&crate::company::Company> {
+        if u.co == 0 { None } else { self.companies.get(u.co as usize - 1) }
+    }
+
+    /// The stance a soldier fights with: his company's if it has one, else his group's order (only AGGRESSIVE and DEFENSIVE change anything, see `stance_dealt`).
+    pub fn stance_for(&self, u: &Unit, tower_guard: bool) -> u8 {
+        if tower_guard || (u.held && u.pelev > 0.0) || u.boss != 0 || (u.side == 0 && !u.from_army && u.det == 0) { return 0; }
+        if let Some(c) = self.company_of(u).filter(|c| c.stance != 0) { return c.stance; }
+        let group = match u.kind { 1 => 1, 3 => 2, 4 | 5 => 3, _ => 0 };
+        self.orders[u.side as usize][group].mode
     }
 }
 
@@ -284,6 +303,7 @@ impl World {
         let order = if mode == 0 { Order::default() } else if mode >= AGGRESSIVE { Order { mode, x: 0.0, y: 0.0 } } else { Order { mode, x: (x * 8.0).round() / 8.0, y: (y * 8.0).round() / 8.0 } };
         if group as usize == GROUPS { b.tactics.orders[side].fill(order); }
         else { b.tactics.orders[side][group as usize] = order; }
+        self.co_group_order(side, group, mode);
         true
     }
 

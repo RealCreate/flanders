@@ -68,7 +68,7 @@ export class Village {
     this.moats = new MoatWater(sh.terrain, STEP); sh.scene.add(this.moats.group);
     this.planted = new PlantedTrees(sh.terrain); sh.scene.add(this.planted.group);
     this.nets = new NetView(sh.terrain); sh.scene.add(this.nets.group);
-    this.field = new FieldView(sh.terrain); this.field.friend = color; this.field.site = campSite(() => this.world, sh.terrain, () => sh.forest); this.bridges = new BridgesView(sh.terrain); this.people = new People(sh.terrain);
+    this.field = new FieldView(sh.terrain); this.field.friend = color; this.field.reach = (x, z, nx, nz, want) => this.world.member_reach(x, z, nx, nz, want, 0); this.field.site = campSite(() => this.world, sh.terrain, () => sh.forest); this.bridges = new BridgesView(sh.terrain); this.people = new People(sh.terrain);
     this.army = new ArmyView(sh.terrain); this.army.onDock = (x, z) => this.sh.fx.dock(x, z); this.ruins = new Ruins(sh.terrain);
     if (sh.crowdShadows === false) this.people.group.traverse((o: THREE.Object3D) => { o.castShadow = false; });
     const channel = (x: number, z: number) => this.moats.levelAt(x, z);

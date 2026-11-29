@@ -683,3 +683,23 @@ body.uiscaled #ledger { height: auto; bottom: calc(14px / var(--ui-scale, 1)); }
    down (at 1366x768 there are 25 px between the Goals and the guide), so the toasts stack beside the guide, from its foot up, instead of over the Goals */
 body:not(.mobile) #tutorial { bottom: calc(14px + var(--mm-h, 0px) + 10px); }
 body:not(.mobile).guide-up #toasts { left: 326px; bottom: calc(14px + var(--mm-h, 0px) + 10px); }
+
+/* Companies in a battle (companyui.ts): a parchment plate over each, in its side's colour, and the bar of orders for the selected ones. */
+.co-plate { position: fixed; left: 0; top: 0; z-index: 5; will-change: transform; display: flex; align-items: center; gap: 3px; padding: 1px 6px 3px 4px; min-width: 38px;
+  background: linear-gradient(#f4ead0, #e2d1a6); color: var(--ink); border: 1px solid #6b5532; border-left: 5px solid #2f4d74; border-radius: 2px;
+  font: 700 12px var(--f-ui); line-height: 1.1; box-shadow: 0 2px 4px #0008; cursor: pointer; white-space: nowrap; }
+.co-plate.foe { border-left-color: #9a2e22; cursor: default; }
+.co-plate.sel { outline: 2px solid var(--gold-soft); outline-offset: 0; background: linear-gradient(#fbf3dc, #eddcb2); }
+.co-plate[hidden] { display: none; }
+.co-plate svg, .co-plate img { width: 14px; height: 14px; flex: none; }
+.co-plate em { font-style: normal; font-size: 10px; }
+.co-plate i { position: absolute; left: 4px; right: 4px; bottom: 1px; height: 2px; background: #0003; }
+.co-plate i s { display: block; height: 100%; background: #4f7a3a; text-decoration: none; }
+.co-plate.foe i s { background: #9a2e22; }
+#co-bar { flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 8px; margin-bottom: 4px; background: linear-gradient(#f1e6c9, #e0cfa3); color: var(--ink); border: 1px solid var(--paper-edge); border-radius: 4px; }
+#co-bar[hidden] { display: none; }
+#co-bar .co-sel { flex: 1 1 100%; font: italic 600 14px var(--f-ui); }
+#co-bar .co-btns { display: flex; flex-wrap: wrap; gap: 4px; }
+#co-bar .tool-action[hidden] { display: none; }
+.co-plate.army { gap: 5px; padding: 2px 7px 2px 5px; font: 600 13px "IM Fell English", var(--f-ui); }
+.co-plate.army b { font: 700 12px var(--f-ui); color: var(--ink-soft); }
