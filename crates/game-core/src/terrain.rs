@@ -431,29 +431,50 @@ pub const TREE_CELL: f32 = 2.6;
 /// The trees of the cells `cx0..cx1` by `cy0..cy1` (cell indices, not coordinates), so the whole map can be done a strip of rows at a time.
 pub fn trees_cells(seed: u64, cx0: i32, cx1: i32, cy0: i32, cy1: i32) -> Vec<f32> {
     let s = sites(seed);
-    let cell = TREE_CELL;
     let mut out = vec![];
-    for cy in cy0..cy1 {
-        for cx in cx0..cx1 {
-            let x = (cx as f32 + h01(seed ^ 0xA1, cx, cy)) * cell;
-            let y = (cy as f32 + h01(seed ^ 0xA2, cx, cy)) * cell;
-            let h = base_height_s(seed, &s, x, y);
-            if h < 1.3 { continue; }
-            let sl = {
-                let hx = base_height_s(seed, &s, x + 1.0, y) - base_height_s(seed, &s, x - 1.0, y);
-                let hy = base_height_s(seed, &s, x, y + 1.0) - base_height_s(seed, &s, x, y - 1.0);
-                (hx * hx + hy * hy).sqrt() * 0.5
-            };
-            let d = tree_density(seed, x, y, h, sl, &s);
-            if h01(seed ^ 0xA3, cx, cy) > d * 0.9 { continue; }
-            if h < RIVER_LEVEL && h < river_surface_at(seed, &s, x, y) { continue; }
-            let pick = h01(seed ^ 0xA4, cx, cy);
-            let conifer_bias = smoothstep(14.0, 34.0, h);
-            let kind = if pick < conifer_bias * 0.9 + 0.1 { 0.0 } else if h01(seed ^ 0xA5, cx, cy) < 0.5 { 1.0 } else { 2.0 };
-            let scale = 0.75 + 0.7 * h01(seed ^ 0xA6, cx, cy);
-            out.extend_from_slice(&[x, y, kind, scale, h01(seed ^ 0xA7, cx, cy) * 6.2832]);
-        }
-    }
+    for cy in cy0..cy1 { for cx in cx0..cx1 { if let Some(t) = tree_of_cell(seed, &s, cx, cy) { out.extend_from_slice(&t); } } }
+    out
+}
+
+/// The tree of one cell, if it has one: [x, y, type, scale, rotation].
+fn tree_of_cell(seed: u64, s: &[(f32, f32)], cx: i32, cy: i32) -> Option<[f32; 5]> {
+    let cell = TREE_CELL;
+    let x = (cx as f32 + h01(seed ^ 0xA1, cx, cy)) * cell;
+    let y = (cy as f32 + h01(seed ^ 0xA2, cx, cy)) * cell;
+    let h = base_height_s(seed, s, x, y);
+    if h < 1.3 { return None; }
+    let sl = {
+        let hx = base_height_s(seed, s, x + 1.0, y) - base_height_s(seed, s, x - 1.0, y);
+        let hy = base_height_s(seed, s, x, y + 1.0) - base_height_s(seed, s, x, y - 1.0);
+        (hx * hx + hy * hy).sqrt() * 0.5
+    };
+    let d = tree_density(seed, x, y, h, sl, s);
+    if h01(seed ^ 0xA3, cx, cy) > d * 0.9 { return None; }
+    if h < RIVER_LEVEL && h < river_surface_at(seed, s, x, y) { return None; }
+    let pick = h01(seed ^ 0xA4, cx, cy);
+    let conifer_bias = smoothstep(14.0, 34.0, h);
+    let kind = if pick < conifer_bias * 0.9 + 0.1 { 0.0 } else if h01(seed ^ 0xA5, cx, cy) < 0.5 { 1.0 } else { 2.0 };
+    let scale = 0.75 + 0.7 * h01(seed ^ 0xA6, cx, cy);
+    Some([x, y, kind, scale, h01(seed ^ 0xA7, cx, cy) * 6.2832])
+}
+
+/// The trees of cells already worked out, for one seed (derived: a pure function of the seed and the cell, so it never changes a result). Raiders look at the
+/// trees round every step they take; working them out from the noise each time was most of a battle's cost (audit 12a).
+#[derive(Clone, Default)]
+pub struct TreeMemo { sites: Option<Vec<(f32, f32)>>, cells: std::collections::HashMap<(i32, i32), Option<[f32; 5]>> }
+
+/// `trees`, through the memo: the same trees in the same order.
+pub fn trees_memo(seed: u64, memo: &mut TreeMemo, x0: f32, y0: f32, x1: f32, y1: f32) -> Vec<f32> {
+    let cell = TREE_CELL;
+    let (cx0, cx1) = ((x0 / cell).floor() as i32, (x1 / cell).ceil() as i32);
+    let (cy0, cy1) = ((y0 / cell).floor() as i32, (y1 / cell).ceil() as i32);
+    if memo.cells.len() > 400_000 { memo.cells.clear(); }   // (about 15 MB: a long war across the whole map)
+    let s = memo.sites.get_or_insert_with(|| sites(seed)).clone();
+    let mut out = vec![];
+    for cy in cy0..cy1 { for cx in cx0..cx1 {
+        let t = *memo.cells.entry((cx, cy)).or_insert_with(|| tree_of_cell(seed, &s, cx, cy));   // (looked up, never iterated: the order is the loops')
+        if let Some(t) = t { out.extend_from_slice(&t); }
+    } }
     out
 }
 
