@@ -42,7 +42,10 @@ body.mobile .tools > .btn { font-size: 0; gap: 0; padding: 0; min-width: var(--t
 body.mobile .tools > .btn svg { width: 20px; height: 20px; }
 body.mobile .tools > .btn #mp-count { display: none; }
 body.mobile .speed .btn { min-width: var(--tap); width: var(--tap); height: var(--tap); padding: 0; }   /* 44 px, the smallest a finger hits reliably (they were 36 x 40: audit B3) */
-body.mobile { -webkit-touch-callout: none; }   /* a long press on an icon, an image or a link must not open the iOS callout (audit B8) */
+body.mobile { -webkit-touch-callout: none; }
+/* text that names keys is for a keyboard; the touch version stands beside it (ui.ts: kbd-only, touch-only) */
+body.mobile .kbd-only { display: none; }
+body:not(.mobile) .touch-only { display: none; }   /* a long press on an icon, an image or a link must not open the iOS callout (audit B8) */
 body.mobile .pill, body.mobile .vitals .pill { min-height: 44px; }   /* a finger-sized target (they were 22 and 34 px: audit L4) */
 body.mobile .build-search { min-height: 44px; }
 body.mobile #build-search { min-height: 42px; }   /* the field itself, not only its box, takes the tap */
@@ -241,4 +244,29 @@ body.tablet .workrow .pbtn, body.tablet .card.unit .btnrow:not(.tiles) .pbtn, bo
   body.tablet.guide-up:has(#ledger) #toasts { bottom: calc(max(8px, env(safe-area-inset-bottom)) + 16px + var(--mm-h, 0px) + var(--guide-h, 0px)); }
   body.tablet:has(#ledger) #tool-dock, body.tablet:has(#ledger) #tool-dock:not(:has(.tool-panel:not([hidden]))) { left: calc(max(8px, env(safe-area-inset-left)) + var(--mm-w, 0px) + 12px); right: calc(min(340px, 42vw) + 20px); bottom: max(8px, env(safe-area-inset-bottom)); transform: none; width: auto; max-width: none; }   /* (style.css lifts it to 46dvh on narrow screens, for the desktop's bottom ledger) */
   body.tablet:has(#ledger.min) #tool-dock, body.tablet:has(#ledger.min) #tool-dock:not(:has(.tool-panel:not([hidden]))) { right: 64px; bottom: max(8px, env(safe-area-inset-bottom)); }
+}
+
+/* ---- the card of the armies selected on the map (#cs-sel, commandscreen.ts) ----
+   It stood in the bottom-left corner on every device, on top of the hint, the Select more button and the guide, with its Halt and Home buttons under the phone's
+   tab bar. Now it has a place of its own in each layout, and the tool dock (the hint and Select more) stacks above it or beside it (stack.ts keeps --cs-h). */
+body.mobile #cs-sel .cs-acts .pbtn { min-height: var(--tap); }
+@media (orientation: portrait) {
+  /* a phone: as wide as the screen beside the minimap's buttons, just above the sheet; the units in a row, not a list */
+  body.phone.army-card #cs-sel { left: 8px; right: 64px; width: auto; bottom: calc(var(--sheet-top) + 8px + var(--guide-h, 0px)); z-index: 13; max-height: 34dvh; overflow: auto; }
+  body.phone.army-card:has(#ledger.min) #cs-sel { bottom: calc(var(--peek-top) + 8px + var(--guide-h, 0px)); }
+  body.phone #cs-sel .cs-row[data-kind] { display: inline-flex; gap: 6px; align-items: center; margin-right: 14px; }
+  body.phone.army-card:has(#ledger) #tool-dock, body.phone.army-card:has(#ledger) #tool-dock:not(:has(.tool-panel:not([hidden]))) { bottom: calc(var(--sheet-top) + 16px + var(--guide-h, 0px) + var(--cs-h, 0px)); }
+  body.phone.army-card:has(#ledger.min) #tool-dock, body.phone.army-card:has(#ledger.min) #tool-dock:not(:has(.tool-panel:not([hidden]))) { bottom: calc(var(--peek-top) + 16px + var(--guide-h, 0px) + var(--cs-h, 0px)); }
+  /* a tablet: above the minimap, in the minimap's column */
+  body.tablet.army-card #cs-sel { left: max(8px, env(safe-area-inset-left)); bottom: calc(max(8px, env(safe-area-inset-bottom)) + 16px + var(--mm-h, 0px) + var(--guide-h, 0px)); }
+}
+@media (orientation: landscape) {
+  /* a phone on its side: beside the minimap's buttons at the bottom; the tool dock moves to its right */
+  body.phone.army-card #cs-sel { left: calc(max(8px, env(safe-area-inset-left)) + 56px); bottom: calc(max(8px, env(safe-area-inset-bottom)) + var(--guide-h, 0px)); width: 230px; max-height: calc(100dvh - var(--top-h, 52px) - 64px - var(--guide-h, 0px)); overflow: auto; z-index: 13; padding: 6px 10px; }
+  body.phone #cs-sel .cs-row[data-kind] { display: inline-flex; gap: 5px; align-items: center; margin-right: 10px; border: 0; }   /* (the units in a row: the card stays clear of the goals above it) */
+  body.phone #cs-sel .cs-state { margin: 0 0 2px; }
+  body.phone.army-card:has(#ledger) #tool-dock, body.phone.army-card:has(#ledger) #tool-dock:not(:has(.tool-panel:not([hidden]))) {
+    left: calc(max(8px, env(safe-area-inset-left)) + 56px + 230px + 12px); right: calc(max(8px, env(safe-area-inset-right)) + 52px); width: auto; transform: none; max-width: none; bottom: max(8px, env(safe-area-inset-bottom)); align-items: stretch;
+  }
+  body.tablet.army-card #cs-sel { left: max(8px, env(safe-area-inset-left)); bottom: calc(max(8px, env(safe-area-inset-bottom)) + 16px + var(--mm-h, 0px) + var(--guide-h, 0px)); }
 }

@@ -36,6 +36,10 @@ const PATROL_SPEED = 1.15;   // metres a second
 const HORSE_COATS = [0x896044, 0x4a3426, 0x2e2622, 0xa89478, 0x6b4a30, 0x9b9488];
 
 /** Draw the army on the waypoints actually traversed by the simulation, in dispatch order. */
+/** How far round an army its camp may be put (rings of 4 units), and how much in the way its clearest site there may be before none is pitched (each tent among trees,
+ *  on a slope or in water costs 3; a camp in an ordinary wood comes to 20 to 40). */
+const CAMP_SEARCH_RINGS = 3, CAMP_MAX_COST = 40;
+
 export class FieldView {
   group = new THREE.Group();
   private dets = new Map<number, Det>();
@@ -247,8 +251,8 @@ export class FieldView {
     const key = `${troops}:${horses}:${engines}`, at = d.layAt;
     const clash = !!d.lay && this.t - d.clashT > 0.5 && !!this.overlap(d, d.lay);   // another army's camp has come up where this one stands
     if (clash) d.clashT = this.t;
-    if (!d.lay || !at || at.key !== key || Math.hypot(at.x - x, at.z - z) > 2 || Math.abs(Math.atan2(Math.sin(at.yaw - yaw), Math.cos(at.yaw - yaw))) > 0.7 || clash) {
-      d.lay = this.chooseSite(d, x, z, yaw, troops, Math.min(6, horses), engines); d.layAt = { x, z, yaw, key };   // camps keep off obstacles and off each other: the army with the higher number gives way
+    if (!at || at.key !== key || Math.hypot(at.x - x, at.z - z) > 2 || Math.abs(Math.atan2(Math.sin(at.yaw - yaw), Math.cos(at.yaw - yaw))) > 0.7 || clash) {
+      d.lay = this.chooseSite(d, x, z, yaw, troops, Math.min(6, horses), engines); d.layAt = { x, z, yaw, key };   // camps keep off obstacles and off each other: the army with the higher number gives way (no room near: no camp, remembered by layAt so it is not searched for every frame)
     }
     return d.lay;
   }
@@ -278,6 +282,7 @@ export class FieldView {
 
   /** The camp for an army that stops at (x, z): there if the ground is clear, otherwise at the nearest clear place found by looking round in widening rings (and away from the camps of the armies
    *  with lower numbers); if nowhere is clear, the least bad place. */
+  /** Where a camp may stand, or null: at the army, or on rings 4 units apart round it (3 rings: at most 12 away), the clearest, and only if it is clear enough. */
   private chooseSite(d: Det, x: number, z: number, yaw: number, troops: number, horses: number, engines: number): Camp | null {
     this.site?.begin();
     let best: Camp | null = null, bestCost = Infinity;
@@ -288,11 +293,14 @@ export class FieldView {
       return cost === 0;
     };
     if (tryAt(x, z)) return best;
-    for (let k = 1; k <= 12; k++) {
+    // Only beside the army: the search used to go out to 48 units, and on wooded or broken ground (where no site is ever quite clear) it took the first clear one it came
+    // to, so the camp, and every soldier gone into its tents, came up out of sight of the banner and the army looked empty. Now the clearest site within 12 units is
+    // taken; where even that is badly in the way (a thick wood, the water), no camp is pitched and the soldiers stand by their banner.
+    for (let k = 1; k <= CAMP_SEARCH_RINGS; k++) {
       const n = Math.min(16, 6 + k * 2);
       for (let i = 0; i < n; i++) { const a = yaw + (i / n) * Math.PI * 2 + k * 0.5; if (tryAt(x + Math.sin(a) * k * 4, z + Math.cos(a) * k * 4)) return best; }
     }
-    return best;
+    return bestCost <= CAMP_MAX_COST ? best : null;
   }
 
   /** How far `lay` has to move to clear the camp of an army with a lower number, or null if it already does. */

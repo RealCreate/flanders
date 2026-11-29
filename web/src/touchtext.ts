@@ -20,6 +20,14 @@ export function touchWording(text: string): string {
   return t;
 }
 
+/** A hint for a finger: the parts that only a keyboard or a mouse can do (a key in <kbd>, Ctrl, Shift, Alt, Esc, the mouse wheel, dragging a box) are left out, and the rest
+ *  is put in touch words. Hints are " · "-separated parts, so a part goes whole. On a phone the army hint listed G, B and Esc and Ctrl+right-click. */
+export function touchHint(text: string): string {
+  const keyboardOnly = /<kbd>|\b(Ctrl|Shift|Alt|Esc|Cmd)\b|\bwheel\b|drag a box|right-drag/i;
+  const parts = text.split(' · ').filter(p => !keyboardOnly.test(p));
+  return touchWording(parts.length ? parts.join(' · ') : text.replace(/<kbd>.*?<\/kbd>/g, '').trim());
+}
+
 /** The little of the DOM that `touchTree` needs (so a plain object tree can stand in for it in a test). */
 export interface TouchNode { nodeType: number; nodeValue: string | null; childNodes: ArrayLike<TouchNode>; nodeName?: string; getAttribute?(n: string): string | null; setAttribute?(n: string, v: string): void }
 const SKIP = new Set(['SCRIPT', 'STYLE', 'INPUT', 'TEXTAREA', 'CANVAS', 'KBD']);

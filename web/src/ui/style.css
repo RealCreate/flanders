@@ -682,6 +682,17 @@ body.uiscaled #ledger { height: auto; bottom: calc(14px / var(--ui-scale, 1)); }
 /* the guide card stands above the minimap (stack.ts keeps --mm-h and --guide-h; mobile.css does the same for touch screens). The left column is then full from the Goals card
    down (at 1366x768 there are 25 px between the Goals and the guide), so the toasts stack beside the guide, from its foot up, instead of over the Goals */
 body:not(.mobile) #tutorial { bottom: calc(14px + var(--mm-h, 0px) + 10px); }
+/* the card of the armies selected on the map: beside the minimap at the bottom, and the tool dock (with the hint) to its right, instead of all three in one corner
+   (stack.ts keeps --mm-w and the class army-card). A narrow window has the panel along the bottom: there the card stands above it. */
+@media (min-width: 901px) {
+  body:not(.mobile).army-card #cs-sel { left: calc(14px + var(--mm-w, 0px) + 10px); bottom: 14px; max-height: calc(100dvh - var(--top-h, 62px) - 40px); overflow: auto; }
+  body:not(.mobile).army-card #tool-dock { left: calc(14px + var(--mm-w, 0px) + 10px + 220px + 12px); right: 400px; width: auto; max-width: none; transform: none; }
+  body:not(.mobile).army-card:has(#ledger[hidden]) #tool-dock { right: 44px; }
+}
+@media (max-width: 900px) {
+  /* (no room above the panel there: while it is open it lists the same armies with Halt and Home, so the card waits until it is folded away) */
+  body:not(.mobile).army-card:has(#ledger:not([hidden])) #cs-sel { display: none; }
+}
 body:not(.mobile).guide-up #toasts { left: 326px; bottom: calc(14px + var(--mm-h, 0px) + 10px); }
 
 /* Companies in a battle (companyui.ts): a parchment plate over each, in its side's colour, and the bar of orders for the selected ones. */

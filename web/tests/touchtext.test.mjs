@@ -27,3 +27,11 @@ test('the fixed text of the interface speaks of taps on a touch screen (audit L3
   assert.equal(cap.attrs.title, 'Tap to look at it on the map');
   assert.equal(key.nodeValue, 'right-click', 'a key name is left alone');
 });
+
+test('a hint on a touch screen leaves out what only a keyboard or mouse can do', async () => {
+  const { touchHint } = await import('../src/touchtext.ts');
+  const h = touchHint('2 armies selected · right-click the ground to march · Ctrl+right-click keeps army spacing · Shift+click adds or removes one · drag a box to select several · <kbd>G</kbd> halt · <kbd>B</kbd> send home · <kbd>Esc</kbd> deselect');
+  assert.equal(h, '2 armies selected · hold the ground to march');
+  assert.equal(touchHint('Click a building to select it'), 'Tap a building to select it');
+  assert.equal(touchHint('<kbd>R</kbd> turns it'), 'turns it', 'a hint that is all keys keeps its words');
+});
