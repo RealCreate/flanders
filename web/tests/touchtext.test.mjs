@@ -14,3 +14,16 @@ test('text without mouse words is unchanged, and words that only contain "click"
   assert.equal(touchWording('Plant trees, 4 wide'), 'Plant trees, 4 wide');
   assert.equal(touchWording('a clickable banner'), 'a clickable banner');
 });
+
+test('the fixed text of the interface speaks of taps on a touch screen (audit L3)', async () => {
+  const { touchTree } = await import('../src/touchtext.ts');
+  const el = (name, attrs, ...kids) => ({ nodeType: 1, nodeName: name, nodeValue: null, childNodes: kids, attrs: { ...attrs }, getAttribute(n) { return this.attrs[n] ?? null; }, setAttribute(n, v) { this.attrs[n] = v; } });
+  const txt = v => ({ nodeType: 3, nodeValue: v, childNodes: [] });
+  const hint = txt('click to travel'), help = txt('Pick a building, then click the ground.'), key = txt('right-click');
+  const cap = el('DIV', { title: 'Click to look at it on the map' }, el('SPAN', {}, hint), el('P', {}, help), el('KBD', {}, key));
+  touchTree(cap);
+  assert.equal(hint.nodeValue, 'tap to travel');
+  assert.equal(help.nodeValue, 'Pick a building, then tap the ground.');
+  assert.equal(cap.attrs.title, 'Tap to look at it on the map');
+  assert.equal(key.nodeValue, 'right-click', 'a key name is left alone');
+});

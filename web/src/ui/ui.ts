@@ -1332,8 +1332,8 @@ export class UI {
     }
     if (!text) return;
     const body = $('battle-text');
-    body.innerHTML = text;
-    b.classList.toggle('clickable', !!onClick); body.onclick = onClick ?? null; body.title = onClick ? 'Click to look at the attackers' : '';
+    body.innerHTML = forTouch(text);   // (it says "click to look at the attackers": a tap on a touch screen)
+    b.classList.toggle('clickable', !!onClick); body.onclick = onClick ?? null; body.title = onClick ? forTouch('Click to look at the attackers') : '';
   }
 
   private battleHas = false;

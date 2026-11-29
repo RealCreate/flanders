@@ -19,3 +19,15 @@ export function touchWording(text: string): string {
   for (const [re, to] of RULES) t = t.replace(re, to);
   return t;
 }
+
+/** The little of the DOM that `touchTree` needs (so a plain object tree can stand in for it in a test). */
+export interface TouchNode { nodeType: number; nodeValue: string | null; childNodes: ArrayLike<TouchNode>; nodeName?: string; getAttribute?(n: string): string | null; setAttribute?(n: string, v: string): void }
+const SKIP = new Set(['SCRIPT', 'STYLE', 'INPUT', 'TEXTAREA', 'CANVAS', 'KBD']);
+/** Turn the mouse words of the interface's fixed text (the markup written once: panel help, captions, `title` and `data-tip`) into touch words, in place.
+ *  Text the game writes later goes through `touchWording` when it is shown (hints, tooltips, the battle bar). "Click" on a touch screen: audit L3. */
+export function touchTree(n: TouchNode) {
+  if (n.nodeType === 3) { const v = n.nodeValue ?? ''; const t = touchWording(v); if (t !== v) n.nodeValue = t; return; }
+  if (n.nodeType !== 1 || SKIP.has(n.nodeName ?? '')) return;
+  for (const a of ['title', 'data-tip', 'aria-label']) { const v = n.getAttribute?.(a); if (v) { const t = touchWording(v); if (t !== v) n.setAttribute?.(a, t); } }
+  for (let i = 0; i < n.childNodes.length; i++) touchTree(n.childNodes[i]);
+}

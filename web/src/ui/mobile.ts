@@ -1,6 +1,7 @@
 // Behaviour of the mobile interface (the layout itself is mobile.css). Only does anything on a touch device: `body.mobile` is set by device.ts.
 // On a phone in portrait the ledger is a bottom sheet: its tab bar stays on screen, a tap on a tab opens the sheet, a tap on the open tab folds it, choosing a building
 // or touching the village folds it too, so the sheet never hides the ground you are about to build on. In landscape it stays a side panel and none of this runs.
+import { touchTree } from '../touchtext';
 
 const portrait = () => matchMedia('(orientation: portrait)').matches;
 /** Read each time: device.ts moves an iPad between `tablet` and `phone` when its window is resized (Split View, Stage Manager). */
@@ -17,6 +18,7 @@ export function seedMobilePrefs(phone: boolean) {
 
 export function initMobileUi() {
   if (!document.body.classList.contains('mobile')) return;
+  touchTree(document.body);   // the fixed text of the panels and captions ("click to travel", "click the ground") in touch words
   // a pinch on a panel (not on the map, which handles its own) zoomed the whole page in Safari: `touch-action: manipulation` still allows pinch-zoom, and iOS ignores
   // `user-scalable=no`. Safari's own gesture events are the one way to stop it.
   document.addEventListener('gesturestart', e => e.preventDefault());
