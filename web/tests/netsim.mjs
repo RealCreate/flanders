@@ -6,13 +6,24 @@ import { Identity } from '../src/net/wire.ts';
 /** A seeded random stream, so a failing run can be repeated. */
 export function rng(seed) { let s = seed >>> 0; return () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; }; }
 
+// Signatures and their checks are real WebCrypto work, done off the main thread and finished in real time. Count the ones under way, so the virtual clock
+// never runs ahead of them: on a busy machine a few event-loop turns were not enough (net.test failed on CI only; see netslow.test).
+let cryptoBusy = 0;
+{
+  const subtle = globalThis.crypto.subtle;
+  for (const m of ['sign', 'verify', 'importKey', 'exportKey', 'generateKey']) {
+    const f = subtle[m].bind(subtle);
+    subtle[m] = (...a) => { cryptoBusy++; return f(...a).finally(() => { cryptoBusy--; }); };
+  }
+}
+
 /** Virtual time: timers run when the test advances the clock, after every step the pending signature checks are let finish. */
 export class Clock {
   t = 1_000_000; timers = []; seq = 0;
   now = () => this.t;
   after = (fn, ms) => { const x = { at: this.t + ms, fn, seq: this.seq++, dead: false }; this.timers.push(x); return () => { x.dead = true; }; };
   every = (fn, ms) => { const x = { at: this.t + ms, fn, seq: this.seq++, dead: false, every: ms }; this.timers.push(x); return () => { x.dead = true; }; };
-  async settle() { for (let i = 0; i < 8; i++) await new Promise(r => setImmediate(r)); }
+  async settle() { for (;;) { for (let i = 0; i < 8; i++) await new Promise(r => setImmediate(r)); if (!cryptoBusy) return; await new Promise(r => setTimeout(r, 1)); } }
   /** Run `ms` of virtual time in steps of 25 ms. */
   async advance(ms) {
     const end = this.t + ms;
