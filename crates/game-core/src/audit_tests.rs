@@ -73,3 +73,12 @@ fn a1_9_taxes_are_not_rounded_away() {
     let year: i32 = (0..40 * DAY / 10).map(|k| World::tax_payment(7 * 80 * 100, k)).sum();
     assert_eq!(year, (7 * 80 * 100 * 40 * DAY as i64 / 10 / 100_000) as i32);
 }
+
+/// A1.10: when the wages could not be paid, the first to desert were the rams and catapults.
+#[test]
+fn a1_10_the_cheapest_soldier_deserts_first() {
+    let mut w = rich(); w.army = [6, 0, 0, 0, 2, 2];
+    w.stock[GD as usize] = 0;
+    w.tick = DAY * 30 - 1; w.step();
+    assert_eq!((w.army[0], w.army[4], w.army[5]), (5, 2, 2), "a spearman left, the engines stayed");
+}
