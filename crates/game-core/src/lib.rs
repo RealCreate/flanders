@@ -117,6 +117,8 @@ pub(crate) const LEND_HOLD_FIGHT: u32 = 3;   // long enough that a bridge does n
 /// loses FERT_WEAR hundredths a harvest (about 70% of its richness in a year, and it yields only half at the very worst); a resting field regains FERT_REST a cycle.
 const FERT_MAX: u16 = 10_000;
 const FERT_WEAR: u16 = 6;
+/// ... with the library's crop rotation (40% slower).
+const FERT_WEAR_ROTATED: u16 = 4;
 const FERT_REST: u16 = 12;
 /// A fallow field recovers this many times faster in winter: frost breaks the clods and the field is not worked anyway.
 const FERT_WINTER_REST: u16 = 2;
@@ -740,6 +742,8 @@ fn demolition_refund(kind: u8) -> impl Iterator<Item = Amount> {
         (kind != TOWN_HALL && half > 0).then_some((r, half))
     })
 }
+
+fn b_kind_is_wall_rampart(kind: u8, bit: u8) -> bool { kind == WALL && bit == RAMPART_BIT }
 
 /// What demolishing this very building gives back: half its base cost, except for a building on fire (pulling it down still stops the blaze, but the flames have the timber:
 /// it paid back more than the ruin costs to rebuild, audit A5) and a bridge an army built (it cost the army a few planks a span and paid back the full half of a bridge's price).
@@ -2083,11 +2087,27 @@ impl World {
         if have == on { return 0; }
         if on {
             if b.tier < o.2 { return -10; }
+            let blocker = self.option_blocker(idx, bit); if blocker != 0 { return blocker; }
             let cost = if b.kind == ROAD { road_option_cost() } else { option_cost(b.kind, bit, DEFS[b.kind as usize].weight) };
             if cost.iter().any(|&(r, n)| self.stock[r as usize] < n) { return -6; }
             for &(r, n) in &cost { self.stock[r as usize] -= n; }
             self.buildings[idx as usize].opts |= 1 << bit;
-        } else { self.buildings[idx as usize].opts &= !(1 << bit); }
+        } else {
+            self.buildings[idx as usize].opts &= !(1 << bit);
+            if b_kind_is_wall_rampart(self.buildings[idx as usize].kind, bit) { self.buildings[idx as usize].opts &= !((1 << WALL_CROSSBOW_BIT) | (1 << WALL_GUN_BIT)); }   // (pulling the rampart down takes its emplacement with it)
+        }
+        0
+    }
+    /// Why option `bit` of building `idx` cannot be added now, beyond its tier and its price: 0 nothing, -11 no barracks, -12 the barracks is not good enough
+    /// (a crossbow battery needs the one that trains knights, a gun battery the one that builds catapults), -33 it already carries the other weapon, -34 a wall needs its rampart first.
+    pub fn option_blocker(&self, idx: u32, bit: u8) -> i32 {
+        let Some(b) = self.buildings.get(idx as usize) else { return -1 };
+        let weapon = battery_of(b.kind, bit);
+        if weapon == 0 { return 0; }
+        if battery_mounted(b.kind, b.opts) != 0 { return -33; }
+        if b.kind == WALL && b.opts & (1 << RAMPART_BIT) == 0 { return -34; }
+        let Some(best) = self.buildings.iter().filter(|x| x.kind == BARRACKS).map(|x| x.tier).max() else { return -11 };
+        if best < if weapon == 1 { CROSSBOW_BARRACKS } else { GUN_BARRACKS } { return -12; }
         0
     }
     /// Chosen optional upgrades per building (a bit mask each), in building order.
@@ -2142,7 +2162,7 @@ impl World {
             if d.cycle == 0 { continue; }
             let need = d.cycle * 100;
             let ob = self.buildings[i].opts;
-            let road_pace = if self.road_served(i, &reach) { 100 } else { roadnet::UNROADED_PACE };
+            let road_pace = if self.road_served(i, &reach) { 100 } else { self.unroaded_pace() };
             let boost = self.work_boost(i) * self.realm_pace(kind, hap_now) / 100;   // (happiness, decrees, focus and charters: see realm.rs)
             // a better building employs more people and works its recipe faster (`TIER_PACE`): the recipe itself never changes, so nothing is rounded away and every tier
             // makes more for each worker than the one before (100%, 125%, 133%, 150%). It used to make bigger batches, rounded: some tiers made less than the one below.
@@ -2157,7 +2177,8 @@ impl World {
                 if kind == FARM {   // soil: a resting field makes nothing and recovers; a sown one wears the soil down (see FERT_*)
                     let m = self.buildings[i].mode;
                     if m == 1 || m == 3 {
-                        let b = &mut self.buildings[i]; b.fert = (b.fert + if season == 3 { FERT_REST * FERT_WINTER_REST } else { FERT_REST }).min(FERT_MAX); if b.mode == 3 && b.fert >= FERT_RESTORED { b.mode = 2; }
+                        let rest = if self.military_tech & tactics::CROP_ROTATION != 0 { FERT_REST * 3 / 2 } else { FERT_REST };   // (the library's crop rotation)
+                        let b = &mut self.buildings[i]; b.fert = (b.fert + if season == 3 { rest * FERT_WINTER_REST } else { rest }).min(FERT_MAX); if b.mode == 3 && b.fert >= FERT_RESTORED { b.mode = 2; }
                         status = 4; p -= need; continue;
                     }
                 }
@@ -2192,7 +2213,7 @@ impl World {
                 }
                 status = 0;
                 p -= need;
-                if kind == FARM { let b = &mut self.buildings[i]; b.fert = b.fert.saturating_sub(FERT_WEAR); if b.mode == 2 && b.fert <= FERT_TIRED { b.mode = 3; } }
+                if kind == FARM { let wear = if self.military_tech & tactics::CROP_ROTATION != 0 { FERT_WEAR_ROTATED } else { FERT_WEAR }; let b = &mut self.buildings[i]; b.fert = b.fert.saturating_sub(wear); if b.mode == 2 && b.fert <= FERT_TIRED { b.mode = 3; } }
                 if kind == 4 { let (cx, cy) = (self.buildings[i].x, self.buildings[i].y); self.clear_trees(cx, cy); }
                 if kind == FORESTER && !self.forester_works(i) { status = 2; }
             }
@@ -2621,8 +2642,9 @@ impl World {
 
     fn storage_cap(&self) -> i32 {
         let hall = self.buildings.first().map_or(0, |b| b.tier as i32);
-        600 + 200 * hall + self.buildings.iter().filter(|b| b.kind == STOREHOUSE).map(|b| 250 * (b.tier as i32 + 1)).sum::<i32>()
-            + 25 * self.buildings.iter().filter(|b| b.kind == HOUSE && b.opts & (1 << 7) != 0 && b.hp > 0.0).count() as i32   // a house's cellar holds 25 more
+        let base = 600 + 200 * hall + self.buildings.iter().filter(|b| b.kind == STOREHOUSE).map(|b| 250 * (b.tier as i32 + 1)).sum::<i32>()
+            + 25 * self.buildings.iter().filter(|b| b.kind == HOUSE && b.opts & (1 << 7) != 0 && b.hp > 0.0).count() as i32;   // a house's cellar holds 25 more
+        if self.military_tech & tactics::COOPERAGE != 0 { base * 6 / 5 } else { base }   // (the library's cooperage: a fifth more)
     }
 
     pub fn storage(&self) -> i32 { self.storage_cap() }
@@ -2756,10 +2778,12 @@ impl World {
         if kind == FARM { 100 + if ob & 1 != 0 { 10 } else { 0 } + if ob & 4 != 0 { 5 } else { 0 } + if ob & 8 != 0 { 10 } else { 0 } + tier2_speed(kind, ob) }
         else if ob != 0 && !matches!(kind, HOUSE | WALL | TOWER | GATE | DRAWBRIDGE | BARRACKS | KEEP | TOWN_HALL | CHAPEL | WELL | BRIDGE | HOSPITAL | GRAVEYARD) { 100 + if ob & 4 != 0 { 10 } else { 0 } + if ob & 8 != 0 { 5 } else { 0 } + tier2_speed(kind, ob) } else { 100 }   // scarecrow, fence and barn; awning and stone footing: the building works that much faster
     }
+    /// How fast a workplace with no road to the castle works, in percent: half, or three quarters with the library's wheelbarrows.
+    pub(crate) fn unroaded_pace(&self) -> u32 { if self.military_tech & tactics::WHEELBARROWS != 0 { 75 } else { roadnet::UNROADED_PACE } }
     /// What sets the building's work pace, each in percent (100 = no effect): [design upgrades, road to the castle (50 with none), how fully it is staffed, the village (happiness, decrees, focus, charters: see realm.rs)].
     pub fn work_pace(&self, idx: u32) -> Vec<u32> {
         let i = idx as usize; if i >= self.buildings.len() { return vec![100, 100, 100]; }
-        let road = if self.road_served(i, &self.road_reach()) { 100 } else { roadnet::UNROADED_PACE };
+        let road = if self.road_served(i, &self.road_reach()) { 100 } else { self.unroaded_pace() };
         vec![self.work_boost(i), road, self.buildings[i].beff.min(100), self.realm_pace(self.buildings[i].kind, self.happiness())]
     }
     /// The building's whole work pace in percent: the three parts of `work_pace` multiplied.
@@ -2937,7 +2961,7 @@ impl World {
         let c = |n: u32| n.min(300);
         let Some(atk) = kinds(atk) else { return false };
         if !self.begin_battle(atk.map(c), angle, tag) { return false; }
-        if let Some(b) = &mut self.battle { b.tactics.tech[1] = if tag != 0 { tech & tactics::TECH_MASK } else { 0 }; }
+        if let Some(b) = &mut self.battle { b.tactics.tech[1] = if tag != 0 { tech & tactics::EQUIP_MASK } else { 0 }; }
         true
     }
     // ---------- trade and treaties ----------
@@ -3278,7 +3302,7 @@ impl World {
 
     pub fn battle_reinforce_equipped(&mut self, tag: i32, atk: &[u32], tech: u16) -> bool {
         if !self.battle_reinforce(tag, atk) { return false; }
-        if tag != 0 { if let Some(b) = &mut self.battle { b.tactics.tech[1] |= tech & tactics::TECH_MASK; } }
+        if tag != 0 { if let Some(b) = &mut self.battle { b.tactics.tech[1] |= tech & tactics::EQUIP_MASK; } }
         true
     }
     /// Soldiers still standing in the standing army's defence of the battle, per kind (what can be sent out to meet the raiders).
@@ -3694,8 +3718,8 @@ pub fn state_hash_part_names() -> String { HASH_PART_NAMES.to_string() }
 /// Two builds that would play the same log differently give different fingerprints, so players on different versions are told apart from players whose copies merely drifted.
 /// Cheap once the navigation grid of `seed` has been built (see `warm_navigation`).
 /// Moved by hand when a rule changes that the scripted village of `rules_fingerprint` never meets (a repair in a battle, the mint, a burning building pulled down...),
-/// so that builds which would replay a history differently still tell each other apart. 1: the fixes of the audit of 29 November 2026, second round; 2: the tier balance (docs/AUDIT-FIXES.md).
-const RULES_REVISION: u64 = 2;
+/// so that builds which would replay a history differently still tell each other apart. 1: the fixes of the audit of 29 November 2026, second round; 2: the tier balance; 3: crossbow and gun batteries, ramparts; 4: the library and its studies (docs/AUDIT-FIXES.md).
+const RULES_REVISION: u64 = 4;
 
 #[wasm_bindgen]
 pub fn rules_fingerprint(seed: u64) -> String {
@@ -3730,6 +3754,10 @@ pub const FARM_YARD: f32 = 5.0;
 
 #[cfg(test)]
 mod tier_tests;
+#[cfg(test)]
+mod battery_tests;
+#[cfg(test)]
+mod library_tests;
 #[cfg(test)]
 mod option_tests;
 #[cfg(test)]

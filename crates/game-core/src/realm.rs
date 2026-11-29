@@ -129,12 +129,12 @@ impl World {
     pub(crate) fn ration_pct(&self) -> i32 { match self.realm.rations { RATIONS_LEAN => 80, RATIONS_GENEROUS => 120, _ => 100 } }
     /// Taxes, in percent of the usual.
     pub(crate) fn tax_pct(&self) -> i32 {
-        (match self.realm.tax { TAX_LOW => 50, TAX_HIGH => 150, _ => 100 }) + if self.focus_on(F_TRADE) { 25 } else { 0 } + if self.realm.has(CH_MARKET) { 10 } else { 0 }
+        (match self.realm.tax { TAX_LOW => 50, TAX_HIGH => 150, _ => 100 }) + if self.focus_on(F_TRADE) { 25 } else { 0 } + if self.realm.has(CH_MARKET) { 10 } else { 0 } + if self.military_tech & tactics::GUILDS != 0 { 10 } else { 0 }
     }
     /// One newcomer in this many ticks while there is room and food: `2 + happiness / 10` a day.
     pub(crate) fn arrival_one_in(&self, happiness: u32) -> u32 { ((DAY as u32) / (2 + happiness / 10)).max(1) }
     /// Training speed in percent (the war focus and the military charter).
-    pub(crate) fn train_pct(&self) -> u32 { 100 + if self.focus_on(F_WAR) { 50 } else { 0 } + if self.realm.has(CH_MILITARY) { 25 } else { 0 } }
+    pub(crate) fn train_pct(&self) -> u32 { 100 + if self.focus_on(F_WAR) { 50 } else { 0 } + if self.realm.has(CH_MILITARY) { 25 } else { 0 } + if self.military_tech & tactics::DRILL_MANUALS != 0 { 25 } else { 0 } }
     /// The militia called up in a raid, in percent.
     pub(crate) fn militia_pct(&self) -> u32 { 100 + if self.realm.muster { 100 } else { 0 } + if self.focus_on(F_WAR) { 50 } else { 0 } }
     /// The market's markup, percent (the trade focus brings it down).

@@ -1,5 +1,6 @@
 import { cleanWorld, withWorld } from '../worldname';
 import { touchHint, touchWording } from '../touchtext';
+import { studyLock, AT_BARRACKS, type Study } from '../research';
 import { dayPhase, clockText, nightFactor } from '../daycycle';
 import { HALF } from '../render/terrain';
 import { CATS, RES, defs, units, fmtCost, resIcon, KIND_ICON, LEVEL_TOOL, PLANT_TOOL, TIER_NAMES, tierName, type BuildingDef } from '../data';
@@ -121,7 +122,7 @@ export interface Hud {
   militaryTech: number; bridgeShortcuts: boolean;
 }
 
-interface MilitaryUpgrade { id: number; name: string; desc: string; tier: number; prereq: number; cost: [number, number][] }
+type MilitaryUpgrade = Study;
 interface BattleAction { label: string; title: string; run: () => void; icon?: string; disabled?: boolean }
 interface RaidBribe { greed: number; offer?: BribeOffer; pay?: () => void }
 
@@ -436,7 +437,7 @@ export class UI {
       <button class="pbtn" data-ch="3,0,0">Fill every store</button><button class="pbtn" data-ch="1,10,0">+10 villagers</button><button class="pbtn" data-ch="6,0,0">Cure plague</button><button class="pbtn" data-ch="9,0,0">Start plague</button>
     </div>
     <h3>Soldiers</h3><div class="btnrow" style="flex-wrap:wrap" id="cheat-army"></div>
-    <h3>Village</h3><div class="btnrow"><button class="pbtn primary" data-ch="100,0,0">${bi('house')} Build a model village</button><button class="pbtn" data-ch="103,0,0" title="Every building at every tier, plus the design options">${bi('townhall')} Test hall: all buildings</button></div>
+    <h3>Village</h3><div class="btnrow"><button class="pbtn primary" data-ch="100,0,0">${bi('house')} Build a model village</button><button class="pbtn" data-ch="104,0,0" title="A square wall with round bastions, ramparts with crossbows and guns, gun towers, and one of every building">${bi('house')} Build a showcase village</button><button class="pbtn" data-ch="103,0,0" title="Every building at every tier, plus the design options">${bi('townhall')} Test hall: all buildings</button></div>
     <h3>Ground</h3><div class="btnrow" style="flex-wrap:wrap"><label class="muted" for="flat-height">Target height</label><input id="flat-height" type="number" min="0" max="24" step="0.5" value="5" style="width:76px"><button class="pbtn" data-flat-radius="30">${bi('pen-rect')} Level 30</button><button class="pbtn" data-flat-radius="50">${bi('pen-rect')} Level 50</button><button class="pbtn" data-flat-radius="72">${bi('pen-rect')} Level 72</button></div><small class="muted">Levels the ground around your town hall to this height. No materials required.</small>
     <h3>Repair</h3><div class="btnrow" style="flex-wrap:wrap"><button class="pbtn" data-ch="7,0,0">${bi('water')} Extinguish all fires</button><button class="pbtn" data-ch="8,0,0">${bi('raiseground')} Reset terrain</button><button class="pbtn danger" data-ch="101,0,0">${bi('reset')} Full reset (all villages)</button></div>
     <h3>Trouble</h3>
@@ -971,7 +972,8 @@ export class UI {
 
   setMilitaryUpgrades(upgrades: MilitaryUpgrade[]) {
     this.militaryUpgrades = upgrades;
-    $('military-upgrades').innerHTML = upgrades.map(u => `<div class="card"><div><div class="nm">${esc(u.name)}</div><div class="ds">${esc(u.desc)}</div><div class="cost">${u.cost.map(([r, n]) => `<span>${resIcon(r)} ${n}</span>`).join('')}</div></div><button class="pbtn tile" data-research="${u.id}">${bi('tools', 18)}<span>Research</span></button></div>`).join('');
+    // the armoury's studies are made here; the library's own (farming, masonry, longbows...) at the Library, whose panel lists every study
+    $('military-upgrades').innerHTML = upgrades.filter(u => (u.at ?? AT_BARRACKS) === AT_BARRACKS).map(u => `<div class="card"><div><div class="nm">${esc(u.name)}</div><div class="ds">${esc(u.desc)}</div><div class="cost">${u.cost.map(([r, n]) => `<span>${resIcon(r)} ${n}</span>`).join('')}</div></div><button class="pbtn tile" data-research="${u.id}">${bi('tools', 18)}<span>Research</span></button></div>`).join('') + `<p class="muted">More studies, for the village and the army (crop rotation, masonry, guilds, drill manuals, longbows, ballistics...), are made at the Library.</p>`;
   }
 
   private io(d: BuildingDef) {
@@ -1261,8 +1263,7 @@ export class UI {
     ($('army-bridging') as HTMLInputElement).checked = h.bridgeShortcuts;
     $('military-upgrades').querySelectorAll<HTMLButtonElement>('[data-research]').forEach(btn => {
       const u = this.militaryUpgrades[Number(btn.dataset.research)];
-      const done = (h.militaryTech & (1 << u.id)) !== 0;
-      const lock = h.barracks < u.tier ? `Barracks tier ${u.tier + 1} required` : (h.militaryTech & u.prereq) !== u.prereq ? 'Requires Padded armor' : u.cost.some(([r, n]) => h.stocks[r] < n) ? 'Insufficient supplies' : '';
+      const { done, lock } = studyLock(u, { tech: h.militaryTech, barracks: h.barracks, library: -1, stocks: h.stocks }, this.militaryUpgrades);
       btn.disabled = done || !!lock; btn.querySelector('span')!.textContent = done ? 'Researched' : 'Research'; btn.title = done ? 'Upgrade equipped' : lock;
     });
     document.querySelectorAll<HTMLElement>('#unit-cards .card').forEach(c => { const u = units[Number(c.dataset.u)]; c.classList.toggle('locked', h.barracks < u.tier); });

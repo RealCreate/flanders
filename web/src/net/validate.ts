@@ -100,7 +100,7 @@ export function sanitizeCmd(raw: unknown, allowTesting = false): WireCmd | null 
   for (const f of ['to', 'from'] as const) if (r[f] !== undefined) { if (!isKey(r[f])) return null; out[f] = r[f] as string; }
   if ((r.op === 'turnback' || r.op === 'carhome') && !(isInt(out.kind) && out.kind >= 0 && out.kind < 128 && isInt(out.x) && out.x >= 1 && out.x <= 500 && (r.op === 'turnback' ? typeof out.to === 'string' : isInt(out.idx)))) return null;   // a caravan turned back: kind the goods (gift flag included), x the amount
   if ((r.op === 'accept' || r.op === 'settle') && out.y !== undefined && !(isInt(out.y) && out.y >= 0 && out.y <= 100_000)) return null;   // the coins a caravan's buyer paid
-  if (r.op === 'research' && !(isInt(out.kind) && out.kind >= 0 && out.kind < 8)) return null;
+  if (r.op === 'research' && !(isInt(out.kind) && out.kind >= 0 && out.kind < 16)) return null;   // (the armoury's eight studies and the library's eight)
   if (r.op === 'armybridge' && out.kind !== 0 && out.kind !== 1) return null;
   if (r.op === 'battleorder') {
     if (!(isInt(out.idx) && out.idx >= 0 && out.idx <= 4) || !(isInt(out.kind) && out.kind >= 0 && out.kind <= 6)) return null;   // (5 and 6 are the stances)

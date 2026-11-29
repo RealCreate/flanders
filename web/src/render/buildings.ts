@@ -1008,6 +1008,25 @@ const courthouse: Model = b => {
   if (t >= 1) b.flag(W / 2 - 0.4, h + 1.6, 0, 2.2); b.chimney(-W * 0.3, h + 1.4, -0.6, 1.2, m.stone);
   if (t === 3) b.dome(1.4, m.gold, 0, h + 3.0, 0, 0.8);
 };
+// Library: a scriptorium (a long timber hall with a reading porch) that grows into a stone library with tall windows, then a bell tower, and at the
+// top a domed university with a gilded lantern.
+const library: Model = b => {
+  const t = b.t, m = M(), W = 6.0 + t * 0.8, D = 4.6 + t * 0.3, h = 2.8 + t * 0.6, wm = t >= 1 ? m.stone : m.plaster;
+  b.box(W + 0.6, 0.45, D + 0.6, m.stoneMat, 0, -0.1, 0);
+  b.box(W, h, D, wm, 0, 0.35, 0);
+  b.gable(W, D, 1.6 + t * 0.3, t >= 1 ? m.slate : m.thatch, 0, h + 0.35, 0, 0.45);
+  b.box(1.2, 2.1, 0.14, m.door, 0, 0.35, D / 2 + 0.03);
+  const n = 2 + t;   // tall reading windows along the front, more as it grows
+  for (let k = 0; k < n; k++) { const x = -W / 2 + W * (k + 0.5) / n; if (Math.abs(x) < 0.9) continue; b.window(x, 1.9, D / 2 + 0.02, 0, 0.55, 1.1); }
+  b.box(W * 0.5, 0.15, 1.3, m.darkwood, 0, h - 0.4, D / 2 + 0.65);   // the porch roof
+  for (const x of [-W * 0.22, W * 0.22]) b.cyl(0.14, 0.16, h - 0.75, t >= 1 ? m.stoneMat : m.log, x, 0.35, D / 2 + 1.2, 8);
+  for (let k = 0; k < 3; k++) b.box(0.25, 0.32, 0.18, [m.wood, m.darkwood, m.wood][k], -0.5 + k * 0.3, 0.35, D / 2 + 1.0);   // books on a lectern by the door
+  if (t >= 2) {   // a bell tower at the back corner
+    const tx = W / 2 - 0.9, tz = -D / 2 + 0.9, th = h + 3.4;
+    b.box(1.6, th, 1.6, m.stone, tx, 0.35, tz); b.pyramid(2.0, 2.0, 1.6, m.slate, tx, th + 0.35, tz); b.flag(tx, th + 1.9, tz, 1.8);
+  }
+  if (t >= 3) { b.cyl(1.5, 1.6, 0.6, m.stone, 0, h + 1.7, 0, 16); b.dome(1.5, m.slate, 0, h + 2.3, 0, 1.0); b.cyl(0.25, 0.3, 0.7, m.gold, 0, h + 3.7, 0, 8); b.sphere(0.25, m.gold, 0, h + 4.5, 0); }
+};
 // Market: stalls with striped awnings round a market cross and a well.
 const market: Model = b => {
   const t = b.t, m = M(), awn = [0xb8402f, 0x2f6aa8, 0x4f8a3a, 0xd0a030].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.9 })), n = 3 + t;
@@ -1453,7 +1472,7 @@ const bakery: Model = b => {
   if (t >= 2) b.box(W + 0.6, 0.2, 0.5, m.timber, 0, h + 0.1, D / 2 + 0.3);   // an awning over the counter
   if (t >= 3) b.flag(-W / 2 + 0.2, h + 1.8, -D / 2 + 0.3, 2.0);
 };
-const MODELS: Model[] = [house, farm, wall, tower, woodcutter, sawmill, quarry, claypit, brickworks, mine(false), mine(true), charcoal, smelter, blacksmith, mint, townhall, well, chapel, lodge, barracks, builders, fence, gate, drawbridge, moat, storehouse, keep, courthouse, market, waterwheel, garden, park, riverPiece, moundPiece, pitPiece, port, toll, roadPiece, bridgeGhost, hospital, graveyard, fishingHut, smokehouse, bakery, plaza, livestockPen(false), livestockPen(true), stable, forester, embassy, firestation];
+const MODELS: Model[] = [house, farm, wall, tower, woodcutter, sawmill, quarry, claypit, brickworks, mine(false), mine(true), charcoal, smelter, blacksmith, mint, townhall, well, chapel, lodge, barracks, builders, fence, gate, drawbridge, moat, storehouse, keep, courthouse, market, waterwheel, garden, park, riverPiece, moundPiece, pitPiece, port, toll, roadPiece, bridgeGhost, hospital, graveyard, fishingHut, smokehouse, bakery, plaza, livestockPen(false), livestockPen(true), stable, forester, embassy, firestation, library];
 
 /** Merge a finished building's static meshes into one mesh per material. A house is built from dozens of boxes, beams and
  *  roof pieces; drawn separately each one costs a draw call (and another in the shadow pass). Animated parts (flags, wheels,
@@ -1911,6 +1930,23 @@ function addOption(b: B, kind: number, bit: number, c: OptionCtx) {
           const wt = [5.2, 4.6, 7.3, 9.1][b.t], rho = [1.0, 1.5, 1.5, 1.85][b.t];
           for (const a of [0.9, 0.9 + Math.PI]) { const x = Math.cos(a) * rho, z = Math.sin(a) * rho; b.cyl(0.3, 0.2, 0.4, m.iron, x, wt, z, 8); b.cone(0.26, 0.55, m.glow, x, wt + 0.4, z, 8); }
         } else { b.cyl(0.35, 0.22, 0.4, m.iron, cx + 1.0, top, cz, 8); b.cone(0.28, 0.6, m.glow, cx + 1.0, top + 0.4, cz, 8); }
+      }
+      if (kind === 3 && (bit(4) || bit(5))) {   // a battery: a timber platform on brackets off the walkway, with the heavy crossbow or the cannon on it pointing out
+        const wt = [5.2, 4.6, 7.3, 9.1][b.t], rr = [1.9, 2.3, 2.3, 2.7][b.t], px = rr + 1.0;
+        b.box(2.6, 0.25, 2.6, m.wood, px, wt - 0.25, 0);
+        for (const dz of [-1.0, 1.0]) b.box(0.25, 1.4, 0.25, m.darkwood, px - 0.4, wt - 1.65, dz);
+        for (const dz of [-1.2, 1.2]) b.box(2.6, 0.5, 0.12, m.darkwood, px, wt, dz);   // a low rail either side
+        if (bit(5)) {   // the gun: a carriage and a bronze barrel
+          b.box(1.5, 0.5, 1.0, m.darkwood, px - 0.1, wt, 0);
+          for (const dz of [-0.55, 0.55]) b.box(0.7, 0.7, 0.12, m.iron, px - 0.1, wt, dz);
+          b.logH(2.3, 0.24, m.gold, px + 0.6, wt + 0.72, 0, 'x');
+          b.cyl(0.3, 0.3, 0.1, m.iron, px + 1.75, wt + 0.47, 0, 10);
+        } else {        // the crossbow: a stand, the stock, the bow across it and a bolt
+          b.cyl(0.18, 0.24, 0.8, m.darkwood, px - 0.2, wt, 0, 8);
+          b.box(1.9, 0.22, 0.3, m.wood, px + 0.2, wt + 0.8, 0);
+          b.logH(2.6, 0.07, m.darkwood, px + 0.95, wt + 0.92, 0, 'z');
+          b.box(1.5, 0.05, 0.05, m.iron, px + 0.45, wt + 1.04, 0);
+        }
       }
       break;
     }

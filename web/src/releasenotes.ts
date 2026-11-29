@@ -4,6 +4,20 @@ export interface Release { version: string; date: string; title: string; added: 
 
 export const RELEASES: Release[] = [
   {
+    version: '0.9.0', date: '2026-11-29', title: 'Crossbows, guns, ramparts and the Library',
+    added: [
+      'Crossbow and gun batteries for watchtowers (late game): a heavy crossbow shoots armour-piercing bolts 54 far, even through a boss\'s plate; a bronze gun throws a ball 64 far that smashes everyone where it lands and burns a charcoal a shot. A crossbow needs a Barracks that trains knights, a gun one that builds catapults. One battery per tower.',
+      'Ramparts: a stone wall can be widened into a broad rampart (rams and engines do 40% less to it) that carries a crossbow or gun emplacement. Select a run of wall to make a rampart of all of it at once.',
+      'The Library: every study of the village is made there. Eight new ones besides the armoury\'s: crop rotation, wheelbarrows, masonry, guilds and cooperage for the village; drill manuals, yew longbows and ballistics for the army. A better library opens deeper studies (Scriptorium, Library, Great Library, University).',
+      'A showcase village (Settings, testing tools): a square wall with round bastions, ramparts and gun towers, and one of every building.',
+    ],
+    changed: [
+      'An army that stops makes its camp beside its banner, or none where there is no room, instead of out of sight.',
+      'On a phone or tablet the card of the armies you selected has its own place, and the hints name taps and holds instead of keys.',
+    ],
+    fixed: [],
+  },
+  {
     version: '0.8.0', date: '2026-11-29', title: 'Every tier counts',
     added: [
       'A Fire Station now beats back forest fires within its reach. A better station has more firefighters (4, 6, 8, 10) and reaches farther.',

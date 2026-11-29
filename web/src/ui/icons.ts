@@ -87,6 +87,8 @@ export const ICONS: Record<string, S> = {
   moat: R(1, 4, 22, 4, GN2) + R(1, 16, 22, 4, GN2) + R(1, 8, 22, 8, BL) + L('M3 12 q2 -1.5 4 0 t4 0 t4 0 t4 0', PA, 1),
   storehouse: R(3, 10, 18, 11, WD) + P('M2 10 L12 3 L22 10Z', WD2) + R(8, 13, 8, 8, WD2) + L('M8 13 L16 21 M16 13 L8 21', WD3, 0.9),
   keep: R(5, 9, 14, 13, ST) + crenels([5, 16], 5, 3, 4, ST) + L('M12 9 V1.5', K, 1) + flag(12, 1.5, RD) + P('M10 22 V17 Q12 13 14 17 V22Z', K) + R(7.5, 11.5, 1.5, 3, K) + R(15, 11.5, 1.5, 3, K),
+  library: R(4, 9, 16, 12, PA2) + P('M4 9 L12 3 L20 9 Z', BL, `stroke="${K}" stroke-width="1.2" stroke-linejoin="round"`) + R(4, 9, 16, 12, 'none').replace('fill="none"', `fill="none" stroke="${K}" stroke-width="1.4"`)
+    + P('M7 20 V14 Q8.5 11.5 10 14 V20 M14 20 V14 Q15.5 11.5 17 14 V20', 'none', `stroke="${K}" stroke-width="1.1"`) + P('M7.5 17 H9.5 M14.5 17 H16.5', 'none', `stroke="${GD2}" stroke-width="1.6"`) + C(12, 6.6, 1.1, GD),
   courthouse: L('M12 3 V20 M8 21 H16', K, 1.6) + L('M4 7 H20', K, 1.6) + L('M4 7 L2 14 M4 7 L6 14 M20 7 L18 14 M20 7 L22 14', K, 0.8) + P('M1.5 14 H6.5 Q4 17.5 1.5 14Z', GD) + P('M17.5 14 H22.5 Q20 17.5 17.5 14Z', GD) + C(12, 3, 1.5, GD),
   market: Array.from({ length: 5 }, (_, i) => P(`M${4 + i * 3.2} 4 L${2 + i * 4} 9 H${6 + i * 4} L${7.2 + i * 3.2} 4Z`, i % 2 ? PA : RD)).join('') + L('M3 9 V21 M21 9 V21', WD2, 1.4) + R(3, 16, 18, 3, WD) + C(8, 14, 1.6, RD) + C(12, 14, 1.6, GN2) + C(16, 14, 1.6, GD),
   waterwheel: C(12, 12, 8, 'none', `stroke="${WD2}" stroke-width="2"`) + L('M12 4 V20 M4 12 H20 M6.3 6.3 L17.7 17.7 M17.7 6.3 L6.3 17.7', WD, 1.2) + [0, 45, 90, 135, 180, 225, 270, 315].map(a => G(`rotate(${a} 12 12)`, R(10.6, 2.4, 2.8, 3, WD3))).join('') + C(12, 12, 1.8, WD2) + L('M1 21 q3 -2 6 0 t6 0 t6 0 t4 0', BL, 1.4),
@@ -217,7 +219,7 @@ export type IconName = keyof typeof ICONS | string;
 export const ICON_NAMES = Object.keys(ICONS);
 
 /** Building kind id (catalog.rs order) to icon name. */
-export const KIND_ICON_NAMES = ['house', 'farm', 'wall', 'watchtower', 'woodcutter', 'sawmill', 'quarry', 'claypit', 'brickworks', 'ironmine', 'goldmine', 'charcoalburner', 'smelter', 'blacksmith', 'mint', 'townhall', 'well', 'chapel', 'hunterslodge', 'barracks', 'buildersyard', 'spikedlogs', 'gate', 'drawbridge', 'moat', 'storehouse', 'keep', 'courthouse', 'market', 'waterwheel', 'garden', 'park', 'river', 'raiseground', 'lowerground', 'port', 'tollpost', 'road', 'bridge', 'infirmary', 'graveyard', 'fishinghut', 'smokehouse', 'bakery', 'plaza', 'pasture', 'pigsty', 'stable', 'forester', 'embassy', 'firestation'];
+export const KIND_ICON_NAMES = ['house', 'farm', 'wall', 'watchtower', 'woodcutter', 'sawmill', 'quarry', 'claypit', 'brickworks', 'ironmine', 'goldmine', 'charcoalburner', 'smelter', 'blacksmith', 'mint', 'townhall', 'well', 'chapel', 'hunterslodge', 'barracks', 'buildersyard', 'spikedlogs', 'gate', 'drawbridge', 'moat', 'storehouse', 'keep', 'courthouse', 'market', 'waterwheel', 'garden', 'park', 'river', 'raiseground', 'lowerground', 'port', 'tollpost', 'road', 'bridge', 'infirmary', 'graveyard', 'fishinghut', 'smokehouse', 'bakery', 'plaza', 'pasture', 'pigsty', 'stable', 'forester', 'embassy', 'firestation', 'library'];
 /** Unit id (military.rs order) to icon name. */
 export const UNIT_ICON_NAMES = ['spearman', 'archer', 'swordsman', 'knight', 'catapult', 'ram', 'militia'];
 /** Building category (CATS order) to icon name. */

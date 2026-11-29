@@ -93,6 +93,8 @@ import { ReplicaTrack, ResyncPolicy, SYNC_PROTOCOL, describe, sameBuild, isNewer
 import { APP_ID, BUILD_TIME, deployedBuild, isOutdated, mayReload, reloadUrl, whenCalm } from './update';
 import { showReplayBar, type ReplayBar } from './replayui';
 import { runModelVillageIn } from './modelrunner';
+import { buildShowcaseVillage } from './showcasevillage';
+import { studyLock, AT_LIBRARY, ARMY_STUDIES, type Study } from './research';
 import { compassWord } from './ui/compass';
 const GOLD = 8;   // the gold store (catalog GD)
 const IRON = 6;   // iron ingots (catalog IR)
@@ -860,6 +862,16 @@ function toggleShowroom() {
   ui.toast('Test hall: one row per building, tiers left to right, then tier 2 and the top tier with every design option (the second-tier options and the village roof palettes have their own columns and row). Pan along the rows; press the button again to leave.', 'info');
 }
 
+async function runShowcaseVillage() {
+  if (!(await ui.confirm('This clears every building except the town hall and builds a showcase village: a square wall with round bastions, ramparts with crossbows and guns, and one of every building.', 'Build it', 'Build the showcase village?'))) return;
+  const w = lv.world;
+  const missing = runModelVillageIn({ world: w, commit: c => commit(c), changed: () => { deposits.sync(w.deposits_flat(), w.deposits_asleep()); deposits.refit(); forestDirtyFlag = true; afterLocalChange(); refreshTerrain(w); } }, buildShowcaseVillage);
+  if (missing === false) { ui.toast('Not during a battle.', 'bad'); return; }
+  lv.afterTick(); updateHud(); updateSelection();
+  const f = w.buildings_flat(); rig.focus(f[2], f[3], 160);
+  ui.toast(`The showcase village is ready: ${w.building_count()} buildings.${missing.length ? ` Not placed here: ${missing.join(', ')}.` : ' Every kind of building is in it.'}`, missing.length ? 'info' : 'good');
+}
+
 async function runModelVillage(ask: boolean) {
   if (ask && !(await ui.confirm('This clears every building except the town hall and builds a model village in its place.', 'Build it', 'Build the model village?'))) return;
   const w = lv.world;
@@ -873,6 +885,7 @@ function doCheat(action: number, a: number, b: number) {
   if (action === 103) { toggleShowroom(); return; }
   if (showroom) toggleShowroom();   // any other test action takes you back to your village first (the hall is only a drawing)
   if (action === 100) { runModelVillage(true); return; }
+  if (action === 104) { void runShowcaseVillage(); return; }
   if (action === 101) { fullReset(); return; }
   if (action === 102) { const height = b > 0 ? b / 10 : 5; if (lv.world.flatten(a, height) === 0) { commit({ op: 'flatten', x: a, y: height * 10 }); afterLocalChange(); refreshTerrain(lv.world); ui.toast('The ground is levelled.', 'good'); } return; }
   if (action === 5) a = selectedIdx ?? -1;           // "burn selected building"
@@ -1157,9 +1170,9 @@ function doUntrain(kind: number, n: number) {
 function doResearch(id: number) {
   if (replay?.target === lv) return;
   const code = lv.world.military_research(id);
-  if (code !== 0) { ui.toast(code === -2 ? 'Upgrade your Barracks first.' : code === -3 ? 'Research Padded armor first.' : code === -6 ? 'Insufficient supplies.' : 'This upgrade is already equipped.', 'bad'); return; }
+  if (code !== 0) { ui.toast(code === -2 ? 'Upgrade your Barracks first.' : code === -35 ? 'This study needs a better Library.' : code === -3 ? 'Make the study it builds on first.' : code === -6 ? 'Insufficient supplies.' : 'This is already studied.', 'bad'); return; }
   void commit({ op: 'research', kind: id });
-  ui.toast('Army upgrade equipped.', 'good'); updateHud();
+  ui.toast('Study complete.', 'good'); updateHud(); updateSelection();
 }
 
 /** Send a field army against a rival village: it halts just outside their border (on our side) and attacks once it gets there. */
@@ -3079,6 +3092,22 @@ function selectWallRun(i: number) {
   ui.toast(`${run.length} connected wall pieces selected.`, 'info');
 }
 /** The side pane for a group: how many, what they are, what upgrading them all costs, and who cannot be upgraded. */
+const WALL_KIND = 2, RAMPART_OPT = 4;
+/** The stone wall pieces of the group that have no rampart yet (a rampart needs a wall of the third tier or better). */
+const rampartable = (f: ArrayLike<number>) => multiSel.filter(i => f[i * STRIDE] === WALL_KIND && f[i * STRIDE + 1] >= 2 && ((lv.world.options_flat()[i] ?? 0) & (1 << RAMPART_OPT)) === 0);
+/** In a group of wall pieces: make a rampart of every stone piece at once (each one an ordinary option command). */
+function rampartHtml(f: ArrayLike<number>, stocks: number[]): string {
+  const list = rampartable(f); if (!list.length) return '';
+  const one = World.option_cost_for_flat(WALL_KIND, RAMPART_OPT), cost: [number, number][] = [];
+  for (let i = 0; i < one.length; i += 2) cost.push([one[i], one[i + 1] * list.length]);
+  const ok = cost.every(([r, n]) => stocks[r] >= n);
+  return `<div><h3>Rampart for ${list.length} wall piece${list.length === 1 ? '' : 's'}</h3><p class="muted">A broad wall that rams and engines do 40% less to, with room for a crossbow or a gun on each piece.</p><div class="cost">${ui.costHtml(cost, stocks)}</div></div><button class="pbtn" data-act="multi:rampart" ${ok ? '' : 'disabled'}>${ok ? `Make a rampart of ${list.length}` : 'Not enough resources'}</button>`;
+}
+function multiRampart() {
+  const w = lv.world; let done = 0;
+  for (const i of rampartable(w.buildings_flat())) { if (w.set_option(i, RAMPART_OPT, true) === 0) { done++; commit({ op: 'option', idx: i, kind: RAMPART_OPT, x: 1 }); } else break; }
+  if (done) { sound.upgrade(); ui.toast(`${done} wall piece${done === 1 ? '' : 's'} made into a rampart.`, 'good'); afterLocalChange(); } else { sound.error(); ui.toast('Nothing could be made into a rampart.', 'bad'); }
+}
 function multiPane() {
   const w = lv.world, f = w.buildings_flat(), stocks = Array.from(w.stocks());
   multiSel = multiSel.filter(i => i * STRIDE < f.length);
@@ -3092,6 +3121,7 @@ function multiPane() {
   ui.setSelectedPane(`<div><div class="eyebrow">Selection</div><h2>${multiSel.length} buildings</h2><p class="muted">${names}</p></div>
     ${plan.go.length ? `<div><h3>Upgrade ${plan.go.length} of ${multiSel.length}</h3><div class="cost">${ui.costHtml(plan.total, stocks)}</div></div><button class="pbtn primary" data-act="multi:upgrade">Upgrade ${plan.go.length}</button>` : `<p><b>Nothing here can be upgraded right now.</b></p>`}
     ${notes ? `<p class="muted">${notes}</p>` : ''}
+    ${rampartHtml(f, stocks)}
     <p class="muted">${isTouchDevice() ? 'With Select more on, a tap adds or removes a building.' : 'Shift+click adds or removes a building.'}</p>
     <div class="btnrow"><button class="pbtn" data-act="deselect">Clear selection</button></div>`, '');
   return true;
@@ -3120,6 +3150,23 @@ function demolitionTip(world: World, idx: number) {
   const refund = world.demolition_refund_flat(idx), materials: string[] = [];
   for (let i = 0; i < refund.length; i += 2) materials.push(`${refund[i + 1]} ${RES[refund[i]].name.toLowerCase()}`);
   return materials.length ? `Returns ${materials.join(', ')} to your stock.` : '0 materials recovered.';
+}
+
+const LIBRARY_KIND = 51, BARRACKS_KIND = 19;
+let studies: Study[] | null = null;
+/** The Library's panel: every study of the village, in three groups (the village's, the army's, the armoury's), each with what it still needs. */
+function libraryHtml(stocks: number[]): string {
+  studies ??= JSON.parse(military_upgrades()) as Study[];
+  const f = lv.world.buildings_flat(), best = (k: number) => { let t = -1; for (let i = 0; i < f.length; i += STRIDE) if (f[i] === k) t = Math.max(t, f[i + 1]); return t; };
+  const st = { tech: lv.world.military_tech(), barracks: best(BARRACKS_KIND), library: best(LIBRARY_KIND), stocks };
+  const row = (u: Study) => {
+    const { done, lock } = studyLock(u, st, studies!);
+    return `<div class="study${done ? ' done' : ''}"><b>${u.name}</b>${done ? ' <small>studied</small>' : ''}<p class="muted">${u.desc}</p>${done ? '' : `<div class="cost">${ui.costHtml(u.cost, stocks)}</div><button class="pbtn${lock ? '' : ' primary'}" data-act="research:${u.id}" ${lock ? 'disabled' : ''}>${lock || 'Study'}</button>`}</div>`;
+  };
+  const lib = studies.filter(u => u.at === AT_LIBRARY), group = (title: string, list: Study[]) => list.length ? `<div class="act-sec"><h3>${title}</h3>${list.map(row).join('')}</div>` : '';
+  return `<p class="muted">Every study of the village is made here. A better library opens deeper ones; the armoury's also need a good enough barracks.</p>`
+    + group('For the village', lib.filter(u => !ARMY_STUDIES.has(u.name))) + group('For the army', lib.filter(u => ARMY_STUDIES.has(u.name)))
+    + group('The armoury', studies.filter(u => u.at !== AT_LIBRARY));
 }
 
 /** The town hall's rule: decrees, title and charters, the focus, and the soldiers' pay (see realm.rs). */
@@ -3227,6 +3274,7 @@ function updateSelection() {
   html += reachHtml(kind, tier);
   html += productionProblemsHtml(selectedIdx);
   if (kind === 15) html += realmHtml();
+  if (kind === LIBRARY_KIND) html += libraryHtml(stocks);
   if (kind === 0) html += houseNeedsHtml(tier);
   let repairHtml = '';   // damaged: offer repairs (shown with the other actions, below what the building does)
   if (health < 0.995 && !burning) {
@@ -3395,6 +3443,12 @@ function roadPanelHtml(idx: number, tier: number, stocks: number[]): string {
 }
 
 /** The optional designs of a building: small changes to its look and use, each with what it does, what it costs, and a click to build or remove it. */
+/** Why a design option cannot be added yet (see `World.option_blocker`), in a few words for its button and its toast. */
+function optionBlockText(code: number, name: string): string {
+  const gun = /gun/i.test(name);
+  return code === -11 ? 'needs a Barracks' : code === -12 ? (gun ? 'needs a Barracks that builds catapults' : 'needs a Barracks that trains knights')
+    : code === -33 ? 'one weapon here: remove the other first' : code === -34 ? 'needs the Rampart first' : 'not now';
+}
 function optionsHtml(idx: number, kind: number, tier: number, stocks: number[], title: string): string {
   const opts = defs[kind].opts ?? [];
   if (!opts.length) return '';
@@ -3403,7 +3457,8 @@ function optionsHtml(idx: number, kind: number, tier: number, stocks: number[], 
   const priced = (bit: number) => { const oc = World.option_cost_for_flat(kind, bit), c: [number, number][] = []; for (let i = 0; i < oc.length; i += 2) c.push([oc[i], oc[i + 1]]); return c; };
   return `<div><h3>${title}</h3><div class="optlist">` + opts.map((op, i) => {
     const on = (have & (1 << i)) !== 0, locked = tier < op.t, ocost = priced(i), afford = ocost.every(([r, n]) => stocks[r] >= n);
-    return `<button class="pbtn opt ${on ? 'on' : ''}" data-act="opt:${i}" ${locked || (!on && !afford) ? 'disabled' : ''} title="${op.d}"><span>${icon(on ? 'check' : 'cross', 13, { mono: true })} <b>${op.n}</b></span><small>${locked ? `needs ${tierName(kind, op.t)}` : on ? 'built — click to remove' : ui.costHtml(ocost, stocks)}</small>${kind === 47 || kind === 49 ? `<small class="muted">${op.d}</small>` : ''}</button>`;
+    const why = on || locked ? 0 : w.option_blocker(idx, i);   // (a battery wants a good enough barracks, the rampart under it, and no other weapon there)
+    return `<button class="pbtn opt ${on ? 'on' : ''}" data-act="opt:${i}" ${locked || why !== 0 || (!on && !afford) ? 'disabled' : ''} title="${op.d}"><span>${icon(on ? 'check' : 'cross', 13, { mono: true })} <b>${op.n}</b></span><small>${locked ? `needs ${tierName(kind, op.t)}` : why !== 0 ? optionBlockText(why, op.n) : on ? 'built — click to remove' : ui.costHtml(ocost, stocks)}</small>${kind === 47 || kind === 49 ? `<small class="muted">${op.d}</small>` : ''}</button>`;
   }).join('') + `</div></div>`;
 }
 
@@ -3513,6 +3568,8 @@ function onAct(a: string) {
     return;
   }
   if (a === 'multi:upgrade') { multiUpgrade(); return; }
+  if (a === 'multi:rampart') { multiRampart(); return; }
+  if (a.startsWith('research:')) { doResearch(Number(a.slice(9))); return; }
   if (a === 'roads:castle') { selectBuilding(0); return; }
   if (a.startsWith('roads:up:')) {
     const target = Number(a.slice(9)), code = lv.world.upgrade_all_roads(target);
@@ -3592,7 +3649,7 @@ function onAct(a: string) {
   if (a.startsWith('opt:')) {
     const bit = Number(a.slice(4)), on = ((lv.world.options_flat()[selectedIdx] ?? 0) & (1 << bit)) === 0, isRoad = lv.world.buildings_flat()[selectedIdx * 10] === 37;
     const code = isRoad ? lv.world.set_road_option(selectedIdx, bit, on) : lv.world.set_option(selectedIdx, bit, on);
-    if (code === 0) { commit(isRoad ? { op: 'option', idx: selectedIdx, kind: bit, x: on ? 1 : 0, y: 1 } : { op: 'option', idx: selectedIdx, kind: bit, x: on ? 1 : 0 }); sound.upgrade(); afterLocalChange(); } else ui.toast(code === -6 ? 'Not enough resources.' : code === -10 ? 'This building needs a better tier first.' : 'Cannot do that.', 'bad');
+    if (code === 0) { commit(isRoad ? { op: 'option', idx: selectedIdx, kind: bit, x: on ? 1 : 0, y: 1 } : { op: 'option', idx: selectedIdx, kind: bit, x: on ? 1 : 0 }); sound.upgrade(); afterLocalChange(); } else { const name = defs[lv.world.buildings_flat()[selectedIdx * 10]].opts?.[bit]?.n ?? 'That'; ui.toast([-11, -12, -33, -34].includes(code) ? `${name}: ${optionBlockText(code, name)}.` : code === -6 ? 'Not enough resources.' : code === -10 ? 'This building needs a better tier first.' : 'Cannot do that.', 'bad'); }
     return;
   }
   if (a === 'hero') { const code = lv.world.hero_hire(); if (code === 0) { commit({ op: 'hero' }); sound.upgrade(); afterLocalChange(); } else ui.toast(code === -6 ? 'Not enough coin (150).' : code === -4 ? 'You already have a lord.' : 'Cannot do that.', 'bad'); return; }
@@ -4709,7 +4766,7 @@ function debugPlace(kind: number, dx: number, dy: number, r = 0) {
   return res;
 }
 if (DEBUG_HOOKS) (window as any).__game = {
-  get worldShips() { return worldShips; }, selectDets, startReplay, stopReplay, get replay() { return replay; }, debugPlace, runModelVillage, selectBuilding, toggleMulti, selectWallRun, selectRuin, KIND_ICON, setSpeed, selectKind, frame, updateGhost,
+  get worldShips() { return worldShips; }, selectDets, runShowcaseVillage, startReplay, stopReplay, get replay() { return replay; }, debugPlace, runModelVillage, selectBuilding, toggleMulti, selectWallRun, selectRuin, KIND_ICON, setSpeed, selectKind, frame, updateGhost,
   get renderer() { return renderer; }, get forest() { return forest; }, get atmo() { return atmo; }, get post() { return post; }, toggleShowroom, setSnow(v: number | null) { snowOverride = v; }, get scene() { return scene; }, get terrain() { return terrain; }, get rig() { return rig; },
   get perf() { return perf; }, get world() { return lv.world; }, get lv() { return lv; }, get rivals() { return rivals; }, get wildlife() { return wildlife; }, get fx() { return fx; }, get crowd() { return crowd; }, ui, afterLocalChange, refreshTerrain,
   /** (testing) run n whole ticks of the live game at once: your village and, in a PVE game, the computer's. */
