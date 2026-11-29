@@ -1099,6 +1099,12 @@ impl World {
             let alive = b.units.iter().filter(|u| u.side == 0 && u.kind == 1 && !u.from_army && u.alive && (u.hx - t.x).abs() < 0.01 && (u.hy - t.y).abs() < 0.01).count() as u8;
             t.garrison = t.garrison.min(alive);
         }
+        // the archers of a tower that fell in the fight and still stand go back to the barracks (they used to vanish: audit A1.7)
+        if !lair {
+            let homeless = b.units.iter().filter(|u| u.side == 0 && u.kind == 1 && !u.from_army && u.alive
+                && !self.buildings.iter().any(|t| matches!(t.kind, TOWER | KEEP) && (u.hx - t.x).abs() < 0.01 && (u.hy - t.y).abs() < 0.01)).count() as u32;
+            self.army[1] = self.army[1].saturating_add(homeless).min(ARMY_MAX);
+        }
         self.kill(b.militia_dead, DIED_WAR, 3);
         let mut surv = [0u32; NK];
         for u in b.units.iter().filter(|u| u.side == 1 && u.alive) { surv[u.kind as usize] += 1; }

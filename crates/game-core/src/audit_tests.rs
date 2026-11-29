@@ -31,3 +31,21 @@ fn a1_7_no_demolishing_during_a_battle() {
     assert!(!w.demolish(t), "refused while the battle is on");
     assert_eq!(w.buildings.len(), n); assert_eq!(w.army[1], 2, "no archers out of thin air");
 }
+
+/// A1.7 related: the archers of a tower that was destroyed in a battle vanished when it ended, even those still standing.
+#[test]
+fn a1_7_survivors_of_a_destroyed_tower_go_back_to_the_barracks() {
+    let mut w = rich(); w.army[1] = 4;
+    put_t(&mut w, TOWER, 1, 20.0, 0.0); let t = w.buildings.len() - 1;
+    assert_eq!(w.garrison_set(t as u32, 4), 0); assert_eq!(w.army[1], 0);
+    assert!(w.cheat(4, 0, 500));
+    w.buildings[t].hp = 0.0; w.collect_destroyed();
+    assert!(!w.buildings.iter().any(|b| b.kind == TOWER), "the tower is gone");
+    let b = w.battle.as_mut().unwrap();
+    let archers = b.units.iter().filter(|u| u.side == 0 && u.kind == 1 && !u.from_army && u.alive).count();
+    assert_eq!(archers, 4, "its archers still fight");
+    for u in b.units.iter_mut().filter(|u| u.side == 1) { u.alive = false; }
+    for _ in 0..50 { w.step(); if w.battle.is_none() { break; } }
+    assert!(w.battle.is_none(), "the raid is over");
+    assert_eq!(w.army[1], 4, "the four survivors are back in the barracks");
+}

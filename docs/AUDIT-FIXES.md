@@ -13,3 +13,4 @@ What changed in the rules, the network messages and the saves, so that old and n
 | A1.6 | Roads have flammability 0. A ruin remembers the building's `aux` (a bridge's span and heading), `mode`, `opts` and worker `target` (`ruin_extra`, beside `ruins`, hashed, snapshot layout G) and a rebuild puts them back (a mine still looks for its deposit again). | Ruins from older snapshots remember nothing, as before. |
 | A1.7 | `demolish` is refused during a battle (as `garrison_set` already was). | A history that demolished mid-battle replays with that refused. |
 | A1.10 | A robbed caravan's escort comes home (the goods are lost). | |
+| A1.7 | At the end of a battle, the archers of a tower or keep that fell and are still standing go back to the barracks. | |
