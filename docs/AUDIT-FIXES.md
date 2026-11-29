@@ -56,3 +56,34 @@ Rules that change how a history replays are marked; `rules_fingerprint` now mixe
 | Options | Chapel "Graveyard", Graveyard "Memorial cross" and "Yew trees", and the Barracks "Stable" say they are for the look. | None. |
 
 Not changed in this round (design decisions, see the audit report): house and happiness costs (Tier 0 houses and cheap happiness dominate), wages and desertion, the rounding that makes some converter upgrades (Sawmill Tier 2) a loss, and the terrain's GPU memory on iPad.
+
+## Third round: every tier counts (balance)
+
+All **rules** (they change how a history replays); `RULES_REVISION` is 2.
+
+**Measured** (seed 7, full staff, one day, the real core before and after):
+
+| | Tier 0 | Tier 1 | Tier 2 | Tier 3 |
+| --- | ---: | ---: | ---: | ---: |
+| Sawmill planks per worker, before | 40 | 50 | **47** | 50 |
+| Sawmill planks per worker, after | 40 | 50 | 53 | 60 |
+| Charcoal per worker, before | 48 | 60 | **56** | 60 |
+| Charcoal per worker, after | 48 | 60 | 64 | 72 |
+| Farm grain a day, before | 393 | 783 | 1143 | 1533 |
+| Farm grain a day, after | 393 | 798 | 1203 | 1743 |
+
+Four Tier 0 parks: happiness 62 at 60 villagers and 62 at 120 before; 61 and 53 after, and 61 at 120 again once they are Tier 1. `tools/balance-audit.mjs` (opening and the unattended first year) gives the same table before and after: it builds only Tier 0 buildings, no amenities and no soldiers, so the opening is unchanged.
+
+| Change | Before | After |
+| --- | --- | --- |
+| A workplace's tier sets how fast it runs its recipe (`TIER_PACE`), not the batch size. The recipe never changes, so nothing is rounded away. | Output x1, 2.25, 3.5, 4.75 (rounded per batch; Sawmill and Charcoal Burner Tier 2 made no more than Tier 1) for 1, 2, 3, 4 times the workers | Speed x1, 2.5, 4, 6: per worker 100%, 125%, 133%, 150% |
+| House beds (`HOUSE_BEDS`). | 5, 10, 15, 20 | 5, 12, 20, 30 |
+| Amenities serve so many villagers per tier step (`AMENITIES`): the full bonus while they serve everyone, that share of it beyond. | Counted by number (parks, wells, markets, courthouses) or tiers (chapels), whatever the population; park and well tiers did nothing | Park 15 (+16), Well 20 (+6), Garden 10 (+8), Chapel 30 (+20), Market 40 (+8), Courthouse 50 (+8) |
+| Plague: a better well or park counts for more, as a chapel did. | By number | By tier |
+| Fire stations by tier: firefighters, reach, cut and quench; a staffed station beats back forest fires in its reach. | 4 firefighters and 50 reach at every tier; no effect on forest fires | 4/6/8/10 firefighters, reach 50/58/66/74, and forest fires in reach burn out and shrink faster |
+| Foresters: a wider zone by tier, and each cycle the nearest felled clearing in the zone (not under a building) shrinks until the wood stands again. | Zone 10 at every tier; tiers only took more workers | Zone 10/12/14/16, and cycles x1, 2.5, 4, 6 |
+| Wages: a coin a day per soldier at home, two in the field; unpaid, one deserter per two coins owed, at most a tenth of the army a day. | One coin per three at home and per two in the field; one deserter a day whatever was owed | As described |
+
+The interface reads these numbers from the core (`tier_pace_of`, `beds_of`, `amenities_flat`, `station_of`, `forester_zone_of`), and the upgrade panel shows each change as now → after (work done per worker, beds, villagers served, firefighters, reach, planting zone).
+
+**Terrain (display only).** Each ground chunk keeps its own vertices and all chunks share three small 16-bit index buffers. Before, one grid of 923k vertices was indexed by 225 chunks with 32-bit indices of their own (about 29 MB on the GPU and as much in JavaScript).

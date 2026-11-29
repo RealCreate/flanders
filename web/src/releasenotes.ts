@@ -4,6 +4,30 @@ export interface Release { version: string; date: string; title: string; added: 
 
 export const RELEASES: Release[] = [
   {
+    version: '0.8.0', date: '2026-11-29', title: 'Every tier counts',
+    added: [
+      'A Fire Station now beats back forest fires within its reach. A better station has more firefighters (4, 6, 8, 10) and reaches farther.',
+      'A Forester lets felled woodland in its zone grow back, and a better forester plants faster and over a wider zone.',
+      'The game starts without a network once it has been opened: add it to your Home Screen and play against the computer offline.',
+    ],
+    changed: [
+      'Every building tier works its recipe faster instead of in bigger batches: each tier makes more per worker (100%, 125%, 133%, 150%), and no upgrade makes less than the one below it.',
+      'Houses hold 5, 12, 20 and 30 villagers by tier.',
+      'Parks, wells, gardens, chapels, markets and courthouses each keep a number of villagers content, more at a better tier. A growing village needs more of them or better ones.',
+      'Soldiers cost a coin a day each at home and two in the field. When the pay chest cannot pay, a soldier deserts for every two coins owed (at most a tenth of the army a day).',
+      'The Mint strikes three coins from every gold ore, and gold ore sells for less: minting now pays.',
+      'Nothing is repaired or rebuilt while a battle is on; the Builders\' Yard waits for the fighting to end.',
+      'Pulling down a burning building, or a bridge an army built, gives nothing back.',
+    ],
+    fixed: [
+      'A selected building no longer jumps to its neighbour when another building burns down.',
+      'An old copy of the game no longer deletes villages saved by a newer one.',
+      'Woodcutters keep thinning the forest in a long game.',
+      'On an Android tablet, the layout no longer switches to the phone layout while the keyboard is open.',
+      'On a phone held sideways, messages no longer cover the goals or slide under the guide.',
+    ],
+  },
+  {
     version: '0.7.3', date: '2026-11-28', title: 'Ruling the village',
     added: [
       'A focus for the village: every twelve days your reeve proposes three or four areas to put the village\'s effort into for eight days (war, farming, diplomacy, trade, faith, industry or mining). Each costs goods or gold to take up; you can turn them all down.',

@@ -265,6 +265,15 @@ const LUXURY_HEADS: u32 = 20;
 const LUXURY_HAPPY: i32 = 6;
 /// Grain in the stores at the start: enough that a hall, a house and a farm never run dry before the first harvests come in (it was 120: see docs/REVIEW-2026-11-28.md).
 const START_GRAIN: i32 = 360;
+/// How fast a workplace runs its recipe at each tier, in percent. It employs 1, 2, 3 and 4 times its base workers, so each tier makes more per worker: 100, 125, 133, 150%.
+pub const TIER_PACE: [u32; 4] = [100, 250, 400, 600];
+/// Amenities: (kind, villagers each serves per tier step, the most happiness it gives). A park serves 15 at its first tier, 30 at its second...; the village gets
+/// the full bonus while all its amenities of a kind together serve everybody, and that share of it beyond.
+pub const AMENITIES: [(u8, u32, i32); 6] = [(PARK, 15, 16), (WELL, 20, 6), (GARDEN, 10, 8), (CHAPEL, 30, 20), (MARKET, 40, 8), (COURTHOUSE, 50, 8)];
+/// Villagers a house holds at each tier: every tier adds more room than the last (it was 5, 10, 15, 20).
+pub const HOUSE_BEDS: [u32; 4] = [5, 12, 20, 30];
+/// How many villagers a building of this kind and tier houses.
+pub fn beds(kind: u8, tier: u8) -> u32 { if kind == HOUSE { HOUSE_BEDS[(tier as usize).min(3)] } else { DEFS[kind as usize].housing * (tier as u32 + 1) } }
 const HALF_F: f32 = terrain::HALF;
 pub const SEASON_DAYS: u64 = 10;
 /// How far out from a waterwheel house's middle its wheel hangs (the model's axle), and the highest the house's pad may stand so the wheel reaches the water.
@@ -704,6 +713,22 @@ pub fn upgrade_cost_flat(kind: u8, new_tier: u8) -> Vec<i32> {
         None => vec![],
     }
 }
+
+/// How fast a workplace of this tier runs its recipe, in percent (`TIER_PACE`): the interface reads it, so what it shows is what the rules do.
+#[wasm_bindgen]
+pub fn tier_pace_of(tier: u8) -> u32 { TIER_PACE[(tier as usize).min(3)] }
+/// Villagers a building of this kind and tier houses.
+#[wasm_bindgen]
+pub fn beds_of(kind: u8, tier: u8) -> u32 { if (kind as usize) < DEFS.len() { beds(kind, tier) } else { 0 } }
+/// A fire station of this tier: [firefighters, reach] (see battle.rs and radii.rs).
+#[wasm_bindgen]
+pub fn station_of(tier: u8) -> Vec<f32> { vec![battle::STATION_CREW + battle::STATION_CREW_PER_TIER * tier.min(3) as f32, radii::station_range(tier)] }
+/// How wide a forester of this tier plants.
+#[wasm_bindgen]
+pub fn forester_zone_of(tier: u8) -> f32 { forestry::zone_radius(tier) }
+/// The amenities: [kind, villagers served per tier step, most happiness] each (see `AMENITIES`).
+#[wasm_bindgen]
+pub fn amenities_flat() -> Vec<i32> { AMENITIES.iter().flat_map(|&(k, s, m)| [k as i32, s as i32, m]).collect() }
 
 #[wasm_bindgen]
 /// What it costs to bring one road piece from surface `from` up to `to`, as [resource, amount, ...] (every step in between is paid).
@@ -1155,12 +1180,12 @@ impl World {
             let max = d.jobs * (b.tier as u32 + 1);
             if b.target >= 0 { b.staff = given[i]; b.beff = if max == 0 { 100 } else { given[i] * 100 / max }; }
             else { let eff = if staffed_first(b.kind) { eff_first } else { eff_rest }; b.staff = (max * eff + 50) / 100; b.beff = eff; }
-            let c = d.housing * (b.tier as u32 + 1);
+            let c = beds(b.kind, b.tier);
             let r = if cap == 0 { 0 } else { (c * housed / cap).min(left) };
             b.residents = r;
             left -= r;
         }
-        for b in self.buildings.iter_mut() { if left == 0 { break; } let c = DEFS[b.kind as usize].housing * (b.tier as u32 + 1); if c > b.residents { b.residents += 1; left -= 1; } }
+        for b in self.buildings.iter_mut() { if left == 0 { break; } let c = beds(b.kind, b.tier); if c > b.residents { b.residents += 1; left -= 1; } }
     }
 
     /// Terrain height including graded paths and the levelled pads under buildings.
@@ -2119,9 +2144,10 @@ impl World {
             let ob = self.buildings[i].opts;
             let road_pace = if self.road_served(i, &reach) { 100 } else { roadnet::UNROADED_PACE };
             let boost = self.work_boost(i) * self.realm_pace(kind, hap_now) / 100;   // (happiness, decrees, focus and charters: see realm.rs)
-            let mut p = self.buildings[i].progress + self.buildings[i].beff * boost as u32 / 100 * road_pace / 100;
-            let mult = 4 + 5 * tier as i32;   // better buildings employ more people and make more: x1, x2.25, x3.5, x4.75
-            let scale = |n: i32| ((n * mult + 2) / 4).max(n);
+            // a better building employs more people and works its recipe faster (`TIER_PACE`): the recipe itself never changes, so nothing is rounded away and every tier
+            // makes more for each worker than the one before (100%, 125%, 133%, 150%). It used to make bigger batches, rounded: some tiers made less than the one below.
+            let mut p = self.buildings[i].progress + self.buildings[i].beff * boost as u32 / 100 * road_pace / 100 * TIER_PACE[(tier as usize).min(3)] / 100;
+            let scale = |n: i32| n;
             let season = self.season();
             let soil = if kind == FARM { 500 + self.buildings[i].fert as i32 / 20 } else { 1000 };   // per mille: rich soil 100%, worn out 50%
             let seasonal = if kind == FARM && season == 3 && ob & 2 != 0 { WINTER_GRAIN_HAYSTACKS } else { GRAIN_BY_SEASON[season as usize] };   // haystacks keep winter fields worth working
@@ -2602,7 +2628,7 @@ impl World {
     pub fn storage(&self) -> i32 { self.storage_cap() }
 
     pub fn capacity(&self) -> u32 {
-        self.buildings.iter().map(|b| DEFS[b.kind as usize].housing * (b.tier as u32 + 1)).sum::<u32>() + self.perks().housing as u32
+        self.buildings.iter().map(|b| beds(b.kind, b.tier)).sum::<u32>() + self.perks().housing as u32
     }
 
     /// What the optional design upgrades add up to. Every option does something small but real (see the descriptions in catalog.rs); this gathers them in one pass.
@@ -2744,8 +2770,8 @@ impl World {
         let d = &DEFS[b.kind as usize];
         if d.req != 1 || b.aux < 0 { return vec![]; }
         let Some(dep) = self.deposits.get(b.aux as usize) else { return vec![] };
-        let mult = 4 + 5 * b.tier as i32; let out: i32 = d.outputs.iter().map(|&(_, n)| ((n * mult + 2) / 4).max(n)).sum();
-        let eff = self.work_speed(idx) as f32 / 100.0;
+        let out: i32 = d.outputs.iter().map(|&(_, n)| n).sum();
+        let eff = self.work_speed(idx) as f32 / 100.0 * TIER_PACE[(b.tier as usize).min(3)] as f32 / 100.0;
         vec![b.aux as f32, dep.rem as f32, dep.max as f32, dep.asleep as u8 as f32, out as f32 * DAY as f32 / d.cycle as f32 * eff]
     }
     /// Once a day every deposit regrows a little, faster when no working building stands at it; one used up and dormant wakes at `WAKE_PCT` of its maximum. Cleared deposits (`max == 0`) stay gone.
@@ -3479,7 +3505,7 @@ impl World {
             PASTURE if season == 3 => (estate::WINTER_PASTURE_FEED, d.outputs),
             _ => (d.inputs, d.outputs),
         };
-        let scale = |n: i32| ((n * (4 + 5 * b.tier as i32) + 2) / 4).max(n);
+        let scale = |n: i32| n;   // (a recipe is the same at every tier: a better building runs it faster, see `TIER_PACE`)
         let missing: Vec<i32> = inputs.iter().filter(|&&(r, n)| self.stock[r as usize] < scale(n))
             .flat_map(|&(r, n)| [1, r as i32, scale(n), self.stock[r as usize]]).collect();
         if !missing.is_empty() { return missing; }
@@ -3509,8 +3535,13 @@ impl World {
     /// Happy villages grow faster and pay more tax (x0.5 .. x1.5); unhappy ones grow slowly and pay little.
     pub fn happiness(&self) -> u32 {
         let count = |k: u8| self.buildings.iter().filter(|b| b.kind == k).count() as i32;
-        let tiers = |k: u8| self.buildings.iter().filter(|b| b.kind == k).map(|b| b.tier as i32 + 1).sum::<i32>();
-        let mut h = 40 + (4 * count(PARK)).min(16) + (2 * count(GARDEN)).min(8) + (5 * tiers(CHAPEL)).min(20) + (4 * count(MARKET)).min(8) + (4 * count(COURTHOUSE)).min(8) + (2 * count(WELL)).min(6);
+        // amenities serve so many villagers each, more at a better tier (`AMENITIES`): the full bonus while they serve everyone, a share of it once the village outgrows them.
+        // (They used to count by number alone: four parks and three wells kept a village of any size content, and their tiers did nothing.)
+        let pop = self.population.max(1) as i64;
+        let mut h = 40 + AMENITIES.iter().map(|&(k, serves, max)| {
+            let served: i64 = self.buildings.iter().filter(|b| b.kind == k && b.hp > 0.0).map(|b| serves as i64 * (b.tier as i64 + 1)).sum();
+            (max as i64 * served.min(pop) / pop) as i32
+        }).sum::<i32>();
         if self.food() < 10 { h -= 15; }
         if self.stock[ME as usize] + self.stock[SM as usize] > 0 { h += LUXURY_HAPPY; }   // meat on the table
         if self.population > 0 { h -= (self.sick as i32 * 40) / self.population as i32; }
@@ -3663,8 +3694,8 @@ pub fn state_hash_part_names() -> String { HASH_PART_NAMES.to_string() }
 /// Two builds that would play the same log differently give different fingerprints, so players on different versions are told apart from players whose copies merely drifted.
 /// Cheap once the navigation grid of `seed` has been built (see `warm_navigation`).
 /// Moved by hand when a rule changes that the scripted village of `rules_fingerprint` never meets (a repair in a battle, the mint, a burning building pulled down...),
-/// so that builds which would replay a history differently still tell each other apart. 1: the fixes of the audit of 29 November 2026, second round (docs/AUDIT-FIXES.md).
-const RULES_REVISION: u64 = 1;
+/// so that builds which would replay a history differently still tell each other apart. 1: the fixes of the audit of 29 November 2026, second round; 2: the tier balance (docs/AUDIT-FIXES.md).
+const RULES_REVISION: u64 = 2;
 
 #[wasm_bindgen]
 pub fn rules_fingerprint(seed: u64) -> String {
@@ -3697,6 +3728,8 @@ const FARM_PAD_REACH: f32 = 28.0;
 /// The yard round a farm's fields that its design extras (scarecrow, barn, windmill, orchard...) stand in: levelled with the fields and counted in its footprint.
 pub const FARM_YARD: f32 = 5.0;
 
+#[cfg(test)]
+mod tier_tests;
 #[cfg(test)]
 mod option_tests;
 #[cfg(test)]
@@ -3771,10 +3804,10 @@ mod tests {
         assert_eq!(w.upgrade(smith), 0);
         w.stock[CH as usize] = 0;
         let hash = w.state_hash();
-        assert_eq!(w.production_problems_flat(smith), vec![1, CH as i32, 2, 0]);
+        assert_eq!(w.production_problems_flat(smith), vec![1, CH as i32, 1, 0], "the recipe is the same at every tier (a better smithy runs it faster)");
         assert_eq!(w.state_hash(), hash);
         w.stock[CH as usize] = 10; w.stock[TL as usize] = w.storage_cap();
-        assert_eq!(w.production_problems_flat(smith), vec![3, TL as i32, 2, 0]);
+        assert_eq!(w.production_problems_flat(smith), vec![3, TL as i32, 1, 0]);
         assert_eq!(w.set_workers(smith, 0), 0);
         assert_eq!(w.production_problems_flat(smith), vec![4, -1, 0, 0]);
         let bakery = w.place(BAKERY, -16, 0, 0) as u32;
@@ -4328,8 +4361,9 @@ mod tests {
         w.stock[GR as usize] = 500;
         let h0 = w.happiness();
         put(&mut w, PARK, 30.0, 30.0, 0); put(&mut w, GARDEN, -30.0, 30.0, 0); put(&mut w, CHAPEL, 30.0, -30.0, 0);
-        assert!(w.happiness() >= h0 + 10, "{} -> {}", h0, w.happiness());
-        for &(r, _) in &FOODS { w.stock[r as usize] = 0; } w.meal_credit = 0; assert!(w.happiness() < h0 + 10, "hunger makes people unhappy");
+        let h1 = w.happiness();
+        assert!(h1 >= h0 + 10, "{} -> {}", h0, h1);
+        for &(r, _) in &FOODS { w.stock[r as usize] = 0; } w.meal_credit = 0; assert!(w.happiness() < h1, "hunger makes people unhappy");
         // a wide moat piece digs a broader ditch than a thin one
         let (x, y) = (w.buildings[0].x + 40.0, w.buildings[0].y);
         put(&mut w, MOAT, x, y, 0); let thin = (0..30).filter(|k| w.height_at(x + *k as f32 * 0.25, y) < 0.0).count();

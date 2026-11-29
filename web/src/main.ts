@@ -15,7 +15,7 @@ import { initDevice, deviceClass, touchDefaults, touchLimits, isTouchDevice } fr
 import { seedMobilePrefs, initMobileUi } from './ui/mobile';
 { const c = initDevice(); if (c !== 'desktop') seedMobilePrefs(c === 'phone'); initViewport(); }   // marks <body> as mobile/phone/tablet before the interface is built (the stylesheet follows those classes)
 import * as THREE from 'three';
-import init, { World, Ai, effect_radii, flammability_of, upgrade_cost_flat, road_resurface_cost_flat, village_sites, tunnels_flat, footprint_of, door_info, warm_navigation_step, world_restore, terrain_land_rows, trees_in_rows, trees_in_row_count, state_hash_part_names, rules_fingerprint, ledger_extra_names, military_upgrades } from './wasm/game_core.js';
+import init, { World, Ai, effect_radii, tier_pace_of, beds_of, amenities_flat, station_of, forester_zone_of, flammability_of, upgrade_cost_flat, road_resurface_cost_flat, village_sites, tunnels_flat, footprint_of, door_info, warm_navigation_step, world_restore, terrain_land_rows, trees_in_rows, trees_in_row_count, state_hash_part_names, rules_fingerprint, ledger_extra_names, military_upgrades } from './wasm/game_core.js';
 import { icon, unitIcon, type IconName } from './ui/icons';
 import { CommandScreen } from './ui/commandscreen';
 import { CompanyControl, type CoBattle, type CoOrder } from './companyui';
@@ -2780,9 +2780,15 @@ function selectKind(k: number | null) {
   } else ui.hint(null);
 }
 
-/** Better buildings employ more people and make more: x1, x2.25, x3.5, x4.75. */
-/** Amounts per day at full staffing (a cycle is `cycle` ticks, a day 240), with the building's speed upgrades (`speed` in percent). */
-function perDay(d: { cycle: number }, a: [number, number][], tier: number, speed = 100): [number, number][] { return scaled(a, tier).map(([r, n]) => [r, Math.round(n * 240 / d.cycle * speed / 100)]); }
+/** An amenity (park, well, garden, chapel, market, courthouse): how many villagers each tier step serves and the most happiness it gives (`amenities_flat`, from the core). */
+let amenityTable: Map<number, { serves: number; max: number }> | null = null;
+function amenityOf(kind: number) {
+  if (!amenityTable) { amenityTable = new Map(); const a = amenities_flat(); for (let i = 0; i + 2 < a.length; i += 3) amenityTable.set(a[i], { serves: a[i + 1], max: a[i + 2] }); }
+  return amenityTable.get(kind) ?? null;
+}
+/** Amounts per day at full staffing (a cycle is `cycle` ticks, a day 240), with the building's speed upgrades (`speed` in percent). A better building runs the same recipe
+ *  faster (`tier_pace_of`, from the core: 100, 250, 400, 600%) with 1, 2, 3, 4 times the workers. */
+function perDay(d: { cycle: number }, a: [number, number][], tier: number, speed = 100): [number, number][] { const pace = tier_pace_of(tier); return a.map(([r, n]) => [r, Math.round(n * 240 / d.cycle * speed / 100 * pace / 100)]); }
 /** What a producer makes and uses per day at its present tier, and the same at the next one. */
 function perDayHtml(d: { cycle: number; maxTier: number; jobs: number }, tier: number, recipe: { inputs: [number, number][]; outputs: [number, number][] }, pace: number[] = [100, 100, 100]): string {
   const speed = Math.round(pace[0] * pace[1] * pace[2] / 10000), why = [pace[0] > 100 ? `upgrades +${pace[0] - 100}%` : '', pace[1] < 100 ? 'no road to the castle: half pace' : '', pace[2] < 100 ? `crew ${pace[2]}% staffed` : ''].filter(Boolean);
@@ -2793,7 +2799,6 @@ function perDayHtml(d: { cycle: number; maxTier: number; jobs: number }, tier: n
   const up = tier < d.maxTier;
   return `${paceNote}<div class="stats">${stat('Makes per day', perDay(d, recipe.outputs, tier, speed), up ? perDay(d, recipe.outputs, tier + 1, speed) : null, '+')}${recipe.inputs.length ? stat('Uses per day', perDay(d, recipe.inputs, tier, speed), up ? perDay(d, recipe.inputs, tier + 1, speed) : null, '−') : ''}</div>`;
 }
-function scaled(a: [number, number][], tier: number): [number, number][] { return a.map(([r, n]) => [r, Math.max(n, Math.floor((n * (4 + 5 * tier) + 2) / 4))]); }
 
 function placeHint(k: number) {
   if (k === PLANT_TOOL) return `Plant trees, ${plantR} wide — click to plant (1 wood a tree, young trees take a day and a half to grow) · R changes the size · Esc stops`;
@@ -3130,7 +3135,7 @@ function realmHtml(): string {
   if (granted.length) h += `<p>${granted.map(c => `<b>${CHARTERS[c].name}</b> (${CHARTERS[c].effect})`).join(' · ')}</p>`;
   if (left > 0) h += `<p>You may grant ${left} charter${left > 1 ? 's' : ''}:</p><div class="btnrow wrap">${CHARTERS.map((c, i) => granted.includes(i) ? '' : `<button class="pbtn" data-act="realm:5:${i}" title="${c.effect}">${c.name}</button>`).join('')}</div>`;
   h += `</div><div class="act-sec"><h3>Focus</h3><p>${focus ? `<b>${FOCI[focus].name}</b> for ${focusDays} more day${focusDays === 1 ? '' : 's'}: ${FOCI[focus].effect}.` : 'None now. Every twelve days your reeve proposes a few.'}</p></div>`;
-  h += `<div class="act-sec"><h3>Soldiers' pay</h3><p>${resIcon(GOLD)} <b>${pay}</b> a day for ${home} at home and ${field} out (one coin for three at home, one for two out). An empty chest loses a deserter a day.</p></div>`;
+  h += `<div class="act-sec"><h3>Soldiers' pay</h3><p>${resIcon(GOLD)} <b>${pay}</b> a day for ${home} at home and ${field} out (a coin a day for each soldier at home, two for each one out). When the chest cannot pay, a soldier deserts for every two coins owed (at most a tenth of the army a day).</p></div>`;
   return h;
 }
 /** What a house needs to be content and to grow (see realm.rs). */
@@ -3276,7 +3281,7 @@ function updateSelection() {
     html += `<div class="stats"><div class="stat"><b>${STATUS[status]}</b><span>Status</span></div><div class="stat"><b>${icon('worker', 20)} ${f[o + 8]} / ${d.jobs * (tier + 1)}</b><span>Workers</span></div></div>
       <div><div class="eyebrow">Production cycle</div><div class="bar"><i style="width:${pct}%"></i></div></div>${depositHtml(selectedIdx)}
 ${perDayHtml(d, tier, recipe, Array.from(w.work_pace(selectedIdx)))}`;
-  } else if (d.housing) html += `<div class="stats"><div class="stat"><b>${icon('house', 20)} ${f[o + 9]} / ${d.housing * (tier + 1)}</b><span>Residents</span></div></div><p class="muted">Residents walk the village paths to their workplaces each day.</p>`;
+  } else if (d.housing) html += `<div class="stats"><div class="stat"><b>${icon('house', 20)} ${f[o + 9]} / ${beds_of(kind, tier)}</b><span>Residents</span></div></div><p class="muted">Residents walk the village paths to their workplaces each day.</p>`;
   if (kind === 15) html += `<p class="muted">Raises storage to ${600 + 200 * tier} per resource and expands your border.</p><h3>Diplomacy</h3><p class="muted">Envoys, treaties, trade and war are handled from the town hall.</p><button class="pbtn primary" data-act="diplomacy">Open diplomacy</button>`;
   if (kind === 15) html += kingdomRoadsHtml(stocks);
   if (kind === 47) {
@@ -3316,7 +3321,11 @@ function upgradeGainsHtml(kind: number, tier: number, maxHp: number, recipe: { i
     if (recipe.inputs.length) rows.push(['Uses per day', io(perDay(d, recipe.inputs, tier, speed)), io(perDay(d, recipe.inputs, t1, speed))]);
   }
   if (d.jobs > 0) rows.push(['Workers', `${d.jobs * (tier + 1)}`, `${d.jobs * (tier + 2)}`]);
-  if (d.housing > 0) rows.push(['Housing', `${d.housing * (tier + 1)} people`, `${d.housing * (tier + 2)} people`]);
+  if (d.cycle && d.jobs > 0) rows.push(['Work done per worker', `${Math.round(tier_pace_of(tier) / (tier + 1))}%`, `${Math.round(tier_pace_of(t1) / (t1 + 1))}%`]);
+  if (d.housing > 0) rows.push(['Housing', `${beds_of(kind, tier)} people`, `${beds_of(kind, t1)} people`]);
+  { const am = amenityOf(kind); if (am) rows.push(['Serves', `${am.serves * (tier + 1)} villagers`, `${am.serves * (t1 + 1)} villagers`]); }
+  if (d.name === 'Fire Station') { const a = station_of(tier), b = station_of(t1); rows.push(['Firefighters', `${a[0]}`, `${b[0]}`], ['Reach', `${a[1]}`, `${b[1]}`]); }
+  if (d.name === 'Forester') rows.push(['Planting zone', `${forester_zone_of(tier)} wide`, `${forester_zone_of(t1)} wide`], ['Cycles per day', `${Math.round(240 / d.cycle * tier_pace_of(tier) / 100)}`, `${Math.round(240 / d.cycle * tier_pace_of(t1) / 100)}`]);
   if (kind === 15) {
     rows.push(['Storage per resource', `${600 + 200 * tier}`, `${600 + 200 * t1}`]);
     rows.push(['Guards', `${2 * (tier + 1)}`, `${2 * (tier + 2)}`]);

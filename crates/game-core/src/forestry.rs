@@ -14,6 +14,13 @@ const SPACING: f32 = 1.7;
 /// A brush stroke and a forester's planting zone: the most it covers.
 pub const BRUSH_MAX: i32 = 8;
 pub const ZONE_RADIUS: f32 = 10.0;
+/// A better forester plants a wider zone: 10, 12, 14, 16.
+pub const ZONE_PER_TIER: f32 = 2.0;
+/// Each cycle a forester also lets the woodland back into the felled clearings of its zone: the nearest shrinks by this much and is gone below `CLEARING_GONE`.
+pub const REPLANT_SHRINK: f32 = 0.6;
+const CLEARING_GONE: f32 = 1.0;
+/// How wide a forester of this tier plants.
+pub fn zone_radius(tier: u8) -> f32 { ZONE_RADIUS + ZONE_PER_TIER * tier.min(3) as f32 }
 /// How far from the forester its zone may be put (in whole units each way).
 pub const ZONE_REACH: i32 = 60;
 /// Trees a forester plants each cycle.
@@ -82,11 +89,29 @@ impl World {
         (b.x + ((b.aux >> 8) - 128) as f32, b.y + ((b.aux & 255) - 128) as f32)
     }
 
-    /// One forester cycle: plant its batch in its zone. False when nothing could be planted (no room).
+    /// One forester cycle: plant its batch in its zone (wider at a better tier), and let the wood back into the nearest felled clearing there. A better forester also
+    /// runs its cycles faster (`TIER_PACE`), so it plants and replants more. False when it could do neither (no room, nothing felled).
     pub(crate) fn forester_works(&mut self, i: usize) -> bool {
         let (cx, cy) = self.forester_zone(&self.buildings[i]);
+        let r = zone_radius(self.buildings[i].tier);
         let mut any = false;
-        for _ in 0..FORESTER_BATCH { any |= self.plant_random(cx, cy, ZONE_RADIUS); }
+        for _ in 0..FORESTER_BATCH { any |= self.plant_random(cx, cy, r); }
+        // felled spots (by woodcutters, armies or a drawbridge's path) in the zone grow back, nearest first: a forester beside a woodcutter keeps the natural wood standing too.
+        // Clearings round buildings and big deliberate ones are left alone (they are larger than `CLEARING_GROWN`).
+        let mut best: Option<(usize, f32)> = None;
+        for (k, f) in self.felled.iter().enumerate() {
+            if f[2] > crate::CLEARING_GROWN { continue; }
+            let d = (f[0] - cx).hypot(f[1] - cy);
+            if d > r || best.is_some_and(|(_, bd)| d >= bd) { continue; }
+            // (not the ground a building, road or bridge stands on: the clearing a building made when it went up or grew stays clear)
+            if self.buildings.iter().any(|b| (b.x - f[0]).hypot(b.y - f[1]) < DEFS[b.kind as usize].r + f[2] + 1.0) { continue; }
+            best = Some((k, d));
+        }
+        if let Some((k, _)) = best {
+            let f = &mut self.felled[k]; f[2] -= REPLANT_SHRINK;
+            if f[2] < CLEARING_GONE { self.felled.remove(k); }
+            self.map_ver += 1; any = true;
+        }
         any
     }
 }
@@ -168,7 +193,7 @@ mod tests {
         for _ in 0..DAY * 4 { w.step(); }
         let (zx, zy) = (w.buildings[f].x + 8.0, w.buildings[f].y + 8.0);
         assert!(w.planted.len() >= 6, "the forester planted {}", w.planted.len());
-        assert!(w.planted.iter().all(|p| (p.0 - zx).hypot(p.1 - zy) <= ZONE_RADIUS + 0.01), "all inside the zone");
+        assert!(w.planted.iter().all(|p| (p.0 - zx).hypot(p.1 - zy) <= zone_radius(0) + 0.01), "all inside the zone");
         let before = w.planted.len();
         assert!(w.fell_planted(zx, zy), "a grown tree is felled");
         assert_eq!(w.planted.len(), before - 1);

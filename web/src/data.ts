@@ -156,7 +156,7 @@ export const EVENT_TEXT = (k: number, a: number, b: number): { text: string; ton
     case 18: return { text: `${CHOICES[a]?.title ?? 'A decision'}: the village waits for your word.`, tone: 'info' };
     case 19: return a === 4 ? { text: b ? `The village turns to ${FOCI[b]?.name.toLowerCase() ?? 'a new focus'} for eight days.` : 'You turned down every focus the reeve proposed.', tone: 'info' } : { text: `You decided: ${CHOICES[a]?.options[b] ?? ''}`, tone: 'info' };
     case 30: return a === 1 ? { text: 'An unhappy family packs up and leaves the village.', tone: 'bad' }
-      : a === 2 ? { text: `The pay chest is empty (${b} coins owed): a soldier deserts.`, tone: 'bad' }
+      : a === 2 ? { text: b === 1 ? 'The pay chest is empty: a soldier deserts.' : `The pay chest is empty: ${b} soldiers desert.`, tone: 'bad' }
       : a === 3 ? { text: `Your renown has grown: you are now ${b === 1 ? 'a Baron' : b === 2 ? 'a Count' : 'a Duke'}. Grant a charter at the town hall.`, tone: 'good' }
       : { text: 'The village\'s focus has run its course.', tone: 'info' };
     case 22: return { text: `Bodies lie unburied and sickness spreads: ${a} dead have no grave.`, tone: 'bad' };

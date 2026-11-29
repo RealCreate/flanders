@@ -27,8 +27,13 @@ pub const UNREST: u32 = 30;
 /// Nobody leaves for unhappiness in the first days, while the village settles in.
 pub const SETTLING_DAYS: u64 = 4;
 pub const NEEDS_HAPPY: i32 = 12;
-pub const WAGE_HOME: u32 = 3;
+/// Coins a day per soldier at home and per soldier in the field (a villager pays about 2.4 in tax at middling happiness). They were one coin per three and per two
+/// soldiers: an army cost next to nothing, so the safe play was the biggest one the barracks could train.
+pub const WAGE_HOME: u32 = 1;
 pub const WAGE_FIELD: u32 = 2;
+/// Unpaid wages: one soldier leaves for every this many coins short, at most `DESERT_MAX_PCT` of the army in a day (and at least one).
+pub const DESERT_PER_COINS: i32 = 2;
+pub const DESERT_MAX_PCT: u32 = 10;
 /// Renown for each title: Baron, Count, Duke (below the first: Lord).
 pub const TITLES: [u32; 3] = [150, 350, 700];
 pub const FOCUS_EVERY_DAYS: u64 = 12;
@@ -139,9 +144,17 @@ impl World {
     pub(crate) fn wages(&self) -> (u32, u32, i32) {
         let home: u32 = self.army.iter().sum::<u32>();
         let field: u32 = self.dets.iter().filter(|d| d.ally == 0).map(|d| d.units.iter().sum::<u32>()).sum::<u32>() + self.garrisoned();
-        let mut pay = home.div_ceil(WAGE_HOME) + field.div_ceil(WAGE_FIELD);
+        let mut pay = home * WAGE_HOME + field * WAGE_FIELD;
         if self.realm.has(CH_MILITARY) { pay = pay * 3 / 4; }
         (home, field, pay as i32)
+    }
+
+    /// One soldier deserts: the cheapest, from the barracks first, then a field army that is not fighting (never its last man), then a mineshaft (never its last). False when none can.
+    fn desert_one(&mut self) -> bool {
+        if let Some(k) = (0..NK).find(|&k| self.army[k] > 0) { self.army[k] -= 1; self.vets[k] = self.vets[k].min(self.army[k]); return true; }
+        if let Some(d) = self.dets.iter_mut().filter(|d| d.ally == 0 && d.state != march::S_FIGHT).find(|d| d.units.iter().sum::<u32>() > 1) { if let Some(k) = (0..NK).find(|&k| d.units[k] > 0) { d.units[k] -= 1; d.grp.clear(); return true; } }
+        if let Some(s) = self.wilds.shafts.iter_mut().find(|s| s.garrison.iter().sum::<u32>() > 1) { if let Some(k) = (0..NK).find(|&k| s.garrison[k] > 0) { s.garrison[k] -= 1; return true; } }
+        false
     }
 
     /// Renown: what the village is and has done.
@@ -176,13 +189,16 @@ impl World {
         if pay > 0 {
             if self.stock[GD as usize] >= pay { self.stock[GD as usize] -= pay; }
             else {
-                self.stock[GD as usize] = 0;
-                // one deserter, the cheapest soldier first (spearmen before archers ... before engines; it used to be the rams and catapults first: audit A1.10),
-                // from the barracks first, then a field army, then a mineshaft
-                if let Some(k) = (0..NK).find(|&k| self.army[k] > 0) { self.army[k] -= 1; self.vets[k] = self.vets[k].min(self.army[k]); }
-                else if let Some(d) = self.dets.iter_mut().filter(|d| d.ally == 0 && d.state != march::S_FIGHT).find(|d| d.units.iter().sum::<u32>() > 1) { if let Some(k) = (0..NK).find(|&k| d.units[k] > 0) { d.units[k] -= 1; d.grp.clear(); } }
-                else if let Some(s) = self.wilds.shafts.iter_mut().find(|s| s.garrison.iter().sum::<u32>() > 1) { if let Some(k) = (0..NK).find(|&k| s.garrison[k] > 0) { s.garrison[k] -= 1; } }
-                self.push_event(EV_REALM, R_DESERTED, pay);
+                let short = pay - self.stock[GD as usize].max(0);
+                self.stock[GD as usize] = 0;   // (what there is is paid out)
+                // one deserter for every `DESERT_PER_COINS` coins still owed, the cheapest soldiers first (spearmen before archers ... before engines),
+                // from the barracks first, then a field army, then a mineshaft; at most a tenth of the army in a day. It was one a day, whatever was owed.
+                let (home, field, _) = self.wages();
+                let most = ((home + field) * DESERT_MAX_PCT / 100).max(1);
+                let n = ((short + DESERT_PER_COINS - 1) / DESERT_PER_COINS).max(1) as u32;
+                let mut gone = 0;
+                for _ in 0..n.min(most) { if self.desert_one() { gone += 1; } else { break; } }
+                self.push_event(EV_REALM, R_DESERTED, gone as i32);
             }
         }
         // titles

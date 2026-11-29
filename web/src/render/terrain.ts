@@ -9,6 +9,22 @@ import { renderedRiverAt, riverFootprint, riverGrid, riverStageAt, seaGrid, tria
 export const HALF = 1200;
 export const STEP = 2.5;
 export const NV = Math.round((HALF * 2) / STEP) + 1; // vertices per side
+/** Cells per side of a ground chunk (the grid's 960 cells make 15 x 15 chunks). */
+export const CHUNK = 64;
+
+/** The index buffers of a chunk of `n` x `n` cells laid out (n + 1) vertices to a row: every cell, every second, every fourth. Local indices, so 16 bits are enough,
+ *  and one set serves every chunk. */
+export function chunkIndices(n: number): THREE.BufferAttribute[] {
+  const S = n + 1;
+  return [1, 2, 4].map(step => {
+    const idx: number[] = [];
+    for (let j = 0; j < n; j += step) for (let i = 0; i < n; i += step) {
+      const i2 = Math.min(n, i + step), j2 = Math.min(n, j + step);
+      const a = i + S * j, b = i + S * j2, c = i2 + S * j2, d = i2 + S * j; idx.push(a, b, d, b, c, d);
+    }
+    return new THREE.BufferAttribute(S * S > 65535 ? new Uint32Array(idx) : new Uint16Array(idx), 1);
+  });
+}
 
 function waterGeometry({ positions, indices }: { positions: number[]; indices: number[] }) {
   const geometry = new THREE.BufferGeometry();
@@ -59,13 +75,18 @@ export class Terrain {
   base: Float32Array;          // base terrain
   private riverStages: Float32Array;
   private riverCells: Uint8Array;
-  /** The ground, cut into square chunks that share one set of vertices: each chunk is culled on its own when it is off screen. */
+  /** The ground, cut into square chunks of CHUNK cells: each is culled on its own when it is off screen. Each keeps its own vertices (the grid's row of shared edge
+   *  vertices is in both neighbours), so every chunk can be drawn with the same three small 16-bit index buffers (`chunkLods`). It was one grid of 923k vertices that the
+   *  225 chunks indexed with 32-bit indices of their own: about 29 MB of indices on the GPU and as much in JavaScript, on an iPad that loses WebGL when short of memory. */
   mesh: THREE.Group;
-  private chunks: { mesh: THREE.Mesh; i0: number; j0: number; i1: number; j1: number; lods: THREE.BufferAttribute[]; lod: number; cx: number; cz: number }[] = [];
+  private chunks: { mesh: THREE.Mesh; i0: number; j0: number; i1: number; j1: number; lod: number; cx: number; cz: number; pos: THREE.BufferAttribute; nor: THREE.BufferAttribute; col: THREE.BufferAttribute }[] = [];
+  /** Chunks by their column and row (CHUNK cells each), for writing a vertex into every chunk that holds it. */
+  private chunkAt: (typeof this.chunks)[number][][] = [];
+  /** The three index buffers every chunk draws from: every cell, every second, every fourth (far chunks use the coarser ones, see `setLod`). */
+  private chunkLods: THREE.BufferAttribute[] = [];
   water: THREE.Mesh;
   riverWater = new THREE.Group();
   riverMaterial: THREE.MeshPhysicalMaterial;
-  geo: THREE.PlaneGeometry;
   /** Ground height, one texel per vertex (half floats): the water shader reads it to tell how deep the water is, so shallows are pale and the shore foams. */
   heightTex!: THREE.DataTexture; private heightData!: Uint16Array; private heightAt0 = -1;
   private dirtyHeightRows = new Map<number, [number, number]>();
@@ -73,9 +94,6 @@ export class Terrain {
   readonly waterTime = { value: 0 };
   private tide = { value: 0 };
   readonly waterTex = waterNormalTexture();
-  private pos: THREE.BufferAttribute;
-  private col: THREE.BufferAttribute;
-  private nor: THREE.BufferAttribute;
 
   /** `rawLand` interleaves ground heights and river surface levels from the core. */
   constructor(seed: bigint, rawLand?: Float32Array) {
@@ -87,41 +105,32 @@ export class Terrain {
       this.base[k] = this.heights[k] = raw[k * 2];
       this.riverStages[k] = raw[k * 2 + 1];
     }
-    this.geo = new THREE.PlaneGeometry(HALF * 2, HALF * 2, NV - 1, NV - 1);
-    this.geo.rotateX(-Math.PI / 2);
-    this.pos = this.geo.attributes.position as THREE.BufferAttribute;
-    this.nor = this.geo.attributes.normal as THREE.BufferAttribute;
-    this.col = new THREE.BufferAttribute(new Float32Array(NV * NV * 3), 3);
-    for (const attr of [this.pos, this.nor, this.col]) attr.setUsage(THREE.DynamicDrawUsage);
-    this.geo.setAttribute('color', this.col);
-    const uv = this.geo.attributes.uv as THREE.BufferAttribute;
-    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (HALF * 0.4583), uv.getY(i) * (HALF * 0.4583));
-    this.updateRegion(0, 0, NV - 1, NV - 1);
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, map: grainTexture(), roughness: 0.96, metalness: 0 });
     patchGround(mat, groundDetailTexture());
     addSnow(mat);   // (after the ground's own patch: see snow.ts)
     this.mesh = new THREE.Group();
-    const CH = 64;   // cells per chunk side
-    for (let j0 = 0; j0 < NV - 1; j0 += CH) for (let i0 = 0; i0 < NV - 1; i0 += CH) {
-      const i1 = Math.min(NV - 1, i0 + CH), j1 = Math.min(NV - 1, j0 + CH);
-      // three index buffers over the same vertices: every cell, every second cell, every fourth cell (the far ground is drawn from the coarser ones, see `setLod`)
-      const lods = [1, 2, 4].map(s => {
-        const idx: number[] = [];
-        for (let j = j0; j < j1; j += s) for (let i = i0; i < i1; i += s) {
-          const i2 = Math.min(i1, i + s), j2 = Math.min(j1, j + s);
-          const a = i + NV * j, b = i + NV * j2, c = i2 + NV * j2, d = i2 + NV * j; idx.push(a, b, d, b, c, d);
-        }
-        return new THREE.BufferAttribute(NV * NV > 65535 ? new Uint32Array(idx) : new Uint16Array(idx), 1);
-      });
-      const g = new THREE.BufferGeometry(); for (const [name, attr] of Object.entries(this.geo.attributes)) g.setAttribute(name, attr);
-      g.setIndex(lods[0]);
+    const S = CHUNK + 1;   // vertices per chunk side
+    this.chunkLods = chunkIndices(CHUNK);
+    for (let j0 = 0, cj = 0; j0 < NV - 1; j0 += CHUNK, cj++) for (let i0 = 0, ci = 0; i0 < NV - 1; i0 += CHUNK, ci++) {
+      const i1 = Math.min(NV - 1, i0 + CHUNK), j1 = Math.min(NV - 1, j0 + CHUNK);
+      // world positions (x and z fixed; the height is filled in by `updateRegion`) and the texture coordinates the one big plane used to have
+      const pos = new Float32Array(S * S * 3), uv = new Float32Array(S * S * 2), U = HALF * 0.4583;
+      for (let lj = 0; lj < S; lj++) for (let li = 0; li < S; li++) {
+        const i = Math.min(NV - 1, i0 + li), j = Math.min(NV - 1, j0 + lj), k = lj * S + li;
+        pos[k * 3] = -HALF + i * STEP; pos[k * 3 + 2] = -HALF + j * STEP;
+        uv[k * 2] = i / (NV - 1) * U; uv[k * 2 + 1] = (1 - j / (NV - 1)) * U;
+      }
+      const g = new THREE.BufferGeometry();
+      const pa = new THREE.BufferAttribute(pos, 3), na = new THREE.BufferAttribute(new Float32Array(S * S * 3), 3), ca = new THREE.BufferAttribute(new Float32Array(S * S * 3), 3);
+      for (const a of [pa, na, ca]) a.setUsage(THREE.DynamicDrawUsage);
+      g.setAttribute('position', pa); g.setAttribute('normal', na); g.setAttribute('color', ca); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+      g.setIndex(this.chunkLods[0]);
       const m = new THREE.Mesh(g, mat); m.receiveShadow = true; this.mesh.add(m);
-      this.chunks.push({ mesh: m, i0, j0, i1, j1, lods, lod: 0, cx: -HALF + ((i0 + i1) / 2) * STEP, cz: -HALF + ((j0 + j1) / 2) * STEP });
+      const c = { mesh: m, i0, j0, i1, j1, lod: 0, cx: -HALF + ((i0 + i1) / 2) * STEP, cz: -HALF + ((j0 + j1) / 2) * STEP, pos: pa, nor: na, col: ca };
+      this.chunks.push(c); (this.chunkAt[cj] ??= [])[ci] = c;
     }
+    this.updateRegion(0, 0, NV - 1, NV - 1);
     this.fitChunks(0, 0, NV - 1, NV - 1);
-    // The grid geometry only lends its vertex attributes to the chunks, which each draw from their own index buffers: its own index (5.5 million entries, 22 MB as
-    // Uint32) is never drawn or read, and on an iPad that much memory counts (Safari takes WebGL away from a page that uses too much).
-    this.geo.setIndex(null);
 
     this.heightData = new Uint16Array(NV * NV);
     this.heightTex = new THREE.DataTexture(this.heightData, NV, NV, THREE.RedFormat, THREE.HalfFloatType);
@@ -250,12 +259,11 @@ export class Terrain {
     const H = this.heights;
     const at = (i: number, j: number) => H[Math.min(NV - 1, Math.max(0, j)) * NV + Math.min(NV - 1, Math.max(0, i))];
     const col = new THREE.Color();
+    const S = CHUNK + 1, last = this.chunkAt.length - 1;
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
       const k = j * NV + i, h = H[k];
-      this.pos.setY(k, h);
       const nx = at(i - 1, j) - at(i + 1, j), nz = at(i, j - 1) - at(i, j + 1);
       const invLength = 1 / Math.sqrt(nx * nx + 4 * STEP * STEP + nz * nz), ny = 2 * STEP * invLength;
-      this.nor.setXYZ(k, nx * invLength, ny, nz * invLength);
       const slope = 1 - ny; // 0 flat
       const x = -HALF + i * STEP, z = -HALF + j * STEP;
       const noise = Math.sin(x * 0.11) * Math.cos(z * 0.13) * 0.5 + Math.sin(x * 0.31 + z * 0.23) * 0.25 + Math.sin(x * 0.047 - z * 0.061) * 0.5;
@@ -283,12 +291,28 @@ export class Terrain {
       // levelled building ground turns to packed earth
       const diff = Math.abs(h - this.base[k]);
       if (diff > 0.04) col.lerp(dirt, Math.min(1, diff * 0.9 + 0.35) * 0.8);
-      this.col.setXYZ(k, col.r * 1.18, col.g * 1.18, col.b * 1.18);
+      // into every chunk that holds this vertex (one, or two or four on a seam between chunks)
+      const cr = col.r * 1.18, cg = col.g * 1.18, cb = col.b * 1.18, nX = nx * invLength, nZ = nz * invLength;
+      const ciHi = Math.min(last, Math.floor(i / CHUNK)), cjHi = Math.min(last, Math.floor(j / CHUNK));
+      const ciLo = i % CHUNK === 0 && i > 0 ? ciHi - 1 : ciHi, cjLo = j % CHUNK === 0 && j > 0 ? cjHi - 1 : cjHi;
+      for (let cj = cjLo; cj <= cjHi; cj++) for (let ci = ciLo; ci <= ciHi; ci++) {
+        const c = this.chunkAt[cj][ci], li = i - c.i0, lj = j - c.j0;
+        if (li < 0 || lj < 0 || li >= S || lj >= S) continue;
+        const o = (lj * S + li) * 3;
+        (c.pos.array as Float32Array)[o + 1] = h;
+        const na = c.nor.array as Float32Array; na[o] = nX; na[o + 1] = ny; na[o + 2] = nZ;
+        const ca = c.col.array as Float32Array; ca[o] = cr; ca[o + 1] = cg; ca[o + 2] = cb;
+      }
     }
-    this.pos.needsUpdate = this.nor.needsUpdate = this.col.needsUpdate = true;
-    for (const attr of [this.pos, this.nor, this.col]) {
-      if (i0 === 0 && i1 === NV - 1) attr.addUpdateRange(j0 * NV * 3, (j1 - j0 + 1) * NV * 3);
-      else for (let j = j0; j <= j1; j++) attr.addUpdateRange((j * NV + i0) * 3, (i1 - i0 + 1) * 3);
+    // only the rows of each chunk the edit touched go to the GPU again
+    for (const c of this.chunks) {
+      if (c.i1 < i0 || c.i0 > i1 || c.j1 < j0 || c.j0 > j1) continue;
+      const a0 = Math.max(i0, c.i0) - c.i0, a1 = Math.min(i1, c.i1) - c.i0, b0 = Math.max(j0, c.j0) - c.j0, b1 = Math.min(j1, c.j1) - c.j0;
+      for (const attr of [c.pos, c.nor, c.col]) {
+        attr.needsUpdate = true;
+        if (a0 === 0 && a1 === S - 1) attr.addUpdateRange(b0 * S * 3, (b1 - b0 + 1) * S * 3);
+        else for (let lj = b0; lj <= b1; lj++) attr.addUpdateRange((lj * S + a0) * 3, (a1 - a0 + 1) * 3);
+      }
     }
     if (this.chunks.length) this.fitChunks(i0, j0, i1, j1);
   }
@@ -300,7 +324,7 @@ export class Terrain {
     const k = this.coarse ? 1 / 3 : 1;
     for (const c of this.chunks) {
       const d = Math.hypot(c.cx - x, c.cz - z) / k, want = d < 380 ? 0 : d < 800 ? 1 : 2;
-      if (want !== c.lod && (want > c.lod || d < (c.lod === 2 ? 760 : 350))) { c.lod = want; c.mesh.geometry.setIndex(c.lods[want]); }
+      if (want !== c.lod && (want > c.lod || d < (c.lod === 2 ? 760 : 350))) { c.lod = want; c.mesh.geometry.setIndex(this.chunkLods[want]); }
     }
   }
 
