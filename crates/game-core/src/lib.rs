@@ -1859,6 +1859,9 @@ impl World {
     pub fn upgrade(&mut self, idx: u32) -> i32 {
         let Some(b) = self.buildings.get(idx as usize) else { return -1 };
         if b.tier >= max_tier(b.kind) { return -10; }
+        if self.battle.is_some() { return -104; }   // an upgrade is no repair: never in the middle of a fight (audit A1.5)
+        if b.burning > 0.0 { return -14; }   // nor a fire brigade: Repair refuses a burning building too
+        let frac = (b.hp / battle::max_hp(b.kind, b.tier).max(1.0)).clamp(0.0, 1.0);   // a damaged building stays as damaged, in proportion
         if !self.upgrade_blockers(idx).is_empty() { return -3; }   // the bigger building would run into its neighbours: they must be demolished first
         if b.kind == HOUSE && !self.needs_met(b.tier + 1) { return -31; }   // a better house wants more of the village (see realm.rs)
         let cost = upgrade_cost_for(b.kind, b.tier + 1);
@@ -1866,8 +1869,7 @@ impl World {
         for &(r, n) in &cost { self.stock[r as usize] -= n; }
         self.buildings[idx as usize].tier += 1;
         let (k, t) = (self.buildings[idx as usize].kind, self.buildings[idx as usize].tier);
-        self.buildings[idx as usize].hp = battle::max_hp(k, t);
-        self.buildings[idx as usize].burning = 0.0;
+        self.buildings[idx as usize].hp = battle::max_hp(k, t) * frac;
         // a bigger building clears the trees that stand in the room it now takes (the felled ring is drawn as cleared ground and the woodcutters no longer count those trees)
         let (bx, by, fp) = (self.buildings[idx as usize].x, self.buildings[idx as usize].y, footprint(k, t));
         if fp > footprint(k, t - 1) { self.felled.push([bx, by, fp + 2.0]); self.map_ver += 1; if DEFS[k as usize].req != 1 { self.clear_deposits_within(bx, by, fp + 1.0); } }

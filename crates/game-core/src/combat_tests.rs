@@ -498,3 +498,22 @@ fn one_army_coming_home_leaves_the_others_away() {
     w.return_refused_army_from(7, &[10, 0, 0, 0, 0, 0]); assert_eq!(w.away[0], 10);
     w.return_army_from(8, &[10, 0, 0, 0, 0, 0], &[0; N_RES]); assert_eq!(w.army[0], 33); assert_eq!(w.away, [0; NK]);
 }
+
+/// Audit A1.5: an upgrade healed a building to full and put its fire out, even in the middle of a raid (Repair refuses a burning building).
+#[test]
+fn an_upgrade_is_no_repair_and_no_fire_brigade() {
+    let mut w = World::new(1337, 0, 0); w.stock = [30000; N_RES]; w.cheat(3, 0, 0); w.stock = [30000; N_RES];
+    put_t(&mut w, HOUSE, 0, 14.0, 4.0); let i = w.buildings.len() - 1;
+    let max0 = battle::max_hp(HOUSE, 0);
+    w.buildings[i].hp = max0 * 0.25; w.buildings[i].burning = 45.0;
+    assert!(w.cheat(4, 0, 500), "a raid begins");
+    assert_eq!(w.upgrade(i as u32), -104, "not during a battle");
+    w.battle = None;
+    assert_eq!(w.upgrade(i as u32), -14, "not while it burns");
+    assert!(w.buildings[i].burning > 0.0 && w.buildings[i].tier == 0);
+    w.buildings[i].burning = 0.0;
+    assert_eq!(w.upgrade(i as u32), 0);
+    let max1 = battle::max_hp(HOUSE, 1);
+    assert!((w.buildings[i].hp - max1 * 0.25).abs() < 0.01, "a quarter of its strength before, a quarter after: {} of {max1}", w.buildings[i].hp);
+}
+

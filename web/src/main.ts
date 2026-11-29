@@ -2997,14 +2997,14 @@ function multiPane() {
 /** Upgrade every selected building that can be: one ordinary upgrade command each (the same ones a single click records), in index order, so replays agree. */
 function multiUpgrade() {
   const w = lv.world, plan = planUpgrade(multiSel, w.buildings_flat(), k => defs[k].maxTier, upgrade_cost_flat, Array.from(w.stocks()));
-  let done = 0, room = 0, poor = plan.poor.length; const fxAt: number[] = [];
+  let done = 0, room = 0, busy = 0, poor = plan.poor.length; const fxAt: number[] = [];
   const codes = w.upgrade_batch(Uint32Array.from(plan.go));   // (the roads are rebuilt once, not after every building)
   for (const [n, i] of plan.go.entries()) {
     const code = codes[n] ?? -1;
-    if (code === 0) { done++; commit({ op: 'upgrade', idx: i }); fxAt.push(i); } else if (code === -3) room++; else poor++;
+    if (code === 0) { done++; commit({ op: 'upgrade', idx: i }); fxAt.push(i); } else if (code === -3) room++; else if (code === -104 || code === -14) busy++; else poor++;
   }
   const f = w.buildings_flat(); for (const i of fxAt.slice(0, 6)) placedFx(f[i * STRIDE], f[i * STRIDE + 2], f[i * STRIDE + 3], true);
-  const skipped = [plan.full.length ? `${plan.full.length} already at the top` : '', room ? `${room} without room to grow` : '', poor ? `${poor} unaffordable` : ''].filter(Boolean);
+  const skipped = [plan.full.length ? `${plan.full.length} already at the top` : '', room ? `${room} without room to grow` : '', busy ? `${busy} ${lv.world.battle_active() ? 'during the battle' : 'on fire'}` : '', poor ? `${poor} unaffordable` : ''].filter(Boolean);
   if (done) { sound.upgrade(); ui.toast(skipped.length ? `${done} of ${multiSel.length} upgraded; skipped: ${skipped.join(', ')}.` : `${done} buildings upgraded.`, skipped.length ? 'info' : 'good'); }
   else { sound.error(); ui.toast(`Nothing was upgraded (${skipped.join(', ') || 'nothing selected'}).`, 'bad'); }
   afterLocalChange(); updateSelection();
@@ -3478,6 +3478,7 @@ function onAct(a: string) {
     if (code === 0) { const f = w.buildings_flat(), o = selectedIdx * 10; commit(road ? { op: 'upgrade', idx: selectedIdx, kind: 1 } : { op: 'upgrade', idx: selectedIdx }); ui.toast('Building upgraded.', 'good'); sound.upgrade(); placedFx(f[o], f[o + 2], f[o + 3], true); }
     else if (code === -3) { ui.toast('Not enough room to grow: demolish the buildings in the way (hover Upgrade to see them).', 'bad'); sound.error(); }
     else if (code === -31) { ui.toast(PLACE_ERRORS[-31], 'bad'); sound.error(); }
+    else if (code === -104 || code === -14) { ui.toast(code === -104 ? 'Not during a battle: an upgrade is no repair.' : PLACE_ERRORS[-14], 'bad'); sound.error(); }
     afterLocalChange(selectedIdx ?? undefined);
   } else if (a === 'demolish') {
     if (w.demolish(selectedIdx)) { const f = w.buildings_flat(); void f; commit({ op: 'demolish', idx: selectedIdx }); sound.demolish(); selectedIdx = null; afterLocalChange(); rig.shake(0.25); }
