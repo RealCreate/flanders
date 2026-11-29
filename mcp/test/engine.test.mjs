@@ -138,3 +138,16 @@ test('a raid can be bought off through the engine: the price is in the status, g
   for (let i = 0; i < 20 && g.world.battle_active(); i++) g.advance(1, true);
   assert.equal(g.world.battle_active(), false, 'the raiders went away');
 });
+
+test('a focus decision can be answered with any of its options, not only 0-2 (audit A2)', () => {
+  const g = new Game({ world: 'test-focus' });
+  opening(g);
+  let flat = [];
+  for (let d = 0; d < 40 && !(flat.length && flat[0] === 4); d++) { g.advance(240, false); flat = Array.from(g.world.choice_flat()); if (flat.length && flat[0] !== 4) g.act(['decide', flat[1] - 1]); }
+  assert.equal(flat[0], 4, 'a focus was proposed');
+  assert.ok(flat[1] >= 4, `${flat[1]} options`);
+  const r = g.act(['decide', flat[1] - 1]);   // the last option: turn them all down
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(g.world.choice_flat().length, 0);
+  assert.equal(g.act(['decide', 9]).ok, false);
+});
