@@ -850,6 +850,23 @@ export class UI {
     const release = () => clearTimeout(hold);
     document.addEventListener('pointerup', release, true); document.addEventListener('pointercancel', release, true); document.addEventListener('scroll', release, true);
     document.addEventListener('click', e => { if (swallow) { swallow = false; e.stopPropagation(); e.preventDefault(); } }, true);
+    // a finger has no hover for the pills either: on a touch screen the first tap on a pill shows its tooltip (and lights what makes and uses it), a second tap does
+    // what a click does (the flow sheet, the work overview), and a tap anywhere else puts the tooltip away (iOS never shows a `title`: audit L5)
+    let finger = false, tapped: HTMLElement | null = null;
+    document.addEventListener('pointerdown', e => { finger = e.pointerType === 'touch'; }, true);
+    const untap = () => { if (!tapped) return; tapped = null; this.hoverPill = -1; this.stockOff(); this.lastTip = ''; this.tip(null); $('tooltip').hidden = true; $('tooltip').dataset.from = ''; };
+    document.addEventListener('click', e => {
+      if (!finger || !document.body.classList.contains('mobile')) return;
+      const p = (e.target as HTMLElement).closest?.('.treasury .pill, .vitals .pill') as HTMLElement | null;
+      if (!p) { if (!(e.target as HTMLElement).closest?.('#tooltip')) untap(); return; }
+      if (tapped === p) { untap(); return; }   // the second tap: the pill's own action
+      e.stopPropagation(); e.preventDefault(); untap(); tapped = p;
+      const i = p.dataset.i === undefined ? -1 : Number(p.dataset.i);
+      if (i >= 0) { this.hoverPill = i; this.stockOn(i); this.tipFor(i); return; }
+      const text = p.dataset.tip || p.getAttribute('title'); if (!text) return;
+      if (p.title) { p.dataset.tip = p.title; p.removeAttribute('title'); }
+      const r = p.getBoundingClientRect(); this.tip(`<small style="color:#f3ead2">${esc(forTouch(text))}</small>`, Math.max(8, Math.min(innerWidth - 280, r.left)), r.bottom + 6); $('tooltip').dataset.from = 'title';
+    }, true);
     document.addEventListener('pointerdown', hide, true); document.addEventListener('wheel', hide, { passive: true });
   }
 
