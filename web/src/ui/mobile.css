@@ -203,3 +203,30 @@ body.tablet .workrow .pbtn, body.tablet .card.unit .btnrow:not(.tiles) .pbtn, bo
   border: 3px solid #f2d58a; box-shadow: 0 0 0 2px #0008, inset 0 0 0 2px #0008; opacity: 0; transform: scale(.35); }
 #press-ring.go { animation: press-fill .5s linear forwards; }
 @keyframes press-fill { from { opacity: .35; transform: scale(.35); } to { opacity: 1; transform: scale(1); } }
+
+/* ---- the bottom of the screen: one column per corner, stacked (audit L1, L2). stack.ts keeps --guide-h, --mm-h, --mm-w and --hint-h up to date and sets body.guide-up ---- */
+@media (orientation: portrait) {
+  /* a phone: the guide card leaves the minimap's column of buttons on the right free, the hint and the toasts stand above it */
+  body.phone #tutorial { right: 64px; }
+  body.phone.guide-up:has(#ledger) #tool-dock, body.phone.guide-up:has(#ledger) #tool-dock:not(:has(.tool-panel:not([hidden]))) { bottom: calc(var(--peek-top) + 16px + var(--guide-h, 0px)); }   /* (:has to outweigh the folded-sheet rules above) */
+  body.phone.guide-up:has(#ledger) #toasts { left: 8px; right: 64px; width: auto; bottom: calc(var(--peek-top) + 24px + var(--guide-h, 0px) + var(--hint-h, 0px)); }
+}
+@media (orientation: landscape) {
+  /* a phone on its side: the guide card beside the minimap's buttons, the toasts above it */
+  body.phone #tutorial { left: calc(max(8px, env(safe-area-inset-left)) + 56px); }
+  body.phone.guide-up:has(#ledger) #toasts { bottom: calc(16px + var(--guide-h, 0px)); }
+  /* there is not the height for the guide's text and a building tool at once: while a tool is open the card keeps its title and buttons */
+  body.phone.guide-up:has(#tool-dock .tool-panel:not([hidden])) #tutorial p { display: none; }
+  /* a tablet on its side: the guide card above the minimap, the toasts above the guide */
+  body.tablet #tutorial { bottom: calc(max(8px, env(safe-area-inset-bottom)) + 8px + var(--mm-h, 0px)); }
+  body.tablet.guide-up:has(#ledger) #toasts { bottom: calc(max(8px, env(safe-area-inset-bottom)) + 16px + var(--mm-h, 0px) + var(--guide-h, 0px)); }
+  /* the hint is centred in the space between the minimap and the side panel, not on the whole screen (it ran under the panel) */
+  body.tablet:has(#ledger) #tool-dock, body.tablet:has(#ledger) #tool-dock:not(:has(.tool-panel:not([hidden]))) { left: calc(max(8px, env(safe-area-inset-left)) + var(--mm-w, 0px) + 12px); right: calc(min(350px, 42vw) + 20px); bottom: max(8px, env(safe-area-inset-bottom)); transform: none; width: auto; max-width: none; }
+  body.tablet:has(#ledger.min) #tool-dock, body.tablet:has(#ledger.min) #tool-dock:not(:has(.tool-panel:not([hidden]))) { right: 64px; bottom: max(8px, env(safe-area-inset-bottom)); }
+}
+@media (orientation: portrait) {
+  body.tablet #tutorial { bottom: calc(max(8px, env(safe-area-inset-bottom)) + 8px + var(--mm-h, 0px)); }
+  body.tablet.guide-up:has(#ledger) #toasts { bottom: calc(max(8px, env(safe-area-inset-bottom)) + 16px + var(--mm-h, 0px) + var(--guide-h, 0px)); }
+  body.tablet:has(#ledger) #tool-dock, body.tablet:has(#ledger) #tool-dock:not(:has(.tool-panel:not([hidden]))) { left: calc(max(8px, env(safe-area-inset-left)) + var(--mm-w, 0px) + 12px); right: calc(min(340px, 42vw) + 20px); bottom: max(8px, env(safe-area-inset-bottom)); transform: none; width: auto; max-width: none; }   /* (style.css lifts it to 46dvh on narrow screens, for the desktop's bottom ledger) */
+  body.tablet:has(#ledger.min) #tool-dock, body.tablet:has(#ledger.min) #tool-dock:not(:has(.tool-panel:not([hidden]))) { right: 64px; bottom: max(8px, env(safe-area-inset-bottom)); }
+}

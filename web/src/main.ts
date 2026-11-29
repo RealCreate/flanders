@@ -73,6 +73,7 @@ import { showChoice } from './ui/choicebox';
 import { showPopulationInfo } from './ui/hudinfo';
 import { applyCmd, attackUnits, stepTo, validSavedLog } from './commands';
 import { upgradeRefusal } from './upgradetext';
+import { initStack } from './ui/stack';
 import { saveStore, migrateSave, writePending, takePending, pendingKey, type SaveData } from './savestore';
 import { replayInSlices, warmNavigationInSlices, collectInSlices } from './loader';
 import { resumeFromCheckpoint, checksum, loadCheckpoint, saveCheckpoint, deleteCheckpoint, type Checkpoint } from './checkpoint';
@@ -1875,7 +1876,7 @@ async function startGame(name: string, username: string, pve = false) {
   if (!saved && isInstalledApp()) ui.toast('Playing from the Home Screen keeps its own save. To bring a village over from the browser, save a backup there and restore it here (Settings → Data & network).', 'info');
   if (hasSavedFlag() || !lv.world.style()) applyFlag(loadFlag());
   ui.enterGame();                       // everything is ready: reveal the game
-  initMobileUi();
+  initMobileUi(); initStack();
   if (watch.review && !document.hidden) ui.openSteward();
   renderWatch();
   battleBanner();
