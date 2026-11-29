@@ -2,6 +2,7 @@
 import type { World } from './wasm/game_core.js';
 import { parseCmd } from './net/validate.ts';
 import type { Cmd, Signed } from './net/p2p.ts';
+import { tagOf } from './net/wire.ts';
 
 /** Applies a command. For `sendatk` and `sendaid` it returns the soldiers that really left (what `det_send` took out of the field), whatever the command claims; for `accept`,
  *  [the coins the buyer really paid]. */
@@ -68,8 +69,8 @@ export function applyCmd(w: World, c: Cmd): number[] | undefined {
     case 'split': w.det_split(c.idx!, Uint32Array.from(c.units ?? [])); break;
     case 'merge': w.det_merge(c.idx!, c.kind!); break;
     case 'halt': w.det_halt(c.idx!); break;
-    case 'sendatk': return Array.from(w.det_send(c.idx!));   // (the units in the command are only what the sender claims: see attackUnits)
-    case 'sendaid': return Array.from(w.det_send(c.idx!));   // our soldiers go to help an ally: they leave the field (and are counted as away until they come home)
+    case 'sendatk': return Array.from(c.to ? w.det_send_to(c.idx!, tagOf(c.to)) : w.det_send(c.idx!));   // (the units in the command are only what the sender claims: see attackUnits)
+    case 'sendaid': return Array.from(c.to ? w.det_send_to(c.idx!, tagOf(c.to)) : w.det_send(c.idx!));   // our soldiers go to help an ally: they leave the field (and are counted as that village's contingent until they come home: audit A1.4)
     case 'host': w.host_guests(c.tag ?? 0, Uint32Array.from(c.units ?? [])); break;   // the host village took an ally's soldiers in (only the host's village and its copies run this)
     case 'unhost': w.release_guests(c.tag ?? 0); break;   // ...and sent them home
     case 'recallaid': case 'ask': break;   // requests between players: they change nothing in any village
@@ -79,8 +80,9 @@ export function applyCmd(w: World, c: Cmd): number[] | undefined {
     case 'link': w.link_village(c.x ?? 0, c.y ?? 0); break;   // an invisible path chained out to another village's city
     case 'restart': w.restart(); if (c.kind === 1) w.set_reserves(0, 0); break;
     case 'return':
-      if (c.kind === 1) w.return_refused_army(Uint32Array.from(c.units ?? []));
-      else w.return_army(Uint32Array.from(c.units ?? []), Int32Array.from(c.loot ?? []));
+      // tag: the village they come back from, so only that contingent leaves `away` (audit A1.4); an older command without one settles everything, as it did
+      if (c.kind === 1) w.return_refused_army_from(c.tag ?? 0, Uint32Array.from(c.units ?? []));
+      else w.return_army_from(c.tag ?? 0, Uint32Array.from(c.units ?? []), Int32Array.from(c.loot ?? []));
       break;
     default: break; // 'refuse' has no effect on the issuer's own world
   }

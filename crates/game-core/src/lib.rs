@@ -386,6 +386,9 @@ pub struct World {
     queue: [u32; NK],
     train_prog: u32,
     away: [u32; NK],
+    /// The soldiers in `away`, by the village they went to (its tag): one entry per village, so one army coming home settles only its own (audit A1.4).
+    /// Soldiers sent without a target (the computer's villages, older commands) are in `away` only.
+    away_to: Vec<(i32, [u32; NK])>,
     battle: Option<Battle>,
     raid_warning_ticks: u32,
     raid_warning_angle: f32,
@@ -662,7 +665,7 @@ impl World {
             seed, ox, oy, tick: 0, rng: Rng(seed ^ 0x9E3779B97F4A7C15 ^ ((ox as i64 as u64) << 20) ^ (oy as i64 as u64)),
             buildings: vec![], deposits: terrain::deposits(seed), stock: [0; N_RES], population: 10, sick: 0, children: 3, elders: 0, born: 0, arrived: 0, enlisted: 0, left: 0, died: [0; 5], unburied: 0, buried: 0, graves_used: 0, devotion: 0, relations: vec![], married: vec![], last_envoy: vec![], market_sold: [0; market::MARKET_GOODS.len()], style: 0, hero: None, defer_roads: false, neutral_done: vec![], explored: vec![0; (FOG_N * FOG_N) as usize], choice: None, mood: 0, mood_until: 0, quarantine_until: 0, plague_start: 0, plague_end: 0, plague_camp: None, share_until: 0, caravans: vec![], journeys: vec![], arrivals: vec![], awaiting: vec![], delivered: vec![], treaties: vec![], warm: true, cold_days: 0, eff: 100, eff_first: 100, eff_rest: 100, jobs: 0,
             events: vec![], sites: terrain::sites(seed), flow: [0; N_RES], meal_credit: 0, emergency_tools: [0; 2], estate: estate::Estate { active: true, ..Default::default() }, ledger: ledger::Ledger::new(DEFS.len()), levels: vec![], flats: vec![], roads: vec![], road_links: vec![], road_tier: vec![], road_conn: vec![], military_tech: 0, auto_bridge: false, rally: [None; 2], vets: [0; NK], train_acc: [0; NK], last_battle_frame: vec![], wilds: wilds::Wilds::default(), realm: realm::Realm::default(),
-            army: [0; NK], queue: [0; NK], train_prog: 0, away: [0; NK], battle: None, raid_warning_ticks: 0, raid_warning_angle: 0.0, raid_warning_rf: 0.0, raid_warning_boss: false, raid_warning_name: 0, wildfires: vec![], craters: vec![], scorch: vec![], ruins: vec![], shots: vec![], terrain_ver: 0, report: vec![], report_seq: 0, report_bought: false, greed: 0, dets: vec![], next_det: 0, felled: vec![], planted: vec![], groves: vec![], ov_cache: Default::default(), march_heights: Default::default(), march_routes: Default::default(), mem_cache: Default::default(), deposit_layout: Default::default(), links: vec![], moat_water: vec![], bridges: vec![], db_want: vec![], map_ver: 0, road_sig: 0, net_base: Default::default(), link_stamp: Default::default(), ground_cache: Default::default(), height_cache: Default::default(),
+            army: [0; NK], queue: [0; NK], train_prog: 0, away: [0; NK], away_to: vec![], battle: None, raid_warning_ticks: 0, raid_warning_angle: 0.0, raid_warning_rf: 0.0, raid_warning_boss: false, raid_warning_name: 0, wildfires: vec![], craters: vec![], scorch: vec![], ruins: vec![], shots: vec![], terrain_ver: 0, report: vec![], report_seq: 0, report_bought: false, greed: 0, dets: vec![], next_det: 0, felled: vec![], planted: vec![], groves: vec![], ov_cache: Default::default(), march_heights: Default::default(), march_routes: Default::default(), mem_cache: Default::default(), deposit_layout: Default::default(), links: vec![], moat_water: vec![], bridges: vec![], db_want: vec![], map_ver: 0, road_sig: 0, net_base: Default::default(), link_stamp: Default::default(), ground_cache: Default::default(), height_cache: Default::default(),
         };
         w.stock[W as usize] = 160;
         w.stock[PL as usize] = 20;
@@ -2741,15 +2744,50 @@ impl World {
     pub fn return_army(&mut self, survivors: &[u32], loot: &[i32]) {
         let sent = self.away;
         for k in 0..NK.min(survivors.len()) { self.army[k] = self.army[k].saturating_add(survivors[k].min(sent[k])).min(ARMY_MAX); }
-        self.away = [0; NK];
+        self.away = [0; NK]; self.away_to.clear();
         let cap = self.storage_cap(); let most = cap / 100 * 35;
         for r in 0..N_RES.min(loot.len()) { self.stock[r] = Self::add_capped(self.stock[r], loot[r].clamp(0, most), cap); }
+    }
+    /// Survivors of the army that went to village `tag` come home with loot: only that village's contingent leaves `away`, every other army stays out (audit A1.4).
+    /// `tag` 0 is an older command with no target: it settles everything, as before, so an old history replays as it did.
+    pub fn return_army_from(&mut self, tag: i32, survivors: &[u32], loot: &[i32]) {
+        if tag == 0 { return self.return_army(survivors, loot); }
+        let sent = self.take_contingent(tag, &[u32::MAX; NK]);
+        for k in 0..NK { self.away[k] -= sent[k]; self.army[k] = self.army[k].saturating_add(survivors.get(k).copied().unwrap_or(0).min(sent[k])).min(ARMY_MAX); }
+        let cap = self.storage_cap(); let most = cap / 100 * 35;
+        for r in 0..N_RES.min(loot.len()) { self.stock[r] = Self::add_capped(self.stock[r], loot[r].clamp(0, most), cap); }
+    }
+    /// A refused contingent sent to village `tag` comes home (0: an older command, see `return_refused_army`).
+    pub fn return_refused_army_from(&mut self, tag: i32, counts: &[u32]) {
+        if tag == 0 { return self.return_refused_army(counts); }
+        let mut want = [0u32; NK]; for k in 0..NK.min(counts.len()) { want[k] = counts[k]; }
+        let back = self.take_contingent(tag, &want);
+        for k in 0..NK { self.away[k] -= back[k]; self.army[k] = self.army[k].saturating_add(back[k]).min(ARMY_MAX); }
+    }
+    /// Take up to `want` soldiers out of the contingent sent to `tag` (never more than is away in all), dropping the entry once it is empty.
+    fn take_contingent(&mut self, tag: i32, want: &[u32; NK]) -> [u32; NK] {
+        let mut out = [0u32; NK];
+        if let Some(i) = self.away_to.iter().position(|c| c.0 == tag) {
+            let c = &mut self.away_to[i].1;
+            for k in 0..NK { out[k] = want[k].min(c[k]).min(self.away[k]); c[k] -= out[k]; }
+            if c.iter().all(|&n| n == 0) { self.away_to.remove(i); }
+        }
+        out
+    }
+    /// A field army leaves for village `tag` (an attack or aid): like `det_send`, and its soldiers are counted as that village's contingent.
+    pub fn det_send_to(&mut self, id: u32, tag: i32) -> Vec<u32> {
+        let Some(u) = self.det_send_inner(id) else { return vec![] };
+        if tag != 0 {
+            match self.away_to.iter_mut().find(|c| c.0 == tag) { Some(c) => for k in 0..NK { c.1[k] += u[k]; }, None => self.away_to.push((tag, u)) }
+        }
+        u.to_vec()
     }
     /// A refused attack never fought. Return only that contingent and leave other deployed soldiers in the field.
     pub fn return_refused_army(&mut self, counts: &[u32]) {
         for (k, &count) in counts.iter().take(NK).enumerate() {
             let returning = count.min(self.away[k]);
             self.away[k] -= returning;
+            for c in self.away_to.iter_mut() { c.1[k] = c.1[k].min(self.away[k]); }   // (an untargeted return: no contingent may claim more than is still away)
             self.army[k] = self.army[k].saturating_add(returning).min(ARMY_MAX);
         }
     }
@@ -3456,7 +3494,7 @@ impl World {
             }),
             part(&|mix| { for d in &self.deposits { mix(d.rem as i64 as u64); mix(d.max as i64 as u64); mix(d.asleep as u64); } }),
             part(&|mix| { for pl in &self.links { mix(pl.len() as u64); for p in pl { mix(p.0.to_bits() as u64); mix(p.1.to_bits() as u64); } } }),
-            part(&|mix| { for k in 0..NK { mix(self.army[k] as u64); mix(self.queue[k] as u64); mix(self.away[k] as u64); } mix(self.military_tech as u64); mix(self.auto_bridge as u64); for r in &self.rally { match r { Some((x, y)) => { mix(1); mix(x.to_bits() as u64); mix(y.to_bits() as u64); } None => mix(0) } } for k in 0..NK { mix(self.vets[k] as u64); mix(self.train_acc[k] as u64); } }),
+            part(&|mix| { for k in 0..NK { mix(self.army[k] as u64); mix(self.queue[k] as u64); mix(self.away[k] as u64); } mix(self.away_to.len() as u64); for (t, c) in &self.away_to { mix(*t as u64); for &n in c { mix(n as u64); } } mix(self.military_tech as u64); mix(self.auto_bridge as u64); for r in &self.rally { match r { Some((x, y)) => { mix(1); mix(x.to_bits() as u64); mix(y.to_bits() as u64); } None => mix(0) } } for k in 0..NK { mix(self.vets[k] as u64); mix(self.train_acc[k] as u64); } }),
             part(&|mix| { for d in &self.dets { mix(d.id as u64); mix(d.x.to_bits() as u64); mix(d.y.to_bits() as u64); mix(d.state as u64); mix(d.wi as u64); mix(d.defend as u64); mix(d.ally as i64 as u64); mix(d.file.dispatch.to_bits() as u64); for k in 0..NK { mix(d.units[k] as u64); } for g in &d.grp { mix(g.x.to_bits() as u64); mix(g.y.to_bits() as u64); mix(g.wi as u64); mix(g.file.dispatch.to_bits() as u64); } } }),
             part(&|mix| {   // trade and diplomacy
                 for r in &self.relations { mix(r.0 as i64 as u64); mix(r.1 as i64 as u64); } for m in &self.married { mix(*m as i64 as u64); }

@@ -623,7 +623,7 @@ function connect() {
       judged(r, r.track.recheck(r.village.world, PART_NAMES, t => advanceReplica(r, t), performance.now()));   // a hash that was waiting for this command can be judged now
       if (c.op === 'sendatk' && c.to === identity.pub) defendAgainst(r, sent);
       else if (c.op === 'refuse' && c.to === identity.pub) {
-        if (returnRefusedArmy(c.units ?? [])) ui.toast('Your army returned. The village is away or already under attack.', 'info');
+        if (returnRefusedArmy(c.units ?? [], r.key)) ui.toast('Your army returned. The village is away or already under attack.', 'info');
       }
       if (c.op === 'retreat' && c.to === identity.pub && lv.world.battle_retreat(tagOf(r.key))) { commit({ op: 'retreat', from: r.key, tag: tagOf(r.key) }); ui.toast(`${r.name} calls off the attack: the raiders are running.`, 'good'); lv.afterTick(); }
       if (c.op === 'battleorder' && c.to === identity.pub) {
@@ -634,7 +634,7 @@ function connect() {
       else if (c.op === 'recallaid' && c.to === identity.pub) sendGuestsHome(r, true);
       else if (c.op === 'ask' && c.to === identity.pub) { ui.toast(`${r.name} asks you for help. Send soldiers to their village from the village list.`, 'info'); sound.alert(); }
       else if (c.op === 'host' && c.from === identity.pub) ui.toast(`${r.name} let your soldiers in. They fight beside the defenders there.`, 'good');
-      else if (c.op === 'unhost' && c.to === identity.pub) { if (returnRefusedArmy(c.units ?? [])) ui.toast(`Your soldiers are home from ${r.name}.`, 'good'); }
+      else if (c.op === 'unhost' && c.to === identity.pub) { if (returnRefusedArmy(c.units ?? [], r.key)) ui.toast(`Your soldiers are home from ${r.name}.`, 'good'); }
       if (c.op === 'raid') ui.toast(`${r.name}'s village is under attack!`, 'info');
       if (c.to === identity.pub) onTrade(r, c, sent);
     },
@@ -1495,10 +1495,10 @@ function checkArrivals() {
     const id = f[o], key = attackTargets.get(id), r = key ? rivals.get(key) : null;
     if (pendingArmyOrders.has(id) || visitOnArrival.has(id)) continue;
     if (!key || !r) { lv.world.det_halt(id); commit({ op: 'halt', idx: id }); attackTargets.delete(id); ui.toast('The village you marched on is no longer in this world.', 'info'); continue; }
-    const u = detUnits(id)!, sent = lv.world.det_send(id);
+    const u = detUnits(id)!, sent = lv.world.det_send_to(id, tagOf(key));   // (that village's contingent: see the `return` with its tag)
     if (sent.length && isAlly(key)) {   // an army that marched to an ally comes to help, not to attack: the ally decides whether to let it in (see receiveAid)
       attackTargets.delete(id);
-      if (!r.online || r.ai) { returnRefusedArmy(u); ui.toast(`${r.name} is away and cannot take your soldiers in. They come home.`, 'info'); continue; }
+      if (!r.online || r.ai) { returnRefusedArmy(u, key); ui.toast(`${r.name} is away and cannot take your soldiers in. They come home.`, 'info'); continue; }
       commit({ op: 'sendaid', idx: id, to: key, units: u }); ui.toast(`Your soldiers reach ${r.name} and wait to be let in.`, 'good');
     } else if (sent.length) {
       attackTargets.delete(id); commit({ op: 'sendatk', idx: id, to: key, units: u });
@@ -1511,10 +1511,12 @@ function checkArrivals() {
 /** Villages whose owner has left but whose village stays in the world are fought over here, on our copy of it: the fight is against their towers, walls and soldiers as they stood
  *  when they left. The battle runs a tick at a time (see `stepLocal`), and the report that ends it brings our survivors home with the loot, as with an online defender. */
 const awayFights = new Set<string>();
-function returnRefusedArmy(units: number[]) {
+/** `key`: the village they went to, so only that contingent comes home (audit A1.4). */
+function returnRefusedArmy(units: number[], key: string) {
   if (units.length > 6 || units.some(n => n < 0) || !units.some(n => n > 0)) return false;
-  lv.world.return_refused_army(Uint32Array.from(units));
-  void commit({ op: 'return', kind: 1, units });
+  const tag = tagOf(key);
+  lv.world.return_refused_army_from(tag, Uint32Array.from(units));
+  void commit({ op: 'return', kind: 1, units, tag });
   updateHud();
   return true;
 }
@@ -1524,7 +1526,7 @@ function attackAway(r: Rival, u: number[]) {
   const tech = lv.world.military_tech();
   if (r.village.world.start_raid_equipped(angle, Uint32Array.from(u), myTag(), tech)) { if (!r.ai) { awayFights.add(r.key); r.forked = true; r.sync = 'under your attack'; } r.village.afterTick(); ui.toast(r.ai ? `Your army attacks ${r.name}'s village and its defences!` : `${r.name} is away. Your army attacks their village and its defences!`, 'good'); }
   else if (r.village.world.battle_active() && r.village.world.battle_tag() === myTag() && r.village.world.battle_reinforce_equipped(myTag(), Uint32Array.from(u), tech)) { if (!r.ai) { awayFights.add(r.key); r.forked = true; r.sync = 'under your attack'; } r.village.afterTick(); ui.toast(`More of your soldiers join the fight at ${r.name}'s village.`, 'good'); }
-  else { returnRefusedArmy(u); ui.toast(`${r.name}'s village cannot be attacked just now. Your army comes home.`, 'info'); }
+  else { returnRefusedArmy(u, r.key); ui.toast(`${r.name}'s village cannot be attacked just now. Your army comes home.`, 'info'); }
 }
 
 /** A rival sent soldiers against us: start the fight in our own (authoritative) village. */
@@ -1547,8 +1549,9 @@ function onRivalReport(key: string, rep: number[]) {
   void won; void left;
   if (tag !== myTag()) return;
   const surv = rep.slice(6, 12), loot = rep.slice(12, 12 + RES.length), r = rivals.get(key);
-  lv.world.return_army(Uint32Array.from(surv), Int32Array.from(loot));
-  commit({ op: 'return', units: surv, loot });
+  const from = tagOf(key);   // only the army that went there comes home (audit A1.4)
+  lv.world.return_army_from(from, Uint32Array.from(surv), Int32Array.from(loot));
+  commit({ op: 'return', units: surv, loot, tag: from });
   const gold = loot[8];
   ui.toast(rep[1] ? `Your army was destroyed at ${r?.name ?? 'the enemy village'}.` : `Victory! Your army returns from ${r?.name ?? 'battle'} with ${gold} gold and other spoils.`, rep[1] ? 'bad' : 'good');
   updateHud();

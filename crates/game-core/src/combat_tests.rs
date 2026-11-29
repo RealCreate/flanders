@@ -473,3 +473,28 @@ fn guests_survive_a_snapshot() {
     let back = world_restore(&w.snapshot()).expect("a snapshot restores");
     assert_eq!(back.det_ally_flat(), vec![7]); assert_eq!(back.state_hash_parts(), w.state_hash_parts());
 }
+
+/// Audit A1.4: two armies out at once. The first coming home set `away` to nothing, so the second came home to an empty roll and its soldiers were lost.
+#[test]
+fn one_army_coming_home_leaves_the_others_away() {
+    let mut w = World::new(1337, 0, 0); w.army[0] = 40;
+    let a = w.det_form(&[20, 0, 0, 0, 0, 0]); let b = w.det_form(&[20, 0, 0, 0, 0, 0]);
+    assert!(a != 0 && b != 0);
+    assert_eq!(w.det_send_to(a, 7), vec![20, 0, 0, 0, 0, 0]); assert_eq!(w.det_send_to(b, 8), vec![20, 0, 0, 0, 0, 0]);
+    assert_eq!(w.away[0], 40);
+    w.return_army_from(7, &[15, 0, 0, 0, 0, 0], &[0; N_RES]);   // the first lost 5
+    assert_eq!(w.army[0], 15); assert_eq!(w.away[0], 20, "the second army is still away");
+    w.return_army_from(8, &[20, 0, 0, 0, 0, 0], &[0; N_RES]);
+    assert_eq!(w.army[0], 35, "the second army came home too");
+    assert_eq!(w.away, [0; NK]);
+    // a return can never bring home more than went to that village
+    let c = w.det_form(&[10, 0, 0, 0, 0, 0]); w.det_send_to(c, 9);
+    w.return_army_from(9, &[30, 0, 0, 0, 0, 0], &[0; N_RES]); assert_eq!(w.army[0], 35, "10 went, 10 came back");
+    // two armies to the same village fight together and come back together
+    let d = w.det_form(&[10, 0, 0, 0, 0, 0]); let e = w.det_form(&[10, 0, 0, 0, 0, 0]); w.det_send_to(d, 9); w.det_send_to(e, 9);
+    w.return_army_from(9, &[18, 0, 0, 0, 0, 0], &[0; N_RES]); assert_eq!(w.army[0], 33); assert_eq!(w.away, [0; NK]);
+    // a refused contingent comes back without touching another
+    let f = w.det_form(&[10, 0, 0, 0, 0, 0]); let g = w.det_form(&[10, 0, 0, 0, 0, 0]); w.det_send_to(f, 7); w.det_send_to(g, 8);
+    w.return_refused_army_from(7, &[10, 0, 0, 0, 0, 0]); assert_eq!(w.away[0], 10);
+    w.return_army_from(8, &[10, 0, 0, 0, 0, 0], &[0; N_RES]); assert_eq!(w.army[0], 33); assert_eq!(w.away, [0; NK]);
+}
