@@ -517,6 +517,33 @@ fn an_upgrade_is_no_repair_and_no_fire_brigade() {
     assert!((w.buildings[i].hp - max1 * 0.25).abs() < 0.01, "a quarter of its strength before, a quarter after: {} of {max1}", w.buildings[i].hp);
 }
 
+/// Audit A1.6: a dirt road caught fire like thatch and left a ruin.
+#[test]
+fn roads_do_not_burn() {
+    for t in 0..4 { assert_eq!(battle::flammability(ROAD, t), 0.0, "tier {t}"); }
+    let mut w = World::new(1337, 0, 0); w.stock = [30000; N_RES];
+    put_t(&mut w, ROAD, 0, 14.0, 4.0); let i = w.buildings.len() - 1;
+    let n = w.buildings.len();
+    w.ignite(i);
+    for _ in 0..200 { w.step(); }
+    assert_eq!(w.buildings.len(), n, "the road is still there"); assert!(w.ruins.is_empty());
+}
+
+/// Audit A1.6 / A3: a ruin forgot the bridge's geometry (aux: rebuilt bridges had no length), the options, the mode and the workers the player had set.
+#[test]
+fn a_rebuilt_building_is_the_building_that_stood_there() {
+    let mut w = World::new(1337, 0, 0); w.stock = [30000; N_RES];
+    put_t(&mut w, BRIDGE, 1, 30.0, 30.0); let b = w.buildings.len() - 1;
+    w.buildings[b].aux = 45 + 360 * 120; w.buildings[b].opts = 0b101; w.buildings[b].mode = 2; w.buildings[b].target = 3;
+    w.buildings[b].hp = 0.0; w.collect_destroyed();
+    assert_eq!(w.ruins.len(), 1); assert_eq!(w.ruins_flat().len(), 6, "the ruins seen by the client keep their layout");
+    let r = w.ruins.len() - 1;
+    assert_eq!(w.do_rebuild(r), 0);
+    let nb = w.buildings.last().unwrap();
+    assert_eq!((nb.kind, nb.tier, nb.aux, nb.opts, nb.mode, nb.target), (BRIDGE, 1, 45 + 360 * 120, 0b101, 2, 3));
+    let (_, _, len) = World::bridge_dir(nb); assert!((len - 12.0).abs() < 0.01, "the bridge keeps its 12 m span");
+}
+
 /// Audit A1.4: the armies away per village are part of a saved village, and an older snapshot (without them) still restores.
 #[test]
 fn the_armies_away_per_village_survive_a_snapshot() {

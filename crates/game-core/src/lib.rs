@@ -399,6 +399,7 @@ pub struct World {
     craters: Vec<[f32; 4]>,
     scorch: Vec<[f32; 3]>,
     ruins: Vec<[f32; 6]>,   // [x, y, r, kind, tier, rot]
+    #[serde(skip)] ruin_extra: Vec<[i32; 4]>,   // beside each ruin: the building's [aux, mode, opts, target], put back by a rebuild (audit A1.6; snapshot layout G)
     shots: Vec<[f32; 7]>,
     terrain_ver: u32,
     report: Vec<i32>,
@@ -436,7 +437,9 @@ pub struct World {
 }
 
 /// Start of every world snapshot: a name and the layout version. Bump the version when a field of the world is added, removed or changes type (a snapshot of another layout is refused).
-const AUDIT_SNAP_MAGIC: &[u8; 8] = b"FLWORLDG";   // + the armies away per target village (audit A1.4)
+const AUDIT_SNAP_MAGIC: &[u8; 8] = b"FLWORLDG";   // + the armies away per target village (audit A1.4) and what each ruin was (A1.6)
+/// What a ruin from before A1.6 remembers: nothing (no aux, no mode, no options, automatic workers).
+pub(crate) const RUIN_PLAIN: [i32; 4] = [-1, 0, 0, -1];
 const REALM_SNAP_MAGIC: &[u8; 8] = b"FLWORLDF";
 const WILDS_SNAP_MAGIC: &[u8; 8] = b"FLWORLDE";
 const RALLY_SNAP_MAGIC: &[u8; 8] = b"FLWORLDD";
@@ -458,6 +461,7 @@ pub fn world_restore(bytes: &[u8]) -> Option<World> {
     let (magic, payload) = bytes.split_at_checked(8)?;
     if magic == LEGACY_SNAP_MAGIC {
         let mut w: World = bincode::deserialize(payload).ok()?;
+        w.ruin_extra = vec![RUIN_PLAIN; w.ruins.len()];
         w.wilds = wilds::Wilds::new(w.seed);
         w.ledger.ensure_kinds(DEFS.len());
         w.moat_water = w.compute_moat_water();
@@ -472,10 +476,11 @@ pub fn world_restore(bytes: &[u8]) -> Option<World> {
     let mut realm: Option<realm::Realm> = None;
     // layout G: the armies away per target village (audit A1.4), as a length and its bytes, then a layout F body
     let mut away_to: Vec<(i32, [u32; NK])> = vec![];
+    let mut ruin_extra: Vec<[i32; 4]> = vec![];
     let (magic, payload) = if magic == AUDIT_SNAP_MAGIC {
         let (len, rest) = payload.split_at_checked(4)?;
         let (aw, rest) = rest.split_at_checked(u32::from_le_bytes(len.try_into().ok()?) as usize)?;
-        away_to = bincode::deserialize(aw).ok()?;
+        (away_to, ruin_extra) = bincode::deserialize(aw).ok()?;
         (REALM_SNAP_MAGIC as &[u8], rest)
     } else { (magic, payload) };
     let (mut w, marches) = if magic == REALM_SNAP_MAGIC || magic == WILDS_SNAP_MAGIC || magic == RALLY_SNAP_MAGIC || magic == GUESTS_SNAP_MAGIC || magic == SNAP_MAGIC || magic == SIEGE_SNAP_MAGIC || magic == EXTRAS_SNAP_MAGIC || magic == VETS_SNAP_MAGIC || magic == TOOLS_SNAP_MAGIC || magic == ESTATE_SNAP_MAGIC || magic == OBJECTIVE_SNAP_MAGIC || magic == TACTICS_SNAP_MAGIC {
@@ -535,6 +540,9 @@ pub fn world_restore(bytes: &[u8]) -> Option<World> {
     // every contingent is part of what is away, and names a village (audit A1.4)
     if away_to.iter().any(|c| c.0 == 0) || (0..NK).any(|k| away_to.iter().map(|c| c.1[k] as u64).sum::<u64>() > w.away[k] as u64) { return None; }
     w.away_to = away_to;
+    if ruin_extra.len() > w.ruins.len() { return None; }
+    ruin_extra.resize(w.ruins.len(), RUIN_PLAIN);   // (ruins from before: they remember nothing)
+    w.ruin_extra = ruin_extra;
     w.ledger.ensure_kinds(DEFS.len());
     Some(w)
 }
@@ -662,7 +670,7 @@ impl World {
     /// The whole state of the village as bytes (the caches are not in it: they are rebuilt on demand). `world_restore` turns it back into the same world, to the last bit.
     pub fn snapshot(&self) -> Vec<u8> {
         let mut v = AUDIT_SNAP_MAGIC.to_vec();
-        let aw = bincode::serialize(&self.away_to).expect("a world can be written");
+        let aw = bincode::serialize(&(&self.away_to, &self.ruin_extra)).expect("a world can be written");
         v.extend((aw.len() as u32).to_le_bytes()); v.extend(aw);
         let marches: Vec<_> = self.dets.iter().map(march::Det::save_march).collect();
         let battle = self.battle.as_ref();
@@ -679,7 +687,7 @@ impl World {
             seed, ox, oy, tick: 0, rng: Rng(seed ^ 0x9E3779B97F4A7C15 ^ ((ox as i64 as u64) << 20) ^ (oy as i64 as u64)),
             buildings: vec![], deposits: terrain::deposits(seed), stock: [0; N_RES], population: 10, sick: 0, children: 3, elders: 0, born: 0, arrived: 0, enlisted: 0, left: 0, died: [0; 5], unburied: 0, buried: 0, graves_used: 0, devotion: 0, relations: vec![], married: vec![], last_envoy: vec![], market_sold: [0; market::MARKET_GOODS.len()], style: 0, hero: None, defer_roads: false, neutral_done: vec![], explored: vec![0; (FOG_N * FOG_N) as usize], choice: None, mood: 0, mood_until: 0, quarantine_until: 0, plague_start: 0, plague_end: 0, plague_camp: None, share_until: 0, caravans: vec![], journeys: vec![], arrivals: vec![], awaiting: vec![], delivered: vec![], treaties: vec![], warm: true, cold_days: 0, eff: 100, eff_first: 100, eff_rest: 100, jobs: 0,
             events: vec![], sites: terrain::sites(seed), flow: [0; N_RES], meal_credit: 0, emergency_tools: [0; 2], estate: estate::Estate { active: true, ..Default::default() }, ledger: ledger::Ledger::new(DEFS.len()), levels: vec![], flats: vec![], roads: vec![], road_links: vec![], road_tier: vec![], road_conn: vec![], military_tech: 0, auto_bridge: false, rally: [None; 2], vets: [0; NK], train_acc: [0; NK], last_battle_frame: vec![], wilds: wilds::Wilds::default(), realm: realm::Realm::default(),
-            army: [0; NK], queue: [0; NK], train_prog: 0, away: [0; NK], away_to: vec![], battle: None, raid_warning_ticks: 0, raid_warning_angle: 0.0, raid_warning_rf: 0.0, raid_warning_boss: false, raid_warning_name: 0, wildfires: vec![], craters: vec![], scorch: vec![], ruins: vec![], shots: vec![], terrain_ver: 0, report: vec![], report_seq: 0, report_bought: false, greed: 0, dets: vec![], next_det: 0, felled: vec![], planted: vec![], groves: vec![], ov_cache: Default::default(), march_heights: Default::default(), march_routes: Default::default(), mem_cache: Default::default(), deposit_layout: Default::default(), links: vec![], moat_water: vec![], bridges: vec![], db_want: vec![], map_ver: 0, road_sig: 0, net_base: Default::default(), link_stamp: Default::default(), ground_cache: Default::default(), height_cache: Default::default(),
+            army: [0; NK], queue: [0; NK], train_prog: 0, away: [0; NK], away_to: vec![], battle: None, raid_warning_ticks: 0, raid_warning_angle: 0.0, raid_warning_rf: 0.0, raid_warning_boss: false, raid_warning_name: 0, wildfires: vec![], craters: vec![], scorch: vec![], ruins: vec![], ruin_extra: vec![], shots: vec![], terrain_ver: 0, report: vec![], report_seq: 0, report_bought: false, greed: 0, dets: vec![], next_det: 0, felled: vec![], planted: vec![], groves: vec![], ov_cache: Default::default(), march_heights: Default::default(), march_routes: Default::default(), mem_cache: Default::default(), deposit_layout: Default::default(), links: vec![], moat_water: vec![], bridges: vec![], db_want: vec![], map_ver: 0, road_sig: 0, net_base: Default::default(), link_stamp: Default::default(), ground_cache: Default::default(), height_cache: Default::default(),
         };
         w.stock[W as usize] = 160;
         w.stock[PL as usize] = 20;
@@ -3080,7 +3088,7 @@ impl World {
             }
             8 => {   // reset the terrain: remove rivers, moats and earthworks, fill the craters and clear the scorch marks
                 self.buildings.retain(|b| !is_edit(b.kind));
-                self.craters.clear(); self.scorch.clear(); self.ruins.clear(); self.levels.clear(); self.flats.clear(); self.terrain_ver += 1; self.map_ver += 1;
+                self.craters.clear(); self.scorch.clear(); self.ruins.clear(); self.ruin_extra.clear(); self.levels.clear(); self.flats.clear(); self.terrain_ver += 1; self.map_ver += 1;
                 self.after_change(); true
             }
             _ => false,
@@ -3521,7 +3529,7 @@ impl World {
                 for p in &self.planted { mix(p.0.to_bits() as u64); mix(p.1.to_bits() as u64); mix(p.2); }
                 for b in &self.bridges { for v in b { mix(v.to_bits() as u64); } }
                 for l in &self.levels { for v in l { mix(v.to_bits() as u64); } } for l in &self.flats { for v in l { mix(v.to_bits() as u64); } } for c in &self.craters { mix(c[0].to_bits() as u64); mix(c[1].to_bits() as u64); }
-                mix(self.scorch.len() as u64); mix(self.ruins.len() as u64);
+                mix(self.scorch.len() as u64); mix(self.ruins.len() as u64); for e in &self.ruin_extra { for &v in e { mix(v as u32 as u64); } }
             }),
             part(&|mix| { if let Some(bt) = &self.battle { mix(1); for u in &bt.units { mix(u.x.to_bits() as u64); mix(u.y.to_bits() as u64); mix(u.hp.to_bits() as u64); mix(u.det as u64); mix(u.soak.to_bits() as u64); mix(u.maxhp.to_bits() as u64); mix(u.boss as u64 | (u.bname as u64) << 8 | (u.phase as u64) << 16); mix(u.t1.to_bits() as u64); mix(u.t2.to_bits() as u64); } mix(bt.boss as u64 | (bt.bname as u64) << 8 | (bt.bought as u64) << 16); mix(bt.bought_t.to_bits() as u64); bt.siege.hash(mix); mix(bt.lair as i64 as u64); bt.tactics.hash(mix); if let Some(o) = bt.objective { o.hash(mix); } } }),
         ]

@@ -74,7 +74,7 @@ pub fn max_hp(kind: u8, tier: u8) -> f32 {
 
 /// How readily a building catches fire: thatch and timber burn, stone resists.
 pub fn flammability(kind: u8, tier: u8) -> f32 {
-    if is_edit(kind) { return 0.0; }
+    if is_edit(kind) || kind == ROAD { return 0.0; }   // a road is packed earth, gravel or paving: nothing on it burns (audit A1.6)
     let mat = [1.0, 0.7, 0.12, 0.06][tier.min(3) as usize];
     if kind == WALL && tier >= 2 { return 0.0; }       // stone does not burn
     if kind == GATE && tier >= 2 { return 0.04; }      // only its oak doors scorch
@@ -351,6 +351,7 @@ impl World {
             if self.buildings[i].hp <= 0.0 {
                 let b = self.buildings.remove(i);
                 self.ruins.push([b.x, b.y, DEFS[b.kind as usize].r, b.kind as f32, b.tier as f32, b.rot as f32]);
+                self.ruin_extra.push([b.aux, b.mode as i32, b.opts as i32, b.target as i32]);   // what the player set up, put back by a rebuild (audit A1.6)
                 if self.scorch.len() < 80 { self.scorch.push([b.x, b.y, DEFS[b.kind as usize].r * 1.2]); }
                 if let Some(bt) = self.battle.as_mut() { bt.bld_lost += 1; }
                 self.push_event(EV_DESTROYED, b.kind as i32, 0);
@@ -1214,11 +1215,14 @@ impl World {
         if !self.can_afford(&cost) { return -6; }
         self.pay(&cost);
         self.ruins.remove(ri);
+        let ex = if ri < self.ruin_extra.len() { self.ruin_extra.remove(ri) } else { RUIN_PLAIN };
         let fr = d.r * 0.8;
         let pad_h = if matches!(kind, WATERWHEEL | FISHING_HUT | DRAWBRIDGE) { self.placement_height(kind, x, y, rot) }
             else { [(0.0, 0.0), (fr, 0.0), (-fr, 0.0), (0.0, fr), (0.0, -fr)].iter().map(|(px, py)| self.height_at(x + px, y + py)).sum::<f32>() / 5.0 };
-        let aux = if d.req == 1 { self.nearest_deposit(x, y, d.req_arg, true).map_or(-1, |i| i as i32) } else { -1 };
-        self.buildings.push(Building { kind, tier, x, y, rot, pad_h, progress: 0, status: if d.cycle > 0 { 1 } else { 4 }, aux, staff: 0, residents: 0, hp: max_hp(kind, tier), burning: 0.0, garrison: 0, born: self.tick as u32, opts: 0, fert: FERT_MAX, mode: 0, target: -1, beff: 100 });
+        // a mine looks for its deposit again (the list may have changed); anything else gets back what it had: a bridge's span and heading, the options, the mode, the workers set
+        let aux = if d.req == 1 { self.nearest_deposit(x, y, d.req_arg, true).map_or(-1, |i| i as i32) } else { ex[0] };
+        let (mode, opts, target) = (ex[1].clamp(0, 255) as u8, ex[2].clamp(0, u16::MAX as i32) as u16, ex[3].clamp(-1, i16::MAX as i32) as i16);
+        self.buildings.push(Building { kind, tier, x, y, rot, pad_h, progress: 0, status: if d.cycle > 0 { 1 } else { 4 }, aux, staff: 0, residents: 0, hp: max_hp(kind, tier), burning: 0.0, garrison: 0, born: self.tick as u32, opts, fert: FERT_MAX, mode, target, beff: 100 });
         self.terrain_ver += 1;
         self.after_change();
         self.push_event(EV_REBUILT, kind as i32, 0);
