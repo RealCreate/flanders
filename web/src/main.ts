@@ -72,6 +72,7 @@ import { territoryOutline } from './render/border';
 import { showChoice } from './ui/choicebox';
 import { showPopulationInfo } from './ui/hudinfo';
 import { applyCmd, attackUnits, stepTo, validSavedLog } from './commands';
+import { saveStore, migrateSave, writePending, takePending, pendingKey, type SaveData } from './savestore';
 import { replayInSlices, warmNavigationInSlices, collectInSlices } from './loader';
 import { resumeFromCheckpoint, checksum, loadCheckpoint, saveCheckpoint, deleteCheckpoint, type Checkpoint } from './checkpoint';
 import type { ReplicaReplayReply, ReplicaReplayRequest } from './replica-replay.worker';
@@ -291,6 +292,7 @@ function checkpoint(force = false) {
 }
 // maps made by older generators are gone: their saved villages would not fit the new terrain, so they are removed
 try { for (const k of Object.keys(localStorage)) if (k.startsWith('flanders:save:') && !k.startsWith(`flanders:save:v${MAP_VERSION}:`)) localStorage.removeItem(k); } catch { /* storage blocked */ }
+void saveStore.keys().then(ks => { for (const k of ks) if (!k.startsWith(`flanders:save:v${MAP_VERSION}:`)) void saveStore.remove(k); });
 
 /** Record a command that was already applied to your own village: sign it, save it and tell everyone. */
 async function commit(cmd: Omit<Cmd, 'tick' | 'n'>) {
@@ -298,11 +300,11 @@ async function commit(cmd: Omit<Cmd, 'tick' | 'n'>) {
   const full: Cmd = { ...cmd, tick: Number(lv.world.tick()), n: cmdN++, ...(myEpoch > 0 ? { e: myEpoch } : {}) };
   if (isTool(cmd.op)) usedTools = true; else sharedCount++;
   const signing = identity.sign(full);
-  commitsInFlight++;
+  commitsInFlight++; unsigned.push(full);
   sendChain = sendChain.then(async () => {
     try {
       const s = await signing;
-      myLog.push(s);
+      myLog.push(s); unsigned.splice(unsigned.indexOf(full), 1);
       room?.broadcastCmd(s);
       save();
     } finally {
@@ -318,10 +320,31 @@ function save() {
   clearTimeout(saveTimer);
   saveTimer = window.setTimeout(writeSave, 400);
 }
+/** Applied to the village but not signed yet (see commit). A pagehide keeps them, with the signed commands not yet stored, for the next visit (savestore.ts). */
+const unsigned: Cmd[] = [];
+/** How many commands of myLog the save store is known to hold. */
+let storedN = 0, saveFailTold = 0;
+function saveFailed(why: string) {
+  console.warn(`Could not save your village: ${why}`);
+  const now = Date.now(); if (now - saveFailTold < 60_000) return; saveFailTold = now;
+  ui.toast('Your village could not be saved (the browser\'s storage is full or blocked). Download a backup from Settings and free some space.', 'bad');
+}
 function writeSave() {
   if (resetting || replay?.target === lv || commitsInFlight > 0) return;
-  try { localStorage.setItem(saveKey(), JSON.stringify({ site: mySite, name: myName, log: myLog, savedAt: Date.now(), tick: Number(lv.world.tick()), steward: watch.mode, paused: speed === 0, v: SYNC_PROTOCOL, rules: myRules, epoch: myEpoch, restartedAt: lastRestartAt })); } catch { /* storage full or blocked */ }
+  const d: SaveData = { site: mySite, name: myName, log: myLog.slice(), savedAt: Date.now(), tick: Number(lv.world.tick()), steward: watch.mode, paused: speed === 0, v: SYNC_PROTOCOL, rules: myRules, epoch: myEpoch, restartedAt: lastRestartAt };
+  if (saveStore.broken) {   // no IndexedDB here: the whole history in localStorage, as before
+    try { localStorage.setItem(saveKey(), JSON.stringify(d)); storedN = d.log.length; } catch (e) { saveFailed((e as Error)?.name || 'localStorage refused it'); }
+    return;
+  }
+  const key = saveKey();
+  void saveStore.write(key, d).then(ok => {
+    if (!ok) { saveFailed('IndexedDB refused the write'); return; }
+    storedN = d.log.length;
+    if (!document.hidden && storedN === myLog.length && !unsigned.length) { try { localStorage.removeItem(pendingKey(key)); } catch { /* blocked */ } }
+  });
 }
+/** The page is going away: what the store does not have yet is put where a pagehide can still write synchronously. */
+function savePending() { if (!resetting && replay?.target !== lv && lv) writePending(localStorage, saveKey(), Math.min(storedN, myLog.length), myLog, unsigned); }
 
 const siteOrigin = (i: number) => ({ x: Math.round(sites[i].x), z: Math.round(sites[i].z) });
 const claimedSites = () => new Set([...rivals.values()].map(r => r.site));
@@ -792,6 +815,8 @@ async function fullReset() {
   if (!(await ui.confirm('This deletes every saved village in this browser, in every world, and restarts from the empty map. Other players keep their own copies of your old village until they leave.', 'Delete everything', 'Reset the whole map?'))) return;
   resetting = true;
   try { for (const k of Object.keys(localStorage)) if (k.startsWith('flanders:save:')) localStorage.removeItem(k); } catch { /* blocked */ }
+  try { for (const k of Object.keys(localStorage)) if (k.startsWith('flanders:save:')) localStorage.removeItem(k); } catch { /* blocked */ }
+  for (const k of await saveStore.keys()) await saveStore.remove(k);
   await deleteCheckpoint(checkpointKey()); try { indexedDB.deleteDatabase('flanders'); } catch { /* blocked */ }
   location.reload();
 }
@@ -1768,8 +1793,16 @@ async function startGame(name: string, username: string, pve = false) {
   await warmNavigationInSlices(warm_navigation_step, seedBig, { onProgress: f => ui.progress(50 + Math.round(f * 9), 'Mapping the roads…') });
   ui.progress(60, 'Gathering your villagers…'); await nextFrame();
   // your village: restore from the last visit, or found a new one
-  let saved: { site: number; name: string; log: Signed[]; savedAt: number; tick: number; steward?: StewardMode; paused?: boolean; v?: number; rules?: string; epoch?: number; restartedAt?: number | null } | null = null;
-  try { saved = JSON.parse(localStorage.getItem(saveKey()) ?? 'null'); } catch { /* ignore */ }
+  type SavedFile = { site: number; name: string; log: Signed[]; savedAt: number; tick: number; steward?: StewardMode; paused?: boolean; v?: number; rules?: string; epoch?: number; restartedAt?: number | null };
+  let saved: SavedFile | null = null;
+  try { saved = await migrateSave(saveStore, localStorage, saveKey()) as SavedFile | null; } catch { /* ignore */ }
+  try { void navigator.storage?.persist?.(); } catch { /* not offered: the browser may clear the village under storage pressure */ }
+  let storedAtLoad = 0;
+  if (saved && Array.isArray(saved.log)) {   // commands a pagehide left unsaved, or unsigned, last time
+    const n0 = storedAtLoad = saved.log.length;
+    saved.log = await takePending<Cmd>(localStorage, saveKey(), saved.log, c => identity.sign(c));
+    if (saved.log.length > n0) console.info(`${saved.log.length - n0} commands that were not saved when the page closed were added to your history.`);
+  }
   mySite = saved && saved.site < sites.length ? saved.site : 0;
   try { myRules = rules_fingerprint(seedBig); ui.setRules(myRules); } catch { /* without a fingerprint other players cannot tell our build */ }
   const o = siteOrigin(mySite);
@@ -1777,6 +1810,7 @@ async function startGame(name: string, username: string, pve = false) {
   if (saved) {
     const entries = validSavedLog(saved.log);
     for (const s of entries) { myLog.push(s.signed); cmdN = Math.max(cmdN, s.cmd.n + 1); }
+    storedN = Math.min(storedAtLoad, myLog.length); if (myLog.length > storedN) save();   // (what a pagehide left pending goes into the store now)
     myEpoch = entries.length ? entries[0].cmd.e ?? 0 : 0; lastRestartAt = typeof saved.restartedAt === 'number' ? saved.restartedAt : null;
     sharedCount = countShared(entries);
     // Reproduce the village at its last saved tick. Wall-clock time is never owed to the simulation.
@@ -2618,7 +2652,7 @@ function startVillageWatch() {
   for (const type of ['pointerdown', 'pointermove', 'keydown', 'wheel']) {
     addEventListener(type, playerPresent, { passive: true, capture: true });
   }
-  const persist = () => { clearTimeout(saveTimer); writeSave(); checkpoint(true); for (const r of rivals.values()) saveRivalCopy(r); };
+  const persist = () => { clearTimeout(saveTimer); writeSave(); savePending(); checkpoint(true); for (const r of rivals.values()) saveRivalCopy(r); };
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { watch.observe(performance.now(), true); persist(); }
     else playerPresent();

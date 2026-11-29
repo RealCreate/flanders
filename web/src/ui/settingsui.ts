@@ -84,7 +84,7 @@ export function mountSettings(root: HTMLElement, askReload: () => void, watchOwn
     root.querySelector<HTMLElement>('#set-reload')!.hidden = false;
   }));
   const msg = (t: string) => { root.querySelector<HTMLElement>('#data-msg')!.textContent = t; };
-  root.querySelector<HTMLElement>('#data-export')!.onclick = () => { try { msg(`Backup saved (${downloadBackup()} items). Keep the file somewhere safe.`); } catch (e) { msg(`Could not save the backup: ${(e as Error).message}`); } };
+  root.querySelector<HTMLElement>('#data-export')!.onclick = async () => { try { msg(`Backup saved (${await downloadBackup()} items). Keep the file somewhere safe.`); } catch (e) { msg(`Could not save the backup: ${(e as Error).message}`); } };
   root.querySelector<HTMLElement>('#data-replay')!.onclick = () => watchOwn();
   const file = root.querySelector<HTMLInputElement>('#data-file')!;
   root.querySelector<HTMLElement>('#data-import')!.onclick = () => file.click();
