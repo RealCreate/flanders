@@ -48,7 +48,7 @@ test('unknown ops, wrong types and non-objects are refused', () => {
   for (const bad of [null, 5, 'x', [], { op: 'drop_tables', tick: 1, n: 1 }, { tick: 1, n: 1 }, { op: 'place', tick: '1', n: 1 }, { op: 'place', tick: 1.5, n: 1 }, { op: 'place', tick: -1, n: 1 }, { op: 'place', tick: 1, n: -1 }])
     assert.equal(sanitizeCmd(bad), null, JSON.stringify(bad));
 });
-test('ticks beyond the limit are refused', () => { assert.equal(ok({ op: 'hero', tick: LIMITS.maxTick + 1 }), null); assert.ok(ok({ op: 'hero', tick: LIMITS.maxTick })); });
+test('ticks must be whole and not negative, but have no fixed ceiling', () => { assert.equal(ok({ op: 'hero', tick: -1 }), null); assert.equal(ok({ op: 'hero', tick: 1.5 }), null); assert.ok(ok({ op: 'hero', tick: 1_000_000 })); });
 test('numbers must be finite and sane', () => {
   for (const f of [{ x: NaN }, { x: Infinity }, { y: 1e12 }, { angle: -Infinity }, { ax: 'a' }, { kind: 1.5 }, { idx: 2 ** 40 }, { rot: null }])
     assert.equal(ok({ op: 'march', ...f }), null, JSON.stringify(f));

@@ -32,8 +32,9 @@ export const LIMITS = {
   maxLogEntries: 40000,
   /** Most commands in one piece of history sent to fill a gap. */
   maxMoreEntries: 600,
-  /** The farthest tick a command may carry (about 7 days of play at 0.5 ticks a second). */
-  maxTick: 300_000,
+  /** How far one command of a peer's history may be from the one before it (from tick 0 for the first): about 7 days of play at 0.5 ticks a second. There is no absolute
+   *  limit on a tick: a long game passes any fixed number, and your own saved history must never be cut short by one (audit A1.1). */
+  maxLogJump: 300_000,
   /** How far ahead of what we have already seen from that player a live command may be. Stops "run the simulation 2 billion ticks" messages. */
   maxLiveJump: 6000,
   maxNumbers: 1600,
@@ -66,7 +67,7 @@ export function sanitizeCmd(raw: unknown, allowTesting = false): WireCmd | null 
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
   const r = raw as Record<string, unknown>;
   if (typeof r.op !== 'string' || !(OPS.has(r.op) || (allowTesting && TESTING.has(r.op)))) return null;
-  if (!isInt(r.tick) || r.tick < 0 || r.tick > LIMITS.maxTick) return null;
+  if (!isInt(r.tick) || r.tick < 0) return null;
   if (!isInt(r.n) || r.n < 0) return null;
   const out: WireCmd = { op: r.op as PeerOp, tick: r.tick, n: r.n };   // (a testing op is only let through for your own saved history)
   for (const f of INT_FIELDS) if (r[f] !== undefined) { if (!isInt(r[f])) return null; out[f] = r[f] as number; }
@@ -153,7 +154,7 @@ const DIGITS = /^[0-9]{1,20}$/;
 export function sanitizeHash(raw: unknown): WireHash | null {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
   const r = raw as Record<string, unknown>;
-  if (!isInt(r.tick) || r.tick < 0 || r.tick > LIMITS.maxTick || typeof r.hash !== 'string' || !DIGITS.test(r.hash)) return null;
+  if (!isInt(r.tick) || r.tick < 0 || typeof r.hash !== 'string' || !DIGITS.test(r.hash)) return null;
   let c = -1;
   if (r.c !== undefined) { if (!isInt(r.c) || r.c < 0 || r.c > 1_000_000) return null; c = r.c; }
   let p: string[] = [];
@@ -236,6 +237,7 @@ export class Sequence {
       const c = cmds[i];
       if ((c.e ?? 0) !== e || (c.op === 'restart') !== (i === 0 && e > 0)) break;
       if (i > 0 && (c.n <= n || c.tick < t)) break;
+      if (c.tick > t + LIMITS.maxLogJump) break;   // (t is 0 before the first: a history cannot open billions of ticks in)
       n = c.n; t = c.tick; out.push(c);
     }
     return out;
