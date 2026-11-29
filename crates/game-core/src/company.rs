@@ -157,7 +157,27 @@ impl World {
 
     /// Where a block of `n` soldiers of this kind can stand with its front's middle near (cx, cy) facing (fx, fy), and on how wide a front (at most `want` files): the middle moves out of
     /// anything it is in, and the front shrinks to the free width there (a street makes a column).
-    pub(crate) fn co_fit(&self, o: &Obst, cx: f32, cy: f32, fx: f32, fy: f32, want: usize, n: usize, kind: u8) -> (f32, f32, usize) {
+    pub(crate) fn co_fit(&self, o: &Obst, cx: f32, cy: f32, fx: f32, fy: f32, want: usize, n: usize, kind: u8, settle: bool) -> (f32, f32, usize) {
+        let want = want.clamp(1, CO_MAX).min(n.max(1));
+        let first = self.co_fit_at(o, cx, cy, fx, fy, want, kind);
+        if first.2 >= want || !settle { return first; }   // (on the march a block narrows through a gap and widens after it)
+        // a front that is told to stand across a row of houses stands just in front of it or just behind it, where the whole front fits, rather than as a column among the houses;
+        // only where nothing near has the room (a street) does it narrow
+        let (_, dp, _) = spacing(kind);
+        let mut best = first;
+        for k in 1..=8 {
+            for s in [1.0f32, -1.0] {
+                let d = s * k as f32 * dp;
+                let at = self.co_fit_at(o, cx + fx * d, cy + fy * d, fx, fy, want, kind);
+                if at.2 >= want { return at; }
+                if at.2 > best.2 + 2 { best = at; }
+            }
+        }
+        best
+    }
+
+    /// `co_fit` at one place: the middle out of anything it is in, and the front the free width there allows.
+    fn co_fit_at(&self, o: &Obst, cx: f32, cy: f32, fx: f32, fy: f32, want: usize, kind: u8) -> (f32, f32, usize) {
         let (sp, _, lvl) = spacing(kind);
         let (mut cx, mut cy) = (cx, cy);
         if !self.co_free(o, cx, cy, lvl) {
@@ -169,7 +189,6 @@ impl World {
                 }
             }
         }
-        let want = want.clamp(1, CO_MAX).min(n.max(1));
         let half = (want as f32 - 1.0) * 0.5 * sp;
         let (rx, ry) = (-fy, fx);
         let side = self.co_reach(o, cx, cy, rx, ry, half, lvl).min(self.co_reach(o, cx, cy, -rx, -ry, half, lvl));
@@ -238,7 +257,8 @@ impl World {
             if members.is_empty() { continue; }
             let pace = members.iter().map(|&i| crate::military::unit_stat(&b.units[i]).speed).fold(f32::MAX, f32::min) * if c.mode == FALL_BACK { 1.0 } else { 0.85 };
             let want = if c.flags & DOUBLE_RANK != 0 { (c.files as usize).div_ceil(2) } else { c.files as usize };
-            let (cx, cy, files) = self.co_fit(&o, c.cx, c.cy, c.fx, c.fy, want, members.len(), c.kind);
+            let settle = c.route.is_empty() || (c.gx - c.cx).hypot(c.gy - c.cy) < 1.0;   // (only where it comes to a stand does the front move off a row of houses)
+            let (cx, cy, files) = self.co_fit(&o, c.cx, c.cy, c.fx, c.fy, want, members.len(), c.kind, settle);
             let slots = self.co_slots(&o, cx, cy, c.fx, c.fy, files, members.len(), c.kind);
             // places go to whoever is nearest, front rank first: the ranks close up from behind as men fall
             let mut free = members.clone();
@@ -357,7 +377,7 @@ impl World {
         let (fx, fy) = (angle.cos(), angle.sin());
         let files = (files.max(1) as usize).min(CO_MAX);
         let want = if flags & DOUBLE_RANK != 0 { files.div_ceil(2) } else { files };
-        let (cx, cy, fit) = self.co_fit(&o, x, y, fx, fy, want, n, c.kind);
+        let (cx, cy, fit) = self.co_fit(&o, x, y, fx, fy, want, n, c.kind, true);
         self.co_slots(&o, cx, cy, fx, fy, fit, n, c.kind).iter().flat_map(|p| [p.0, p.1]).collect()
     }
 

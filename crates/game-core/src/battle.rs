@@ -774,8 +774,11 @@ impl World {
                 } else if d2 < 0.8 && d2 > 0.0001 {
                     let d = d2.sqrt(); let push = (0.9 - d) * 0.5;
                     let (ni, nj) = ((b.units[i].x - dx / d * push, b.units[i].y - dy / d * push), (b.units[j].x + dx / d * push, b.units[j].y + dy / d * push));
-                    if !tower_guards[i] && (b.units[i].side == 1 || !self.own_wet(&b, &wet, &cr, ni.0, ni.1)) { b.units[i].x = ni.0; b.units[i].y = ni.1; }
-                    if !tower_guards[j] && (b.units[j].side == 1 || !self.own_wet(&b, &wet, &cr, nj.0, nj.1)) { b.units[j].x = nj.0; b.units[j].y = nj.1; }
+                    // (a soldier of a formed company is never pushed into a building, wall, field or water: see company.rs)
+                    let (ki, kj) = (b.units[i].kind, b.units[j].kind);
+                    let kept = |k: usize, kind: u8, p: (f32, f32)| plan.get(k).copied().flatten().is_none() || co_obst.as_ref().is_none_or(|o| self.co_free(o, p.0, p.1, company::spacing(kind).2));
+                    if !tower_guards[i] && (b.units[i].side == 1 || !self.own_wet(&b, &wet, &cr, ni.0, ni.1)) && kept(i, ki, ni) { b.units[i].x = ni.0; b.units[i].y = ni.1; }
+                    if !tower_guards[j] && (b.units[j].side == 1 || !self.own_wet(&b, &wet, &cr, nj.0, nj.1)) && kept(j, kj, nj) { b.units[j].x = nj.0; b.units[j].y = nj.1; }
                 }
             }
         }

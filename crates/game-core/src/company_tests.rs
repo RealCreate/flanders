@@ -5,7 +5,7 @@ use crate::company::{CO_STRIDE, DOUBLE_RANK, HOLD_FIRE, SET_FLAGS};
 use crate::tactics::{AGGRESSIVE, FALL_BACK, HOLD};
 use std::f32::consts::FRAC_PI_2;
 
-/// A flat village with a standing army and a small raid far off to the east (time to form up before anyone arrives).
+/// A flat village with a standing army and a small raid far off to the west (time to form up before anyone arrives).
 fn village(army: [u32; NK]) -> World {
     let mut w = World::new(1337, 0, 0);
     assert_eq!(w.flatten(70, 6.0), 0);
@@ -16,9 +16,12 @@ fn village(army: [u32; NK]) -> World {
 
 fn hall(w: &World) -> (f32, f32) { (w.buildings[0].x, w.buildings[0].y) }
 
-/// Start the fight and let the companies be made.
+/// Start the fight (a small raid from the far west) and let the companies be made.
 fn fight(w: &mut World) {
-    assert!(w.begin_battle([2, 0, 0, 0, 0, 0], 0.0, 0));
+    assert!(w.begin_battle([2, 0, 0, 0, 0, 0], std::f32::consts::PI, 0));
+    // the raiders stand far off, so the fight lasts and nobody meets them while the companies form up and march
+    let (hx, hy) = hall(w);
+    for u in w.battle.as_mut().unwrap().units.iter_mut().filter(|u| u.side == 1) { u.x = hx - 900.0; u.y = hy; }
     w.battle_substep();
 }
 
@@ -33,8 +36,22 @@ fn members(w: &World, co: u16) -> Vec<(f32, f32)> {
 
 /// Put a company's soldiers on a clear patch of ground, in a loose crowd round (x, y).
 fn gather(w: &mut World, co: u16, x: f32, y: f32) {
+    // the nearest clear spots to a loose grid round (x, y), one each
+    let n = w.battle.as_ref().unwrap().units.iter().filter(|u| u.co == co).count();
+    let mut spots: Vec<(f32, f32)> = vec![];
+    'next: for k in 0..n {
+        let (gx, gy) = (x + (k % 6) as f32 * 1.2, y + (k / 6) as f32 * 1.2);
+        for r in 0..40 {
+            for a in 0..16 {
+                let t = a as f32 * std::f32::consts::TAU / 16.0;
+                let (px, py) = (gx + t.cos() * r as f32 * 0.6, gy + t.sin() * r as f32 * 0.6);
+                if !w.member_blocked_inner(px, py, 0) && !spots.iter().any(|s| (s.0 - px).hypot(s.1 - py) < 1.0) { spots.push((px, py)); continue 'next; }
+            }
+        }
+        panic!("no clear ground near ({x}, {y})");
+    }
     let b = w.battle.as_mut().unwrap();
-    for (k, u) in b.units.iter_mut().filter(|u| u.co == co).enumerate() { u.x = x + (k % 6) as f32 * 1.2; u.y = y + (k / 6) as f32 * 1.2; u.hx = u.x; u.hy = u.y; u.held = false; }
+    for (u, s) in b.units.iter_mut().filter(|u| u.co == co).zip(spots) { (u.x, u.y) = s; u.hx = u.x; u.hy = u.y; u.held = false; }
 }
 
 #[test]
@@ -68,10 +85,11 @@ fn a_line_ordered_through_a_row_of_houses_stands_round_them() {
     assert_eq!(preview.len(), 2 * members(&w, co).len());
     for p in preview.chunks(2) { assert!(!w.member_blocked_inner(p[0], p[1], 0), "a place in the ranks at ({:.1}, {:.1}) is inside something", p[0], p[1]); }
     assert!(w.co_order(0, co, HOLD, gx, gy, face, 26, 0));
-    for _ in 0..80 { w.battle_substep(); }
+    for _ in 0..160 { w.battle_substep(); }
     let at = members(&w, co);
     for &(x, y) in &at { assert!(!w.member_blocked_inner(x, y, 0), "a soldier stands inside a house at ({x:.1}, {y:.1})"); }
-    let near = at.iter().filter(|p| (p.0 - gx).hypot(p.1 - gy) < 14.0).count();
+    // along the line (it is about 30 wide), just in front of or behind the houses
+    let near = at.iter().filter(|p| (p.0 - gx).abs() < 20.0 && (p.1 - gy).abs() < 12.0).count();
     assert!(near * 10 >= at.len() * 9, "the company formed up at its point: {near} of {}", at.len());
 }
 
@@ -80,22 +98,29 @@ fn a_narrow_street_turns_the_block_into_a_column_and_nobody_walks_through_a_hous
     let mut w = village([24, 0, 0, 0, 0, 0]);
     let (hx, hy) = hall(&w);
     let r = solid_radius(HOUSE, 0);
-    let (sx, sy) = (hx, hy - 26.0);
+    let (sx, sy) = (hx + 40.0, hy);   // (out in the open, well away from the hall)
     for k in -3..=3 { put_t(&mut w, HOUSE, 0, sx - r - 1.7, sy + k as f32 * r * 1.6); put_t(&mut w, HOUSE, 0, sx + r + 1.7, sy + k as f32 * r * 1.6); }
     fight(&mut w);
     let o = w.obst();
-    let (_, _, files) = w.co_fit(&o, sx, sy, 0.0, -1.0, 12, 24, 0);
+    let (_, _, files) = w.co_fit(&o, sx, sy, 0.0, -1.0, 12, 24, 0, false);
     assert!(files <= 3, "a street 3.4 wide takes a front of {files}");
-    let (_, _, open) = w.co_fit(&o, hx + 30.0, hy - 26.0, 0.0, -1.0, 12, 24, 0);
+    let (_, _, open) = w.co_fit(&o, hx - 40.0, hy, 0.0, -1.0, 12, 24, 0, false);
     assert_eq!(open, 12, "the open field takes the whole front");
     // march up the street from the south end to beyond the north end
     let co = company(&w, 0, 0);
-    gather(&mut w, co, sx - 3.0, sy + 3.0 * r * 1.6 + 8.0);
-    assert!(w.co_order(0, co, HOLD, sx, sy - 3.0 * r * 1.6 - 10.0, -FRAC_PI_2, 12, 0));
-    for _ in 0..200 {
+    // they start on open ground south of the street (clear of the hall and the houses) and march to beyond its north end
+    let start = (sx - 3.0, sy + 3.0 * r * 1.6 + r + 6.0);
+    gather(&mut w, co, start.0, start.1);
+    for (x, y) in members(&w, co) { assert!(!w.member_blocked_inner(x, y, 0), "the test puts nobody inside anything: ({x:.1}, {y:.1})"); }
+    let goal = (sx, sy - 3.0 * r * 1.6 - r - 10.0);
+    assert!(w.co_order(0, co, HOLD, goal.0, goal.1, -FRAC_PI_2, 12, 0));
+    for _ in 0..480 {
         w.battle_substep();
         for (x, y) in members(&w, co) { assert!(!w.member_blocked_inner(x, y, 0), "a soldier walked into a house at ({x:.1}, {y:.1})"); }
     }
+    // it got there, by the street or round the end of the row: whichever way the paths go
+    let there = members(&w, co).iter().filter(|p| (p.0 - goal.0).hypot(p.1 - goal.1) < 12.0).count();
+    assert!(there * 10 >= members(&w, co).len() * 9, "the company reached its goal: {there} of {}", members(&w, co).len());
 }
 
 #[test]
@@ -104,7 +129,7 @@ fn double_rank_halves_the_front_and_doubles_the_depth() {
     let (hx, hy) = hall(&w);
     fight(&mut w);
     let co = company(&w, 0, 0);
-    let depth = |p: &[f32]| p.chunks(2).map(|q| hy - 30.0 - q[1]).fold(f32::MIN, f32::max).abs();
+    let depth = |p: &[f32]| p.chunks(2).map(|q| q[1] - (hy - 30.0)).fold(f32::MIN, f32::max);   // (facing north, the ranks behind stand to the south)
     let width = |p: &[f32]| { let xs: Vec<f32> = p.chunks(2).map(|q| q[0]).collect(); xs.iter().cloned().fold(f32::MIN, f32::max) - xs.iter().cloned().fold(f32::MAX, f32::min) };
     let (one, two) = (w.co_preview(co, hx + 40.0, hy - 30.0, -FRAC_PI_2, 10, 0), w.co_preview(co, hx + 40.0, hy - 30.0, -FRAC_PI_2, 10, DOUBLE_RANK));
     assert!(width(&two) < width(&one) * 0.6 && depth(&two) > depth(&one) * 1.5, "one {:.1}x{:.1}, two {:.1}x{:.1}", width(&one), depth(&one), width(&two), depth(&two));
