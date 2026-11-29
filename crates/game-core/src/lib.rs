@@ -2234,6 +2234,7 @@ impl World {
     pub fn choose(&mut self, opt: u8) -> i32 {
         let Some((kind, _)) = self.choice else { return -1 };
         if opt as u32 >= self.choice_options() { return -1; }
+        if kind == CH_WINTER && opt == 0 && self.stock[W as usize] >= self.storage_cap() { return -8; }   // the woodpile is full: 60 coins would buy nothing (audit A1.10)
         let cost = self.choice_cost(opt); let mut i = 0;
         while i + 1 < cost.len() { if self.stock[cost[i] as usize] < cost[i + 1] { return -6; } i += 2; }
         i = 0; while i + 1 < cost.len() { self.stock[cost[i] as usize] -= cost[i + 1]; i += 2; }

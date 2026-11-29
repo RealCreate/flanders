@@ -102,3 +102,12 @@ fn a1_10_rebuilding_an_iron_mine_costs_its_tools_too() {
     let c = World::rebuild_cost(k, 2);
     assert!(c.iter().any(|&(r, n)| r == TL && n > 0), "{c:?}");
 }
+
+/// A1.10: buying winter firewood with the stores already full charged 60 gold for nothing.
+#[test]
+fn a1_10_no_firewood_bought_into_full_stores() {
+    let mut w = rich(); let cap = w.storage_cap();
+    w.choice = Some((CH_WINTER, w.tick)); w.stock[W as usize] = cap; let gold = w.stock[GD as usize];
+    assert!(w.choose(0) < 0, "refused"); assert_eq!(w.stock[GD as usize], gold, "nothing paid");
+    assert!(w.choice.is_some(), "the decision is still open");
+}

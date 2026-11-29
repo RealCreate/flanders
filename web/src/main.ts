@@ -860,7 +860,7 @@ function doCheat(action: number, a: number, b: number) {
 // ---------- trade and treaties ----------
 const doDecide = (option: number) => {
   const code = lv.world.choose(option);
-  if (code === 0) { commit({ op: 'choose', kind: option }); sound.click(); afterLocalChange(); } else ui.toast(code === -6 ? 'You cannot afford that.' : 'Cannot do that.', 'bad');
+  if (code === 0) { commit({ op: 'choose', kind: option }); sound.click(); afterLocalChange(); } else ui.toast(code === -6 ? 'You cannot afford that.' : code === -8 ? 'The woodpile is already full: there is nowhere to put more firewood.' : 'Cannot do that.', 'bad');
 };
 
 /** Another village is dealing with us: take the goods they sent, settle a caravan we sent, or answer a treaty (agreeing to a pact or peace costs us nothing). */
