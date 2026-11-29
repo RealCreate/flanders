@@ -2,6 +2,9 @@
 use wasm_bindgen::prelude::*;
 
 mod battle;
+mod company;
+#[cfg(test)]
+mod company_tests;
 pub mod ai;
 #[cfg(test)]
 mod ai_tests;
@@ -441,6 +444,7 @@ pub struct World {
 }
 
 /// Start of every world snapshot: a name and the layout version. Bump the version when a field of the world is added, removed or changes type (a snapshot of another layout is refused).
+const COMPANY_SNAP_MAGIC: &[u8; 8] = b"FLWORLDH";   // + the battle's companies and which soldier stands in which (company.rs)
 const AUDIT_SNAP_MAGIC: &[u8; 8] = b"FLWORLDG";   // + the armies away per target village (audit A1.4) and what each ruin was (A1.6)
 /// What a ruin from before A1.6 remembers: nothing (no aux, no mode, no options, automatic workers).
 pub(crate) const RUIN_PLAIN: [i32; 4] = [-1, 0, 0, -1];
@@ -482,6 +486,15 @@ pub fn world_restore(bytes: &[u8]) -> Option<World> {
     // layout G: a layout F body, then a block with the armies away per target village and what each ruin was (audit A1.4, A1.6), then the block's length
     let mut away_to: Vec<(i32, [u32; NK])> = vec![];
     let mut ruin_extra: Vec<[i32; 4]> = vec![];
+    // layout H: a layout G body, then a block with the battle's companies and each soldier's company, then that block's length
+    type CompanyState = Option<(Vec<company::Company>, Vec<u16>)>;
+    let mut companies: CompanyState = None;
+    let (magic, payload) = if magic == COMPANY_SNAP_MAGIC {
+        let (rest, len) = payload.split_at_checked(payload.len().checked_sub(4)?)?;
+        let (body, h) = rest.split_at_checked(rest.len().checked_sub(u32::from_le_bytes(len.try_into().ok()?) as usize)?)?;
+        companies = bincode::deserialize(h).ok()?;
+        (AUDIT_SNAP_MAGIC as &[u8], body)
+    } else { (magic, payload) };
     let (magic, payload) = if magic == AUDIT_SNAP_MAGIC {
         let (rest, len) = payload.split_at_checked(payload.len().checked_sub(4)?)?;
         let (body, g) = rest.split_at_checked(rest.len().checked_sub(u32::from_le_bytes(len.try_into().ok()?) as usize)?)?;
@@ -548,6 +561,13 @@ pub fn world_restore(bytes: &[u8]) -> Option<World> {
     if ruin_extra.len() > w.ruins.len() { return None; }
     ruin_extra.resize(w.ruins.len(), RUIN_PLAIN);   // (ruins from before: they remember nothing)
     w.ruin_extra = ruin_extra;
+    if companies.is_some() && w.battle.is_none() { return None; }
+    if let (Some((cos, of)), Some(b)) = (companies, w.battle.as_mut()) {
+        if of.len() != b.units.len() || of.iter().any(|&k| k as usize > cos.len()) || cos.len() > 4096
+            || cos.iter().any(|c| c.kind > 3 || c.side > 1 || c.route.len() > 64 || ![c.gx, c.gy, c.gfx, c.gfy, c.cx, c.cy, c.fx, c.fy, c.calm, c.waited].iter().all(|v| v.is_finite()) || c.route.iter().flatten().any(|v| !v.is_finite())) { return None; }
+        for (u, k) in b.units.iter_mut().zip(of) { u.co = k; }
+        b.tactics.companies = cos;
+    }
     if !w.restorable() { return None; }
     w.ledger.ensure_kinds(DEFS.len());
     Some(w)
@@ -695,7 +715,7 @@ fn demolition_refund(kind: u8) -> impl Iterator<Item = Amount> {
 impl World {
     /// The whole state of the village as bytes (the caches are not in it: they are rebuilt on demand). `world_restore` turns it back into the same world, to the last bit.
     pub fn snapshot(&self) -> Vec<u8> {
-        let mut v = AUDIT_SNAP_MAGIC.to_vec();
+        let mut v = COMPANY_SNAP_MAGIC.to_vec();
         let marches: Vec<_> = self.dets.iter().map(march::Det::save_march).collect();
         let battle = self.battle.as_ref();
         let tactical_state = (self, marches, self.military_tech, self.auto_bridge, battle.map(|b| &b.tactics));
@@ -705,6 +725,10 @@ impl World {
         // layout G: a layout F body, then the armies away per village and what each ruin was (audit A1.4, A1.6), then that block's length
         let g = bincode::serialize(&(&self.away_to, &self.ruin_extra)).expect("a world can be written");
         v.extend(&g); v.extend((g.len() as u32).to_le_bytes());
+        // layout H: then the battle's companies and each soldier's company, then that block's length
+        let companies = battle.map(|b| (&b.tactics.companies, b.units.iter().map(|u| u.co).collect::<Vec<u16>>()));
+        let h = bincode::serialize(&companies).expect("a world can be written");
+        v.extend(&h); v.extend((h.len() as u32).to_le_bytes());
         v
     }
 
@@ -3575,7 +3599,7 @@ impl World {
                 for l in &self.levels { for v in l { mix(v.to_bits() as u64); } } for l in &self.flats { for v in l { mix(v.to_bits() as u64); } } for c in &self.craters { mix(c[0].to_bits() as u64); mix(c[1].to_bits() as u64); }
                 mix(self.scorch.len() as u64); mix(self.ruins.len() as u64); for e in &self.ruin_extra { for &v in e { mix(v as u32 as u64); } }
             }),
-            part(&|mix| { if let Some(bt) = &self.battle { mix(1); for u in &bt.units { mix(u.x.to_bits() as u64); mix(u.y.to_bits() as u64); mix(u.hp.to_bits() as u64); mix(u.det as u64); mix(u.soak.to_bits() as u64); mix(u.maxhp.to_bits() as u64); mix(u.boss as u64 | (u.bname as u64) << 8 | (u.phase as u64) << 16); mix(u.t1.to_bits() as u64); mix(u.t2.to_bits() as u64); } mix(bt.boss as u64 | (bt.bname as u64) << 8 | (bt.bought as u64) << 16); mix(bt.bought_t.to_bits() as u64); bt.siege.hash(mix); mix(bt.lair as i64 as u64); bt.tactics.hash(mix); if let Some(o) = bt.objective { o.hash(mix); } } }),
+            part(&|mix| { if let Some(bt) = &self.battle { mix(1); for u in &bt.units { mix(u.x.to_bits() as u64); mix(u.y.to_bits() as u64); mix(u.hp.to_bits() as u64); mix(u.det as u64); mix(u.soak.to_bits() as u64); mix(u.maxhp.to_bits() as u64); mix(u.boss as u64 | (u.bname as u64) << 8 | (u.phase as u64) << 16); mix(u.t1.to_bits() as u64); mix(u.t2.to_bits() as u64); mix(u.co as u64); } mix(bt.boss as u64 | (bt.bname as u64) << 8 | (bt.bought as u64) << 16); mix(bt.bought_t.to_bits() as u64); bt.siege.hash(mix); mix(bt.lair as i64 as u64); bt.tactics.hash(mix); if let Some(o) = bt.objective { o.hash(mix); } } }),
         ]
     }
 

@@ -180,6 +180,16 @@ export class Game {
     return { armies: out, places };
   }
 
+  /** The fight at home, if there is one: its companies [id, side (0 ours, 1 the attackers), kind, soldiers, dx, dy, mode, flags, stance, health %], and the troop groups' orders
+   *  (infantry, archers, knights, siege). Companies are blocks of up to 30 soldiers of one kind that can be ordered one by one (see the `company` action). */
+  battle() {
+    const w = this.world;
+    if (!w.battle_active()) return { on: 0 };
+    const c = w.battle_companies_flat(), cos = [];
+    for (let i = 0; i + 17 <= c.length; i += 17) { if (!(c[i + 4] > 0)) continue; const [x, y] = this.rel(c[i + 5], c[i + 6]); cos.push([c[i], c[i + 1], c[i + 2], c[i + 4], x, y, c[i + 10], c[i + 11], c[i + 12], Math.round(c[i + 15] * 100)]); }
+    return { on: 1, t: Math.round(w.battle_time()), groups: Array.from(w.battle_orders(0)), companies: cos };
+  }
+
   /** What each resource is worth in coins now. */
   prices() { return Array.from(this.world.prices()).map(p => p / 100); }
 
@@ -255,6 +265,16 @@ export class Game {
       case 'recall': { if (!isInt(idx)) return fail('bad arguments'); const c = w.det_recall(idx); return c === 0 ? logged({ ok: true }, ['recall', idx]) : fail('no such army'); }
       case 'defend': { if (!isInt(idx)) return fail('bad arguments'); const c = w.det_defend(idx); return c === 0 ? logged({ ok: true }, ['defend', idx]) : fail(c === -10 ? 'there is no fight to join' : c === -1 ? 'no such army' : 'it cannot get there (code ' + c + ')'); }
       case 'visit': { if (!isInt(idx)) return fail('bad arguments'); const c = w.visit_neutral(idx); return c >= 0 ? logged({ ok: true, kind: c }, ['visit', idx]) : fail(c === -1 ? 'no such army' : c === -2 ? 'not close enough to a place' : c === -4 ? 'a fight is already on' : 'already visited'); }
+      case 'order': {   // a troop group's order: group 0 infantry, 1 archers, 2 knights, 3 siege, 4 all; mode 0 clear, 1 hold, 2 attack, 3 fall back, 4 flank (these four at dx, dy), 5 aggressive, 6 defensive
+        const [, group, mode, dx = 0, dy = 0] = a;
+        if (![group, mode, dx, dy].every(isInt) || group < 0 || group > 4 || mode < 0 || mode > 6 || Math.abs(dx) > 1100 || Math.abs(dy) > 1100) return fail('bad arguments');
+        return w.battle_order(0, group, mode, this.origin.x + dx, this.origin.z + dy) ? logged({ ok: true }, ['order', group, mode, dx, dy]) : fail('no fight at home, or the order is not allowed');
+      }
+      case 'company': {   // one company: mode 0 clear, 1 march to dx, dy and hold there, 2 attack there, 3 fall back there, 5 aggressive, 6 defensive, 8 only set flags; face in degrees (0 east, 90 south); files 1-30; flags 1 hold fire + 2 double rank
+        const [, co, mode, dx = 0, dy = 0, face = 0, files = 10, flags = 0] = a;
+        if (![co, mode, dx, dy, face, files, flags].every(isInt) || Math.abs(dx) > 1100 || Math.abs(dy) > 1100 || files < 0 || files > 30 || flags < 0 || flags > 3) return fail('bad arguments');
+        return w.co_order(0, co, mode, this.origin.x + dx, this.origin.z + dy, face * Math.PI / 180, files, flags) ? logged({ ok: true }, ['company', co, mode, dx, dy, face, files, flags]) : fail('no such company of ours, no fight, or the order is not allowed');
+      }
       case 'bribe': { const c = w.bribe(); return c === 0 ? logged({ ok: true }, ['bribe']) : fail(c === -6 ? 'not enough gold: ' + w.bribe_price() + ' wanted' : 'they cannot be bought off now (no bandit raid, it has begun, or the boss refuses)'); }
       case 'decide': { const ch = Array.from(w.choice_flat()); if (!ch.length) return fail('no decision waiting'); if (!isInt(idx) || idx < 0 || idx >= ch[1]) return fail(`options are 0 to ${ch[1] - 1}`); const c = w.choose(idx); return c === 0 ? logged({ ok: true }, ['decide', idx]) : fail(c === -6 ? 'cannot afford that option' : c === -8 ? 'the woodpile is already full' : 'cannot choose that'); }   // (a focus has up to five options: audit A2)
       default: return fail('unknown action ' + String(op));

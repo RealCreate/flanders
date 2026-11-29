@@ -92,3 +92,27 @@ test('research, bridge policy and battle orders replay and checkpoint in a runni
   assert.ok(r.advanceTo(25).reached);
   assert.equal(resumed.state_hash(), r.world.state_hash());
 });
+
+test('company orders replay alike on every copy and survive a checkpoint in the middle of the march', () => {
+  const cmds = [
+    { op: 'cheat', kind: 3 },
+    { op: 'cheat', kind: 2, x: 0, y: 24 },   // (24 spearmen for the defence)
+    { op: 'raid', tag: 25, units: [8, 3, 0, 2, 0, 0], tech: 0 },
+    { op: 'battleorder', idx: 2, kind: 5 },   // a stance passes now (it was dropped by other players before)
+    { op: 'coorder', idx: 4, kind: 1, x: 12, y: -20, angle: -1.5, rot: 10 | (2 << 8) },   // our spearmen: there, facing north, double rank
+    { op: 'coorder', idx: 1, kind: 2, x: 0, y: 0, angle: 3.1, rot: 8, tag: 25 },          // the attacker's spearmen attack the hall
+    { op: 'coorder', idx: 4, kind: 8, rot: 1 << 8 },                                    // flags only: hold fire instead of double rank
+  ].map((cmd, tick) => ({ ...cmd, tick: tick < 3 ? tick : tick + 2, n: tick }));
+  const a = new Replay(source(cmds), 40), b = new Replay(source(cmds), 40);
+  assert.ok(a.advanceTo(12).reached);
+  const cos = Array.from(a.world.battle_companies_flat()), co = k => cos.slice((k - 1) * 17, k * 17);
+  assert.ok(cos.length >= 4 * 17, 'the attackers and our spearmen stand in companies');
+  assert.deepEqual([co(4)[1], co(4)[2], co(4)[10], co(4)[11]], [0, 0, 1, 1], 'our spearmen hold, with only the hold-fire flag left');
+  assert.deepEqual([co(1)[1], co(1)[10]], [1, 2], 'the attacker’s order for its own company');
+  const resumed = world_restore(a.world.snapshot());
+  assert.ok(resumed);
+  while (resumed.tick() < 40n) resumed.step();
+  assert.ok(a.advanceTo(40).reached && b.advanceTo(40).reached);
+  assert.equal(b.world.state_hash(), a.world.state_hash(), 'two copies given the same orders stay alike');
+  assert.equal(resumed.state_hash(), a.world.state_hash(), 'and so does one restored from a checkpoint');
+});

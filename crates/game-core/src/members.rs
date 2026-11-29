@@ -27,7 +27,7 @@ fn bucket(v: f32) -> i32 { (v / 12.0).floor() as i32 }
 /// The room a soldier on foot takes up, and how much more an engine or rider needs (the "engine-width layer": clear of buildings, walls and fields by this much).
 pub const FOOT_MARGIN: f32 = 0.3;
 pub const ENGINE_MARGIN: f32 = 1.6;
-fn margin(lvl: u8) -> f32 { if lvl >= 3 { ENGINE_MARGIN } else { FOOT_MARGIN } }
+pub(crate) fn margin(lvl: u8) -> f32 { if lvl >= 3 { ENGINE_MARGIN } else { FOOT_MARGIN } }
 
 fn seg_dist(px: f32, py: f32, ax: f32, ay: f32, bx: f32, by: f32) -> f32 {
     let (dx, dy) = (bx - ax, by - ay); let l2 = (dx * dx + dy * dy).max(1e-6);
@@ -98,7 +98,7 @@ impl World {
         o
     }
 
-    fn blocked_with(&self, o: &Obst, x: f32, y: f32, m: f32) -> bool {
+    pub(crate) fn blocked_with(&self, o: &Obst, x: f32, y: f32, m: f32) -> bool {
         !o.solid_clear((x, y), (x, y), m) || self.member_wet(o, x, y)
     }
 

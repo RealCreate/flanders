@@ -21,6 +21,7 @@ export function applyCmd(w: World, c: Cmd): number[] | undefined {
     case 'research': w.military_research(c.kind!); break;
     case 'armybridge': w.army_set_bridge_shortcuts(c.kind === 1); break;
     case 'battleorder': if (!c.to) w.battle_order(c.tag ?? 0, c.idx!, c.kind!, c.x ?? 0, c.y ?? 0); break;
+    case 'coorder': if (!c.to) w.co_order(c.tag ?? 0, c.idx!, c.kind!, c.x ?? 0, c.y ?? 0, c.angle ?? 0, (c.rot ?? 0) & 255, (c.rot ?? 0) >> 8); break;   // one company's order: rot holds the files and, times 256, the flags
     case 'cheat': w.cheat(c.kind ?? 0, c.x ?? 0, c.y ?? 0); break;
     case 'repair': w.repair(c.idx!); break;
     case 'garrison': w.garrison_set(c.idx!, c.kind ?? 0); break;

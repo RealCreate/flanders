@@ -40,7 +40,7 @@ fn no_command_panics_on_hostile_arguments() {
         let mut r = Rng(0x9E37_79B9_7F4A_7C15 ^ seed.wrapping_mul(0x1234_5678_9ABC_DEF1));
         let mut w = village();
         for round in 0..4000 {
-            let op = r.next() % 47; if std::env::var("TRACE").is_ok() { eprintln!("seed {seed} round {round} op {op}"); }
+            let op = r.next() % 48; if std::env::var("TRACE").is_ok() { eprintln!("seed {seed} round {round} op {op}"); }
             let t0 = std::time::Instant::now();
             match op {
                 0 => { w.place(r.b(), r.i(), r.i(), r.b()); }
@@ -88,6 +88,13 @@ fn no_command_panics_on_hostile_arguments() {
                 42 => { let hh = r.f(); w.level_ground(r.i(), r.i(), r.i(), hh); let _ = w.level_check(r.i(), r.i(), r.i(), r.f()); let _ = w.level_target(r.i(), r.i(), r.i(), f32::NAN); let _ = w.level_check(r.i(), r.i(), 6, -1.0e30); w.flatten(r.u(), r.f()); }
                 46 => { let tag = r.i(); if r.next() % 2 == 0 { w.rel_add(tag, 90); w.treaty_set(tag, 1, 30); w.treaty_set(tag, 2, 30); } if r.next() % 3 == 0 { w.host_guests(tag, &r.units()); } else { let _ = w.release_guests(tag); let _ = w.det_ally_flat(); } }
                 45 => { if r.next() % 3 == 0 { w.cheat(4, r.i().clamp(0, 600), r.i().clamp(0, 1000)); } w.bribe(); let _ = (w.bribe_price(), w.bribe_greed(), w.last_report_bought()); }
+                47 => {   // battle orders, for a troop group and for one company (a fight is started now and then so that they have something to act on)
+                    if r.next() % 4 == 0 { w.cheat(4, r.i().clamp(0, 600), r.i().clamp(0, 1000)); }
+                    w.battle_order(r.i(), r.b(), r.b(), r.f(), r.f());
+                    let co = r.pick(&[0u16, 1, 2, 3, 7, 30, 600, u16::MAX]);
+                    w.co_order(r.i(), co, r.b(), r.f(), r.f(), r.f(), r.b(), r.b());
+                    let _ = (w.co_preview(co, r.f(), r.f(), r.f(), r.b(), r.b()), w.battle_companies_flat(), w.battle_unit_companies(), w.company_route(co));
+                }
                 _ => { let n = r.pick(&[1, 2, 5]); for _ in 0..n { w.step(); } }
             }
             if t0.elapsed().as_millis() > 5000 { eprintln!("SLOW op {op} seed {seed} round {round}: {:?}", t0.elapsed()); }

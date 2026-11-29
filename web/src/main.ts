@@ -18,6 +18,7 @@ import * as THREE from 'three';
 import init, { World, Ai, effect_radii, flammability_of, upgrade_cost_flat, road_resurface_cost_flat, village_sites, tunnels_flat, footprint_of, door_info, warm_navigation_step, world_restore, terrain_land_rows, trees_in_rows, trees_in_row_count, state_hash_part_names, rules_fingerprint, ledger_extra_names, military_upgrades } from './wasm/game_core.js';
 import { icon, unitIcon, type IconName } from './ui/icons';
 import { CommandScreen } from './ui/commandscreen';
+import { CompanyControl, type CoBattle, type CoOrder } from './companyui';
 import { parseLedger, steadyRate, EXTRA_INFO, fmtRate } from './flowrate';
 import { parseRows, parseTotals, stepWant, parseProductionProblems, productionProblemText } from './workview';
 import { HighlightState, addCatalogKinds, stockSources, mergeSources, summarize, kindLine, tierText, STRIDE, ST_WAIT, ST_EXHAUSTED, ST_FULL, ST_RESERVE } from './stockhighlight';
@@ -248,6 +249,7 @@ function perTick<T>(read: (w: World) => T) {
   };
 }
 const battleUnits = perTick(w => w.battle_units_flat());
+const detsNow = perTick(w => w.det_flat());
 const depositsNow = perTick(w => ({ flat: w.deposits_flat(), asleep: w.deposits_asleep() }));
 const buildingsNow = perTick(w => w.buildings_flat());
 /** What the minimap last drew of each village (see mapV in the frame loop). */
@@ -256,6 +258,8 @@ const mapCache = new WeakMap<Village, { f: Float32Array; color: string; name: st
 const exploredNow = (() => { const cache = new WeakMap<World, { tick: bigint; v: Uint8Array }>(); return (w: World) => { const t = w.tick(), c = cache.get(w); if (c && c.tick === t) return c.v; const v = w.explored_flat(); cache.set(w, { tick: t, v }); return v; }; })();
 const hallLabels = new Map<string, HTMLElement>();
 let pathLine!: PathLine;
+/** Ordering the companies of a battle about (companyui.ts). */
+let coCtl!: CompanyControl;
 let selectedDet: number | null = null;
 let selectedRuin: number | null = null;
 const attackTargets = new Map<number, string>();   // field army id -> the rival it is marching on
@@ -479,7 +483,7 @@ function advanceReplica(r: Rival, tick: number): boolean {
 /** Bring the scenes of other villages up to date after their commands: at most every 400 ms per village, and their ground at most once a second. */
 /** Rival commands that change nothing syncFull rebuilds (trade, diplomacy, armies on the move, training, research): the per-tick afterTick() covers what they
  *  do show. Any op not listed here (including new ones) still gets the full rebuild. */
-const LIGHT_OPS: ReadonlySet<string> = new Set(['accept', 'arrive', 'ask', 'attack', 'battleorder', 'bribe', 'buy', 'caravan', 'carhome', 'choose', 'envoy', 'form', 'goods', 'halt', 'journey', 'march', 'marriage', 'merge', 'raid', 'rally', 'recall', 'recallaid', 'reinforce', 'research', 'reserve', 'retreat', 'return', 'sendaid', 'sendatk', 'split', 'train', 'treaty', 'turnback', 'untrain', 'visit', 'war', 'wild', 'realm', 'workers']);
+const LIGHT_OPS: ReadonlySet<string> = new Set(['accept', 'arrive', 'ask', 'attack', 'battleorder', 'coorder', 'bribe', 'buy', 'caravan', 'carhome', 'choose', 'envoy', 'form', 'goods', 'halt', 'journey', 'march', 'marriage', 'merge', 'raid', 'rally', 'recall', 'recallaid', 'reinforce', 'research', 'reserve', 'retreat', 'return', 'sendaid', 'sendatk', 'split', 'train', 'treaty', 'turnback', 'untrain', 'visit', 'war', 'wild', 'realm', 'workers']);
 function flushRivals(now: number) {
   for (const r of rivals.values()) {
     if (!r.dirty || r.loading || r.broken || replay?.target === r.village || now - (r.flushedAt ?? -1e9) < 400) continue;
@@ -652,7 +656,7 @@ function connect() {
         if (c.op === 'place' || c.op === 'level' || c.op === 'demolish' || c.op === 'rebuild' || c.op === 'upgrade') r.dirtyTerrain = true;
         if (!LIGHT_OPS.has(c.op)) r.dirtyFull = true;
         r.tick = c.tick;
-        if (c.op === 'battleorder') battleBanner();
+        if (c.op === 'battleorder' || c.op === 'coorder') battleBanner();
       } catch (e) { quarantine(r, e); return; }
       judged(r, r.track.recheck(r.village.world, PART_NAMES, t => advanceReplica(r, t), performance.now()));   // a hash that was waiting for this command can be judged now
       if (c.op === 'sendatk' && c.to === identity.pub) defendAgainst(r, sent);
@@ -663,6 +667,10 @@ function connect() {
       if (c.op === 'battleorder' && c.to === identity.pub) {
         const tag = tagOf(r.key);
         if (lv.world.battle_order(tag, c.idx!, c.kind!, c.x ?? 0, c.y ?? 0)) void commit({ op: 'battleorder', from: r.key, tag, idx: c.idx, kind: c.kind, x: c.x, y: c.y });
+      }
+      if (c.op === 'coorder' && c.to === identity.pub) {   // the attacker orders one of its companies: our copy of the fight is the one that counts, so we apply it and sign it into our history
+        const tag = tagOf(r.key), rot = c.rot ?? 0;
+        if (lv.world.co_order(tag, c.idx!, c.kind!, c.x ?? 0, c.y ?? 0, c.angle ?? 0, rot & 255, rot >> 8)) void commit({ op: 'coorder', from: r.key, tag, idx: c.idx, kind: c.kind, x: c.x, y: c.y, angle: c.angle, rot });
       }
       if (c.op === 'sendaid' && c.to === identity.pub) void receiveAid(r, c, sent);
       else if (c.op === 'recallaid' && c.to === identity.pub) sendGuestsHome(r, true);
@@ -1776,6 +1784,8 @@ async function startGame(name: string, username: string, pve = false) {
   covInit(); selRing = new SelectionMark(terrain); growRing = new SelectionMark(terrain, 0x9dffb0); scene.add(selRing, growRing, borderRing);
   for (let i = 0; i < 8; i++) { const r = new SelectionMark(terrain, 0xff6a5a); blockRings.push(r); scene.add(r); }
   pathLine = new PathLine(terrain); scene.add(pathLine.mesh);
+  coCtl = new CompanyControl(scene, terrain, () => rig.cam, coBattle, sendCoOrders, k => unitIcon(k, 14), t => ui.toast(t, 'info'));
+  rig.rightDraws = () => coCtl.wantsRight();
   penPreview = new PenPreview(terrain); scene.add(...penPreview.objects);
   worldShips = new WorldShips(terrain); scene.add(worldShips.group);
   // containers that never move: computed once instead of every frame (see render/static.ts)
@@ -2139,6 +2149,28 @@ function chooseBattleOrder(village: Village, peer: string | null, group: number,
   setPendingBattleOrder(order);
 }
 
+/** The battle whose companies we may order: our own village's, else the one our army attacks (not while watching a replay of it). */
+function coBattle(): CoBattle | null {
+  if (lv.world.battle_active() && replay?.target !== lv) return { world: lv.world, tag: 0, side: 0, peer: null };
+  for (const r of rivals.values()) if (r.village.world.battle_active() && r.village.world.battle_tag() === myTag() && replay?.target !== r.village) return { world: r.village.world, tag: myTag(), side: 1, peer: r.key };
+  return null;
+}
+
+/** Orders for companies, sent like the troop groups' orders (see `sendBattleOrder`): to the defender when we attack and they are online, else applied to our copy (and, in our own
+ *  village, signed into our history). */
+function sendCoOrders(b: CoBattle, orders: CoOrder[]) {
+  const r = b.peer === null ? null : rivals.get(b.peer);
+  if (b.peer !== null && !r) return false;
+  let any = false;
+  for (const o of orders) {
+    const files = Math.max(0, Math.min(30, Math.round(o.files))), command = { op: 'coorder' as const, idx: o.id, kind: o.mode, x: o.x, y: o.z, angle: o.angle, rot: files | (o.flags << 8) };
+    if (r?.online) { void commit({ ...command, to: r.key }); any = true; }
+    else if (b.world.co_order(b.tag, o.id, o.mode, o.x, o.z, o.angle, files, o.flags)) { any = true; if (b.peer === null) void commit(command); }
+  }
+  if (any) { battleBanner(); if (orders.some(o => o.mode >= 1 && o.mode <= 3)) { const n = orders.length; fx.burst(orders.reduce((s, o) => s + o.x, 0) / n, orders.reduce((s, o) => s + o.z, 0) / n, false); } }
+  return any;
+}
+
 function sendBattleOrder(order: BattleOrder, x: number, y: number) {
   const { village, peer, group, mode } = order;
   if (!village.world.battle_active() || replay?.target === village) return false;
@@ -2261,6 +2293,12 @@ function battleBanner() {
       () => lookAtAttackers(v), greed === undefined ? undefined : { greed, offer, pay: doBribe });
     if (battleViewAvailable && !cmdScreen?.active) acts.unshift({ icon: 'army', label: 'Battle view', title: 'Open the army roster and battle orders', run: toggleBattleView });
     if (cmdScreen?.active) cmdScreen.update(w.battle_roster(), role === 'attack' ? 1 : 0, { mine: role === 'attack' || lair ? 'Your army' : 'Defenders', theirs: esc(lair ? 'The lair' : role === 'attack' ? who : attacker) });
+    const cb = canOrder ? coBattle() : null;
+    if (cmdScreen?.active && cb) cmdScreen.companies(coCtl.rows(cb), coCtl.selected, (id, add) => {   // a company's row: select it and look at it
+      coCtl.select(add && coCtl.selected.includes(id) ? coCtl.selected.filter(i => i !== id) : [id], add);
+      const c = coCtl.companies(cb).find(q => q.id === id); if (c && !add) rig.focus(c.x, c.z, 55);
+      battleBanner();
+    });
     const order = canOrder ? (group: number, mode: number) => chooseBattleOrder(v, mine ? null : key, group, mode) : undefined;
     ui.battleControls(acts, order, order ? w.battle_orders(mine ? 0 : myTag()) : undefined);
     return;
@@ -2323,6 +2361,41 @@ function updateBossBar() {
   bossFill ??= bossBarEl.querySelector('b') as HTMLElement;
   const w = Math.round(Math.max(0, Math.min(1, b.hp / b.max)) * 100) + '%'; if (bossFill.style.width !== w) bossFill.style.width = w;
   const rage = b.phase > 0; if (bossFill.classList.contains('rage') !== rage) bossFill.classList.toggle('rage', rage);
+}
+
+/** A parchment plate over each of our armies on the map (its banner's colour, its name and how many soldiers it has), the way a map labels a town; a click selects the army. The nearer
+ *  plate wins where two would overlap; far off, the banner and the minimap say enough. In a fight the companies have their own plates (companyui.ts). */
+const armyPlateEls: HTMLDivElement[] = [];
+function updateArmyPlates() {
+  const f = detsNow(lv.world), cam = rig.cam.position, placed: { x: number; y: number }[] = [];
+  const list: { id: number; x: number; z: number; n: number; d: number }[] = [];
+  if (!showroom) for (let o = 0; o + 17 <= f.length; o += 17) {
+    const id = f[o], p = lv.field.position(id); if (!p || lv.field.stateOf(id) === 8) continue;
+    const d = Math.hypot(p.x - cam.x, p.z - cam.z); if (d > 240) continue;
+    list.push({ id, x: p.x, z: p.z, n: f[o + 3] + f[o + 4] + f[o + 5] + f[o + 6] + f[o + 7] + f[o + 16], d });
+  }
+  list.sort((a, b) => Number(multiDets.includes(b.id)) - Number(multiDets.includes(a.id)) || a.d - b.d);
+  const color = '#' + lv.field.friend.toString(16).padStart(6, '0'), fl = unpackFlag(lv.world.style()), flag = fl ? flagImage(fl) : '';
+  let n = 0;
+  for (const a of list) {
+    vtmp.set(a.x, terrain.walkAt(a.x, a.z) + 4.4, a.z).project(rig.cam);
+    if (vtmp.z >= 1 || Math.abs(vtmp.x) > 1.05 || Math.abs(vtmp.y) > 1.05) continue;
+    const sx = (vtmp.x * 0.5 + 0.5) * viewW(), sy = (-vtmp.y * 0.5 + 0.5) * viewH();
+    if (placed.some(p => Math.abs(p.x - sx) < 80 && Math.abs(p.y - sy) < 22)) continue;
+    placed.push({ x: sx, y: sy });
+    let el = armyPlateEls[n];
+    if (!el) { el = document.createElement('div'); el.className = 'co-plate army'; el.onclick = e => { const id = Number((e.currentTarget as HTMLElement).dataset.id); if (e.shiftKey || e.ctrlKey) selectDets(multiDets.includes(id) ? multiDets.filter(i => i !== id) : [...multiDets, id]); else selectDet(id); }; document.body.appendChild(el); armyPlateEls[n] = el; }
+    const sel = multiDets.includes(a.id), sig = `${a.id}|${a.n}|${sel}|${color}|${flag}`;
+    if (el.dataset.sig !== sig) {
+      el.dataset.sig = sig; el.dataset.id = String(a.id); el.classList.toggle('sel', sel);
+      el.style.borderLeftColor = color; el.title = `Army ${a.id} · ${a.n} soldiers · click to select`;
+      el.innerHTML = `${flag ? `<img class="co-flag" src="${flag}" alt="">` : icon('army', 14, { mono: true })}<span>Army ${a.id}</span><b>${a.n}</b>`;
+    }
+    if (el.hidden) el.hidden = false;
+    el.style.transform = `translate(${Math.round(sx)}px, ${Math.round(sy)}px) translate(-50%, -100%)`;
+    n++;
+  }
+  for (let i = n; i < armyPlateEls.length; i++) if (!armyPlateEls[i].hidden) armyPlateEls[i].hidden = true;
 }
 
 /** Small health bars over wounded soldiers in a fight (friend green, foe red), nearest few only. */
@@ -4031,6 +4104,7 @@ function bindInput() {
     touchInput = e.pointerType === 'touch'; showTouchTools();
     cancelMarchPreview();
     if (e.pointerType === 'touch' && rig.touchConsumed) { cancelPress(); dropStroke(); return; }
+    if (e.button === 2 && e.pointerType !== 'touch' && coCtl.wantsRight()) { coCtl.rightDown(terrain.pick(pointerRay(e).ray), e.clientX, e.clientY); dropStroke(); try { cv.setPointerCapture(e.pointerId); } catch { /* not capturable */ } return; }   // companies selected: a right-drag draws their line
     if (e.button !== 0) { dropStroke(); return; }   // any other button (the right one turns the camera) abandons a selection or pen stroke: it must never carry on under a camera drag
     down = { x: e.clientX, y: e.clientY, id: e.pointerId, at: performance.now() };
     if (e.pointerType === 'touch' && selectedKind === null && !pendingBattleOrder && !movingTouchPreview) startPress(e);
@@ -4041,6 +4115,7 @@ function bindInput() {
     if (press && (e.pointerId !== press.id || rig.touchConsumed || Math.hypot(e.clientX - press.x, e.clientY - press.y) > TOUCH_DRAG_PIXELS)) cancelPress();
     if (e.pointerType === 'touch' && rig.touchConsumed) { if (down) dropStroke(); return; }
     if (movingTouchPreview && down && e.pointerType === 'touch') { previewTouchPlacement(e); return; }
+    if (e.buttons & 2 && e.pointerType !== 'touch' && coCtl.wantsRight()) { coCtl.rightMove(terrain.pick(pointerRay(e).ray), e.clientX, e.clientY); return; }
     if (e.pointerType !== 'touch' && down && e.buttons === 1 && selectedKind === null && !e.shiftKey && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6) ui.selBox({ x0: down.x, y0: down.y, x1: e.clientX, y1: e.clientY });
     if (pendingBattleOrder) { cv.style.cursor = 'crosshair'; return; }
     updateGhost(e);
@@ -4098,11 +4173,12 @@ function bindInput() {
       else penPath.push(penPath.length && !e.altKey ? snap45(last, p) : p);
       penLastClick = now; ui.hint(placeHint(selectedKind)); return;
     }
-    if (!tap) { ui.selBox(null); if (!touch && moved > 8 && selectedKind === null && !e.shiftKey) boxSelect(d0.x, d0.y, e.clientX, e.clientY, e.ctrlKey); return; }
+    if (!tap) { ui.selBox(null); if (!touch && moved > 8 && selectedKind === null && !e.shiftKey && !coCtl.box(d0.x, d0.y, e.clientX, e.clientY, e.ctrlKey)) boxSelect(d0.x, d0.y, e.clientX, e.clientY, e.ctrlKey); return; }
     if (selectedKind !== null) {
       if (touch) { previewTouchPlacement(e); return; }
       buildAtPointer(e);
     } else {
+      if (coCtl.tap(terrain.pick(pointerRay(e).ray), e.shiftKey || e.ctrlKey)) return;   // in a battle: a company (or where a waiting company order goes)
       const det = pickArmy(e);
       if (det !== null) {
         const now = performance.now();
@@ -4133,6 +4209,7 @@ function bindInput() {
       if (!sendBattleOrder(order, hit.x, hit.z)) ui.toast('The order could not be issued.', 'bad');
       return;
     }
+    if (selectedKind === null && coCtl.context(terrain.pick(pointerRay(e).ray))) return;   // companies selected: march there, or attack the company clicked
     if (selectedKind === 37 && roadPts.length) { roadPts.pop(); if (roadPts.length === 0) roadSnapped = [false, false]; roadHover(e); return; }   // right-click takes the last road point back
     if (selectedKind !== null) { selectKind(null); return; }                // right-click puts the building down again
     if (multiDets.length) {                                                 // armies selected: send them there, spread out a little
@@ -4152,7 +4229,7 @@ function bindInput() {
     }
     openContext(e);
   }
-  cv.addEventListener('pointerup', e => { if (e.pointerType !== 'touch' && e.button === 2 && !rig.moved) contextAction(e); });
+  cv.addEventListener('pointerup', e => { if (e.pointerType !== 'touch' && e.button === 2) { if (coCtl.rightUp()) return; if (!rig.moved || coCtl.wantsRight()) contextAction(e); } });
   addEventListener('keydown', e => {
     if (ui.captureKey(e)) return;                                   // rebinding a key in the help screen
     if (e.ctrlKey || e.metaKey || e.altKey) return;                 // browser shortcuts (Ctrl+F, Ctrl+R...) are not game commands
@@ -4165,7 +4242,7 @@ function bindInput() {
     switch (keys.actionOf(e)) {
       case 'penFinish': if (finishStroke()) e.preventDefault(); break;
       case 'penUndo': if (undoStroke()) e.preventDefault(); break;
-      case 'cancel': if (pendingBattleOrder) setPendingBattleOrder(null); else if (cmdScreen?.active) toggleBattleView(); else if (rig.following) rig.stopFollowing(); else if (roadPts.length) roadReset(); else if (penPath.length) penReset(); else if (selectedKind !== null) selectKind(null); else if (selectedDet !== null) selectDet(null); else selectBuilding(null); break;
+      case 'cancel': if (pendingBattleOrder) setPendingBattleOrder(null); else if (coCtl.cancel()) { /* a company order or selection let go */ } else if (cmdScreen?.active) toggleBattleView(); else if (rig.following) rig.stopFollowing(); else if (roadPts.length) roadReset(); else if (penPath.length) penReset(); else if (selectedKind !== null) selectKind(null); else if (selectedDet !== null) selectDet(null); else selectBuilding(null); break;
       case 'rotateBuilding': rotateTool(); break;
       case 'focusBuild': if (ui.focusBuildSearch()) e.preventDefault(); break;
       case 'deposits': toggleResources(); break;
@@ -4176,6 +4253,9 @@ function bindInput() {
       case 'toggleLedger': ui.toggleLedger(); break;
       case 'nextArmy': { e.preventDefault(); const ids = lv.field.ids(); if (ids.length) { const i = ids.indexOf(selectedDet ?? -1); const id = ids[(i + 1) % ids.length], p = lv.field.position(id); selectDet(id); if (p) rig.focus(p.x, p.z); } break; }
       case 'haltArmy': multiDets.slice().forEach(id => detAction('halt', id)); break;
+      case 'coHold': coCtl.act('hold'); break;
+      case 'coHoldFire': coCtl.act('holdfire'); break;
+      case 'coDoubleRank': coCtl.act('double'); break;
       case 'recallArmy': void orderArmies(multiDets.slice(), orderRecall); break;
       case 'commandScreen': if (!e.repeat) toggleBattleView(); break;
       case 'fullMap': ui.toggleMap(); break;
@@ -4548,7 +4628,7 @@ function frame(now: number) {
   if (hlShown) { const o = 0.55 + Math.sin(now / 300) * 0.3; for (let i = 0; i < hlShown; i++) (hlRings[i].material as THREE.MeshBasicMaterial).opacity = o; }
   perf.start('labels + minimap');
   updateHallLabels(all); updateJourneyLabels();
-  updateLabels(); updateCovLabels(); drawBattlefieldPins(); updateBossBar(); updateUnitBars(); updateFoeTrack(now); updateFoeArrow();
+  updateLabels(); updateCovLabels(); drawBattlefieldPins(); coCtl.frame(now, !!showroom); updateArmyPlates(); updateBossBar(); updateUnitBars(); updateFoeTrack(now); updateFoeArrow();
   let fireCount = 0, anyBattle = false;   // (plain loops: no closures or arrays built every frame)
   for (let i = 0; i < all.length; i++) { fireCount += all[i].fireData.length / 4; if (!anyBattle && all[i].world.battle_active()) anyBattle = true; }
   sound.update(dt, fireCount, anyBattle);

@@ -42,13 +42,30 @@ export function strengthHtml(mine: SideSummary, theirs: SideSummary, myLabel: st
   return `${side(myLabel, mine, 'mine')}<span class="cs-vs">vs</span>${side(theirLabel, theirs, 'theirs')}`;
 }
 
+/** One company in the command screen's list (from companies.ts). */
+export interface CompanyRow { id: number; kind: number; alive: number; hp: number; morale: number; order: string }
+
+/** How many companies (of at most 30 soldiers of one kind, see company.rs) an army of these soldiers forms in a battle. Engines stand apart. */
+export function companiesOf(units: number[]): number { return units.slice(0, 4).reduce((n, k) => n + Math.ceil(k / 30), 0); }
+
+/** Our companies in the fight, one row each: click one to select it and look at it (shift adds it to the selection). */
+export function companiesHtml(rows: CompanyRow[], selected: number[], icon: (kind: number) => string): string {
+  if (!rows.length) return '';
+  return `<h3 class="cs-co-head">Companies</h3>` + rows.map(r => `<button type="button" class="cs-row cs-co${selected.includes(r.id) ? ' sel' : ''}" data-co="${r.id}" aria-pressed="${selected.includes(r.id)}">
+    <span class="cs-name">${icon(r.kind)} ${KIND_NAMES[r.kind]} <small>${r.order}</small></span>
+    <b class="cs-n">${r.alive}</b>
+    <span class="cs-meters">${bar('Health', r.hp)}${bar('Morale', r.morale)}</span>
+  </button>`).join('');
+}
+
 export interface ArmyCardInfo { title: string; units: number[]; state: string; armies: number }
 
 /** The card for the armies selected on the map: what they are made of, and what they are doing. */
 export function armyCardHtml(a: ArmyCardInfo, icon: (kind: number) => string): string {
   const total = a.units.reduce((x, y) => x + y, 0);
   const rows = a.units.map((n, kind) => n > 0 ? `<div class="cs-row" data-kind="${kind}"><span class="cs-name">${icon(kind)} ${KIND_NAMES[kind]}</span><b class="cs-n">${n}</b></div>` : '').join('');
-  return `<h3>${a.title}</h3><p class="cs-state">${total} soldiers${a.state ? ` · ${a.state}` : ''}</p>${rows}
+  const cos = companiesOf(a.units);
+  return `<h3>${a.title}</h3><p class="cs-state">${total} soldiers${a.state ? ` · ${a.state}` : ''}${cos ? ` · fights as ${cos} ${cos === 1 ? 'company' : 'companies'}` : ''}</p>${rows}
     <div class="cs-acts"><button type="button" class="pbtn" data-army="halt" title="Stop where they stand (G)">Halt</button><button type="button" class="pbtn" data-army="recall" title="Send them home (B)">Home</button>${a.armies === 1 ? '<button type="button" class="pbtn" data-army="split" title="Split the army in two">Split</button>' : ''}</div>`;
 }
 
@@ -61,7 +78,8 @@ export class CommandScreen {
     this.icon = icon;
     this.el = document.createElement('div');
     this.el.id = 'cmd-screen'; this.el.hidden = true;
-    this.el.innerHTML = '<header><div id="cs-top"></div><button id="cs-leave" class="tool-action" type="button">Village view</button></header><div class="cs-rosters"><div id="cs-left"><h3>Your troops</h3><div id="cs-mine"></div></div><div id="cs-right"><h3>The enemy</h3><div id="cs-theirs"></div></div></div>';
+    this.el.innerHTML = '<header><div id="cs-top"></div><button id="cs-leave" class="tool-action" type="button">Village view</button></header><div class="cs-rosters"><div id="cs-left"><h3>Your troops</h3><div id="cs-mine"></div><div id="cs-cos"></div></div><div id="cs-right"><h3>The enemy</h3><div id="cs-theirs"></div></div></div>';
+    this.el.querySelector<HTMLElement>('#cs-cos')!.onclick = e => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-co]'); if (b) this.pickCo?.(Number(b.dataset.co), e.shiftKey || e.ctrlKey); };
     this.el.querySelector<HTMLButtonElement>('#cs-leave')!.onclick = leave;
     document.body.appendChild(this.el);
   }
@@ -79,6 +97,14 @@ export class CommandScreen {
     if (this.card.innerHTML !== html) this.card.innerHTML = html;
   }
   private cardAct: ((action: string) => void) | null = null;
+  private pickCo: ((id: number, add: boolean) => void) | null = null;
+  /** Our companies, below the roster. `pick` is called with a company's number when its row is clicked. */
+  companies(rows: CompanyRow[], selected: number[], pick: (id: number, add: boolean) => void) {
+    if (!this.on) return;
+    this.pickCo = pick;
+    const e = this.el.querySelector<HTMLElement>('#cs-cos')!, html = companiesHtml(rows, selected, this.icon);
+    if (e.innerHTML !== html) e.innerHTML = html;
+  }
   get active() { return this.on; }
   set(on: boolean) {
     if (on === this.on) return;

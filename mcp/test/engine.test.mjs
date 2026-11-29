@@ -151,3 +151,26 @@ test('a focus decision can be answered with any of its options, not only 0-2 (au
   assert.equal(g.world.choice_flat().length, 0);
   assert.equal(g.act(['decide', 9]).ok, false);
 });
+
+test('in a fight at home the agent sees the companies and orders them, one or a troop group at a time', () => {
+  const g = new Game({ world: 'test-battle' });
+  assert.deepEqual(g.battle(), { on: 0 });
+  assert.equal(g.act(['company', 1, 1, 0, -20, 270, 10, 0]).ok, false, 'no fight, no order');
+  // (the test sets the fight up with the core's testing tools, which the server never offers)
+  g.world.cheat(2, 0, 24); assert.ok(g.world.cheat(4, 0, 500));
+  g.advance(1, false);
+  const b = g.battle();
+  assert.equal(b.on, 1); assert.equal(b.groups.length, 4);
+  const ours = b.companies.find(c => c[1] === 0 && c[2] === 0), theirs = b.companies.find(c => c[1] === 1);
+  assert.ok(ours && theirs, JSON.stringify(b));
+  assert.ok(JSON.stringify(b).length < 600, 'the battle view is small');
+  assert.equal(g.act(['company', ours[0], 1, 0, -20, 270, 12, 2]).ok, true);
+  assert.equal(g.act(['company', theirs[0], 1, 0, -20, 270, 12, 0]).ok, false, 'the attackers are not ours to order');
+  assert.equal(g.act(['company', ours[0], 1, 0, -20, 270, 31, 0]).ok, false, 'at most 30 files');
+  const now = g.battle().companies.find(c => c[0] === ours[0]);
+  assert.deepEqual([now[6], now[7]], [1, 2], 'holding, in double rank');
+  assert.equal(g.act(['order', 1, 5]).ok, true, 'a stance for the archers');
+  assert.equal(g.act(['order', 0, 1, 0, -10]).ok, true);
+  assert.equal(g.battle().companies.find(c => c[0] === ours[0])[6], 0, 'the infantry group order takes the company back');
+  assert.equal(g.act(['order', 5, 1]).ok, false);
+});

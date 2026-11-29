@@ -5,7 +5,7 @@ import type { ArmyPicker } from './armypick';
 
 import { dotsAlong } from './trail';
 import { buildArmyBanner, paintArmyBanner, waveArmyBanner } from './armybanner';
-import { arrivalSlot, marchPoint, marchSlot } from '../marchfile';
+import { abreastSlot, arrivalSlot, marchLanes, marchPoint, marchSlot, trackRooms } from '../marchfile';
 import { campLayout, patrolAt, type Camp } from '../camplayout';
 import { ArmyCamp } from './armycamp';
 import type { CampSite } from '../campsite';
@@ -14,7 +14,7 @@ interface Member {
   kind: number; x: number; z: number; y: number; yaw: number; gait: number; spd: number; seed: number;
   visible: boolean; drawn: boolean; mode: number; boat?: THREE.Group; guard?: boolean; there?: boolean; onPost?: boolean;
 }
-interface Track { points: Float32Array; gap: number; from: number; to: number; time: number; duration: number }
+interface Track { points: Float32Array; gap: number; from: number; to: number; time: number; duration: number; rooms?: Float32Array }
 interface Det {
   id: number; x: number; z: number; tx: number; tz: number; heading: number; state: number;
   members: Member[]; sig: string; siege: THREE.Group[]; rams: THREE.Group[]; banner: THREE.Group;
@@ -46,6 +46,8 @@ export class FieldView {
   friend = 0x2f5fa8;
   /** What a camp keeps off (water, steep ground, rocks, buildings, trees); without it camps go anywhere. */
   site: CampSite | null = null;
+  /** How far a soldier may stand from (x, z) along (nx, nz), at most `want` (the core's `member_reach`): the room beside the road for a column marching abreast. */
+  reach: ((x: number, z: number, nx: number, nz: number, want: number) => number) | null = null;
   channelLevelAt: (x: number, z: number) => number = () => -Infinity;
 
   constructor(private terrain: Terrain) { this.ring.renderOrder = 11; this.ring.visible = false; this.group.add(this.ring); }
@@ -53,6 +55,8 @@ export class FieldView {
   select(ids: number[]) { this.selected = new Set(ids); }
   ids() { return [...this.dets.keys()]; }
   position(id: number) { const d = this.dets.get(id); return d ? { x: d.x, z: d.z } : null; }
+  /** The army's state as the core gives it (8: fighting in a battle). */
+  stateOf(id: number) { return this.dets.get(id)?.state ?? -1; }
 
   sync(flat: Float32Array, path: (id: number) => ArrayLike<number>, tracks: Float32Array, approaches: Float32Array) {
     const seen = new Set<number>();
@@ -89,9 +93,11 @@ export class FieldView {
       const old = d.tracks.get(kind);
       if (old?.to === dispatch && old.gap === gap && old.points.length === points.length) continue;
       const continuous = old && old.gap === gap && old.to < dispatch && dispatch - old.to < 30;
+      const same = !!old?.rooms && old.points.length === points.length && points.length >= 4 && old.points[0] === points[0] && old.points[1] === points[1] && old.points[points.length - 4] === points[points.length - 4] && old.points[points.length - 3] === points[points.length - 3];
       d.tracks.set(kind, {
         points, gap, from: continuous ? this.dispatch(old) : dispatch, to: dispatch, time: this.t,
         duration: continuous ? THREE.MathUtils.clamp(this.t - old.time, 0.12, 3) : 0,
+        rooms: same ? old!.rooms : undefined,   // (the room beside the road is worked out again only for a new route)
       });
     }
     for (let o = 0; o + 3 < approaches.length;) {
@@ -191,6 +197,9 @@ export class FieldView {
         return arrivalSlot(approach, dispatch, rank, 0, Math.PI / 2 - d.heading, true);
       }
       if (approach && progress <= 0) return marchPoint(approach, d.state === 0 && track.points.length === 4 ? -Infinity : progress);
+      // on the road the column walks two or three abreast where there is room (marchfile.ts); riders and engines that travel apart keep to single file
+      const lanes = kind === 0 && this.reach ? marchLanes(d.members.length) : 1;
+      if (lanes > 1) { track.rooms ??= trackRooms(track.points, (x, z, nx, nz) => this.reach!(x, z, nx, nz, 1.8)); return abreastSlot(track.points, dispatch, rank, track.gap, lanes, track.rooms); }
       return marchSlot(track.points, dispatch, rank, track.gap);
     }
     return rank === 0 ? { x: d.tx, z: d.tz, mode: 0, yaw: Math.PI / 2 - d.heading } : null;
@@ -559,8 +568,8 @@ export class PathLine {
   mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.9, depthTest: false, side: THREE.DoubleSide }));
   constructor(private terrain: Terrain) { this.mesh.renderOrder = 12; this.mesh.frustumCulled = false; this.mesh.visible = false; }
 
-  /** pts = [x, z, mode, ...] */
-  set(pts: number[] | null, ok = true) {
+  /** pts = [x, z, mode, ...]; `arrow` puts a head on the end (a company's march, see companyui.ts). */
+  set(pts: number[] | null, ok = true, arrow = false) {
     if (!pts || pts.length < 6) { this.mesh.visible = false; return; }
 
     const pos: number[] = [], col: number[] = [], idx: number[] = [];
@@ -575,6 +584,13 @@ export class PathLine {
         if (s > 0) { const k = pos.length / 3 - 4; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
       }
       prev = [bx, bz];
+    }
+    const n = pts.length - pts.length % 3;
+    if (arrow && n >= 6) {   // the head: a triangle whose tip is the end of the route
+      const bx = pts[n - 3], bz = pts[n - 2], ax = pts[n - 6], az = pts[n - 5], L = Math.hypot(bx - ax, bz - az) || 1, ux = (bx - ax) / L, uz = (bz - az) / L;
+      const c = ok ? colors[pts[n - 1]] ?? colors[0] : [1, 0.3, 0.25], k = pos.length / 3, y = (x: number, z: number) => Math.max(0.3, this.terrain.heightAt(x, z)) + 0.36;
+      for (const [x, z] of [[bx + ux * 0.6, bz + uz * 0.6], [bx - ux * 1.4 - uz * 1.0, bz - uz * 1.4 + ux * 1.0], [bx - ux * 1.4 + uz * 1.0, bz - uz * 1.4 - ux * 1.0]]) { pos.push(x, y(x, z), z); col.push(c[0], c[1], c[2]); }
+      idx.push(k, k + 1, k + 2);
     }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx);
     this.mesh.geometry.dispose(); this.mesh.geometry = g; this.mesh.visible = true;

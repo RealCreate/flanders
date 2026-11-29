@@ -173,12 +173,13 @@ pub struct Unit {
     pub phase: u8,    // 0 calm, 1 enraged
     pub t1: f32,      // boss clock: seconds into the horn's cycle
     pub t2: f32,      // boss clock: seconds until the slam is ready
+    #[serde(skip)] pub co: u16,   // the company it stands in (company.rs), 0 none: kept out of the world's bytes, it travels in its own part of the snapshot (`World::snapshot`)
 }
 
 impl Unit {
     /// A fresh soldier standing at (x, y), holding that spot. The caller adjusts the few fields that differ (post, charge, ...).
     pub fn new(side: u8, kind: u8, x: f32, y: f32, face: f32) -> Unit {
-        Unit { side, kind, x, y, hx: x, hy: y, hp: UNITS[kind as usize].hp, cd: if kind == 4 { 6.0 } else { 0.5 }, alive: true, from_army: false, charge: kind == 3, wading: false, anim: 0.0, climb: 0.0, spot: -1, pelev: 0.0, elev: 0.0, held: false, face, det: 0, soak: 0.0, escaped: false, maxhp: UNITS[kind as usize].hp, boss: 0, bname: 0, phase: 0, t1: 0.0, t2: 0.0 }
+        Unit { side, kind, x, y, hx: x, hy: y, hp: UNITS[kind as usize].hp, cd: if kind == 4 { 6.0 } else { 0.5 }, alive: true, from_army: false, charge: kind == 3, wading: false, anim: 0.0, climb: 0.0, spot: -1, pelev: 0.0, elev: 0.0, held: false, face, det: 0, soak: 0.0, escaped: false, maxhp: UNITS[kind as usize].hp, boss: 0, bname: 0, phase: 0, t1: 0.0, t2: 0.0, co: 0 }
     }
 }
 

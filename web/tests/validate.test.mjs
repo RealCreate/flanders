@@ -10,7 +10,7 @@ test('a normal command passes and comes back with only known fields', () => {
   assert.deepEqual(c, { op: 'place', tick: 5, n: 1, kind: 3, x: -12, y: 40, rot: 2 });
 });
 test('every op the client sends is accepted', () => {
-  const required = { turnback: { kind: 1, x: 5, to: KEY }, carhome: { kind: 1, x: 5, idx: 3 }, level: { x: 0, y: 0, kind: 8 }, restart: { e: 1, tick: 0, n: 0 }, workers: { idx: 3, kind: 2 }, research: { kind: 2 }, armybridge: { kind: 1 }, battleorder: { kind: 2, idx: 1, x: 15, y: -21 }, reserve: { x: 25, y: 50 }, plant: { x: 5, y: -5, kind: 4 }, zone: { idx: 3, x: 10, y: -10 }, rally: { kind: 0, x: 12.5, y: -30 }, sendaid: { idx: 4, to: KEY, units: [5, 0, 0, 0, 0, 0] }, host: { from: KEY, tag: 9, units: [5, 0, 0, 0, 0, 0] }, unhost: { to: KEY, tag: 9, units: [5, 0, 0, 0, 0, 0] }, recallaid: { to: KEY }, ask: { to: KEY, kind: 1 } };
+  const required = { turnback: { kind: 1, x: 5, to: KEY }, carhome: { kind: 1, x: 5, idx: 3 }, level: { x: 0, y: 0, kind: 8 }, restart: { e: 1, tick: 0, n: 0 }, workers: { idx: 3, kind: 2 }, research: { kind: 2 }, armybridge: { kind: 1 }, battleorder: { kind: 2, idx: 1, x: 15, y: -21 }, coorder: { idx: 3, kind: 1, x: 15, y: -21, angle: 1.5, rot: 10 }, reserve: { x: 25, y: 50 }, plant: { x: 5, y: -5, kind: 4 }, zone: { idx: 3, x: 10, y: -10 }, rally: { kind: 0, x: 12.5, y: -30 }, sendaid: { idx: 4, to: KEY, units: [5, 0, 0, 0, 0, 0] }, host: { from: KEY, tag: 9, units: [5, 0, 0, 0, 0, 0] }, unhost: { to: KEY, tag: 9, units: [5, 0, 0, 0, 0, 0] }, recallaid: { to: KEY }, ask: { to: KEY, kind: 1 } };
   for (const op of PEER_OPS) assert.ok(ok({ op, ...required[op] }), op);
 });
 
@@ -24,7 +24,16 @@ test('military commands validate regiment, order, destination and research bits'
   assert.equal(ok({ op: 'battleorder', idx: 2, kind: 3, x: 0, y: 1201 }), null);
   assert.ok(ok({ op: 'battleorder', idx: 4, kind: 0 }));
   assert.ok(ok({ op: 'battleorder', idx: 2, kind: 4, x: -16, y: 32 }));
-  assert.equal(ok({ op: 'battleorder', idx: 2, kind: 5, x: -16, y: 32 }), null);
+  assert.ok(ok({ op: 'battleorder', idx: 2, kind: 5 }), 'a stance (Aggressive, Defensive) reaches the other players');
+  assert.ok(ok({ op: 'battleorder', idx: 2, kind: 6 }));
+  assert.equal(ok({ op: 'battleorder', idx: 2, kind: 7, x: -16, y: 32 }), null);
+  // one company's order: the company, a known mode, a point and facing for a move, and files 1..30 with the flags (times 256) in rot
+  assert.ok(ok({ op: 'coorder', idx: 1, kind: 2, x: 0, y: 0, angle: -3.1, rot: 30 + 3 * 256 }));
+  assert.ok(ok({ op: 'coorder', idx: 1, kind: 8, rot: 256 }), 'only the flags');
+  assert.ok(ok({ op: 'coorder', idx: 1, kind: 5, rot: 0 }), 'a stance');
+  for (const bad of [{ idx: 0, kind: 1, x: 0, y: 0, angle: 0, rot: 10 }, { idx: 1, kind: 4, x: 0, y: 0, angle: 0, rot: 10 }, { idx: 1, kind: 1, x: 0, y: 1201, angle: 0, rot: 10 },
+    { idx: 1, kind: 1, x: 0, y: 0, rot: 10 }, { idx: 1, kind: 1, x: 0, y: 0, angle: 0, rot: 0 }, { idx: 1, kind: 1, x: 0, y: 0, angle: 0, rot: 31 }, { idx: 1, kind: 8, rot: 4 * 256 }, { idx: 1, kind: 8 }])
+    assert.equal(ok({ op: 'coorder', ...bad }), null, JSON.stringify(bad));
   assert.equal(ok({ op: 'research', kind: 8 }), null);
   assert.equal(ok({ op: 'armybridge', kind: 2 }), null);
   assert.equal(ok({ op: 'raid', tech: 256 }), null);
