@@ -2007,6 +2007,7 @@ impl World {
 
     /// Remove a building, refunding half of its base cost.
     pub fn demolish(&mut self, idx: u32) -> bool {
+        if self.battle.is_some() { return false; }   // not in the middle of a fight: a tower's archers would come home while they still shoot (audit A1.7), as `garrison_set` already refuses
         match self.buildings.get(idx as usize) {
             Some(b) if b.kind != TOWN_HALL => {
                 for (r, n) in demolition_refund(b.kind) { self.stock[r as usize] += n; }

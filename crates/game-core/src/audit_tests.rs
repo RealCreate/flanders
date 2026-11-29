@@ -19,3 +19,15 @@ fn a1_10_a_robbed_caravans_escort_comes_home() {
     assert!(robbed > 0, "some were robbed");
     assert_eq!(w.army[0], 40, "every escort came home, robbed or not ({robbed} robbed)");
 }
+
+/// A1.7: demolishing a tower in the middle of a raid sent its archers back to the barracks while they were still shooting on the field (6 -> 10 archers, 3 still fighting).
+#[test]
+fn a1_7_no_demolishing_during_a_battle() {
+    let mut w = rich(); w.army[1] = 6;
+    put_t(&mut w, TOWER, 1, 20.0, 0.0); let t = (w.buildings.len() - 1) as u32;
+    assert_eq!(w.garrison_set(t, 4), 0); assert_eq!(w.army[1], 2);
+    assert!(w.cheat(4, 0, 500), "a raid begins");
+    let n = w.buildings.len();
+    assert!(!w.demolish(t), "refused while the battle is on");
+    assert_eq!(w.buildings.len(), n); assert_eq!(w.army[1], 2, "no archers out of thin air");
+}

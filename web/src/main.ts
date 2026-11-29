@@ -3482,6 +3482,7 @@ function onAct(a: string) {
     afterLocalChange(selectedIdx ?? undefined);
   } else if (a === 'demolish') {
     if (w.demolish(selectedIdx)) { const f = w.buildings_flat(); void f; commit({ op: 'demolish', idx: selectedIdx }); sound.demolish(); selectedIdx = null; afterLocalChange(); rig.shake(0.25); }
+    else if (w.battle_active()) { ui.toast(`${PLACE_ERRORS[-104]}: nothing is pulled down while the fighting goes on.`, 'bad'); sound.error(); }
   }
 }
 
@@ -3936,7 +3937,8 @@ function buildAtPointer(e: { clientX: number; clientY: number }) {
     const t = gateTarget(hit.x, hit.z); if (!t) { ui.hint('Click a wall piece to put the gate in', true); sound.error(); return; }
     const gx = Math.round(t.x - lv.ox), gy = Math.round(t.z - lv.oz), st = Array.from(lv.world.stocks());
     if (!defs[22].cost.every(([r, n]) => st[r] >= n)) { ui.hint(PLACE_ERRORS[-6], true); sound.error(); return; }
-    lv.world.demolish(t.idx); commit({ op: 'demolish', idx: t.idx });
+    if (!lv.world.demolish(t.idx)) { ui.hint(PLACE_ERRORS[-104], true); sound.error(); return; }   // (no demolishing during a battle)
+    commit({ op: 'demolish', idx: t.idx });
     const gres = lv.world.place(22, gx, gy, t.rot);
     if (gres >= 0) { commit({ op: 'place', kind: 22, x: gx, y: gy, rot: t.rot }); autoBridge(gx, gy); } else if (lv.world.place(2, gx, gy, t.rot) >= 0) commit({ op: 'place', kind: 2, x: gx, y: gy, rot: t.rot });
     ghostCode = 99; previewKey = ''; afterLocalChange(); if (gres >= 0) { touchPlacement = null; hidePlacementGhost(); placedFx(22, lv.ox + gx, lv.oz + gy); } else ui.hint(PLACE_ERRORS[gres] ?? 'Cannot build a gate here', true);
