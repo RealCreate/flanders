@@ -51,7 +51,10 @@ Every player has one history: their own signed commands, numbered `n = 0, 1, 2, 
 * The hello carries `b`, the time the sender's build was made. If another player's build is newer (higher `SYNC_PROTOCOL`, or the same protocol with different rules and a later `b`: `isNewerBuild`), the page updates
   itself the same way. A player on an older build is told that they have been asked to update; they get the same message from us and reload.
 * A reload that did not bring anything new (a host cache) is not repeated for the same version for ten minutes (`mayReload`), so nobody gets stuck in a loop. Development builds have no id and never update.
-* `SYNC_PROTOCOL` is **4**: the hello gained `b`, and the room speaks `hb`, `hbr`, `more` and an incremental `want`. Players on build 3 or lower see "different version" and are asked to reload.
+* `SYNC_PROTOCOL` is **5** since the fixes of the November 2026 audit (`docs/AUDIT-FIXES.md`): commands carry no absolute tick limit, a caravan's `accept` and `settle` say what was
+  paid (`y`), a `return` names the village it comes back from (`tag`), and the legacy `attack` is refused. Several rules changed with it, so the rules fingerprint changes too.
+  Builds 4 and 5 see "different game version" and the older one is asked to reload, so they never silently desync. (4: the hello gained `b`, and the room speaks `hb`, `hbr`,
+  `more` and an incremental `want`.)
 
 ## Testing
 

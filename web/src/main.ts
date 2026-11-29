@@ -636,7 +636,7 @@ function connect() {
       else if (c.op === 'host' && c.from === identity.pub) ui.toast(`${r.name} let your soldiers in. They fight beside the defenders there.`, 'good');
       else if (c.op === 'unhost' && c.to === identity.pub) { if (returnRefusedArmy(c.units ?? [])) ui.toast(`Your soldiers are home from ${r.name}.`, 'good'); }
       if (c.op === 'raid') ui.toast(`${r.name}'s village is under attack!`, 'info');
-      if (c.to === identity.pub) onTrade(r, c);
+      if (c.to === identity.pub) onTrade(r, c, sent);
     },
     onHash: (peerId, msg) => {
       const r = rivals.get(byPeer.get(peerId) ?? ''); if (!r || r.broken || r.loading || replay?.target === r.village) return;
@@ -838,20 +838,25 @@ const doDecide = (option: number) => {
 };
 
 /** Another village is dealing with us: take the goods they sent, settle a caravan we sent, or answer a treaty (agreeing to a pact or peace costs us nothing). */
-function onTrade(r: Rival, c: Cmd) {
+/** `res` is what applying `c` to our copy of their village returned (for an accept: [the coins they really paid]). For goods we take, returns the coins we paid. */
+function onTrade(r: Rival, c: Cmd, res?: number[]): number | undefined {
   const w = lv.world, their = tagOf(r.key);
   if (c.op === 'goods') {   // their caravan reached us (we check on their copy of their village that it really did, so nobody can push goods on us)
     if (!r.village.world.is_awaiting(c.kind ?? 0, c.x ?? 0, myTag())) return;
     const kind = c.kind ?? 0, name = RES[kind & ~GIFT]?.name.toLowerCase() ?? 'goods';
     const paid = w.receive_goods_from(kind, c.x ?? 0, their);
     if (paid < 0) { commit({ op: 'turnback', kind: c.kind, x: c.x, to: r.key }); ui.toast(`${r.name}'s caravan was turned back: we want nothing from a hostile village.`, 'info'); return; }
-    commit({ op: 'accept', kind: c.kind, x: c.x, idx: their, to: r.key });
+    commit({ op: 'accept', kind: c.kind, x: c.x, idx: their, to: r.key, y: paid });   // (y is what we paid: the seller reads the same off its copy of our village)
     ui.toast(kind & GIFT ? `${r.name} sends us a gift: ${c.x} ${name}.` : `${r.name}'s caravan arrived: ${c.x} ${name}${paid ? `, we paid ${paid} gold` : ''}.`, 'good'); afterLocalChange();
+    return paid;
   } else if (c.op === 'accept') {   // they took what our caravan carried
-    const kind = c.kind ?? 0, gift = (kind & GIFT) !== 0, was = gift && w.is_awaiting(kind, c.x ?? 0, their);
-    const got = w.settle(kind, c.x ?? 0, their);
-    if (was) { commit({ op: 'settle', kind: c.kind, x: c.x, idx: their }); ui.toast(`${r.name} accepted your gift.`, 'good'); updateHud(); }
-    else if (got > 0) { commit({ op: 'settle', kind: c.kind, x: c.x, idx: their }); ui.toast(`${r.name} paid ${got} gold for the goods.`, 'good'); updateHud(); }
+    const kind = c.kind ?? 0, gift = (kind & GIFT) !== 0, was = gift && w.is_awaiting(kind, c.x ?? 0, their), awaiting = w.is_awaiting(kind, c.x ?? 0, their);
+    // what they paid, from our own copy of their village: their signed y is only a claim (audit A1.3)
+    const paid = gift ? 0 : Math.max(0, res?.[0] ?? 0);
+    if (!gift && c.y !== undefined && c.y !== paid) console.warn(`${r.name} says they paid ${c.y} gold for our caravan; their village shows ${paid}. ${paid} was used.`);
+    const got = w.settle(kind, c.x ?? 0, their, paid);
+    if (was) { commit({ op: 'settle', kind: c.kind, x: c.x, idx: their, y: 0 }); ui.toast(`${r.name} accepted your gift.`, 'good'); updateHud(); }
+    else if (awaiting && !gift) { commit({ op: 'settle', kind: c.kind, x: c.x, idx: their, y: paid }); ui.toast(got > 0 ? `${r.name} paid ${got} gold for the goods.` : `${r.name} took the goods but had no gold to pay for them.`, got > 0 ? 'good' : 'bad'); updateHud(); }
   } else if (c.op === 'turnback') {   // they turned our caravan back: the goods come home
     if (w.caravan_returned(c.kind ?? 0, c.x ?? 0, their)) { commit({ op: 'carhome', kind: c.kind, x: c.x, idx: their }); ui.toast(`${r.name} turned your caravan back. The goods are home again.`, 'bad'); updateHud(); }
   } else if (c.op === 'treaty' && (c.y ?? 1) !== 0) {   // an offer: we agree, and tell them with our own signed copy (without `to`, so it is not answered again)
@@ -2476,7 +2481,7 @@ function stepAis() {
       else ui.toast(arrivedText(kind, r.name, 'you', false), kind === JK.WAR ? 'bad' : 'good');
     }
     const delivered = w.take_delivered();
-    for (let i = 0; i + 2 < delivered.length; i += 3) if (delivered[i + 2] === tag) { onTrade(r, { op: 'goods', kind: delivered[i], x: delivered[i + 1], tick: now, n: 0 }); if (lv.world.caravan_welcome(tagOf(r.key))) w.settle(delivered[i], delivered[i + 1], tag); else w.caravan_returned(delivered[i], delivered[i + 1], tag); }   // (its own copy settles the sale or gift; a hostile us turns it back)
+    for (let i = 0; i + 2 < delivered.length; i += 3) if (delivered[i + 2] === tag) { const paid = onTrade(r, { op: 'goods', kind: delivered[i], x: delivered[i + 1], tick: now, n: 0 }) ?? 0; if (lv.world.caravan_welcome(tagOf(r.key))) w.settle(delivered[i], delivered[i + 1], tag, paid); else w.caravan_returned(delivered[i], delivered[i + 1], tag); }   // (its own copy settles the sale or gift; a hostile us turns it back)
     if (w.battle_active() || aiFrame % 3 === 0) r.village.afterTick();
   }
 }
@@ -2484,14 +2489,15 @@ function stepAis() {
 /** Our caravan reached a computer village: it pays for the goods (or takes them as a gift when it cannot) and we collect what it paid. */
 function aiTakesGoods(r: Rival, res: number, amount: number) {
   const their = tagOf(r.key), gift = (res & GIFT) !== 0;
-  if (r.village.world.receive_goods_from(res, amount, myTag()) < 0) {   // it will not have goods from somebody it loathes: they come home
+  const paid = r.village.world.receive_goods_from(res, amount, myTag());   // (the computer's village is ours to run: what it pays is what we get)
+  if (paid < 0) {   // it will not have goods from somebody it loathes: they come home
     if (lv.world.caravan_returned(res, amount, their)) { void commit({ op: 'carhome', kind: res, x: amount, idx: their }); ui.toast(`${r.name} turned your caravan back. The goods are home again.`, 'bad'); updateHud(); }
     return;
   }
-  const was = gift && lv.world.is_awaiting(res, amount, their);
-  const got = lv.world.settle(res, amount, their);
-  if (was) { void commit({ op: 'settle', kind: res, x: amount, idx: their }); ui.toast(`${r.name} accepted your gift.`, 'good'); updateHud(); }
-  else if (got > 0) { void commit({ op: 'settle', kind: res, x: amount, idx: tagOf(r.key) }); ui.toast(`${r.name} paid ${got} gold for the goods.`, 'good'); updateHud(); }
+  const was = gift && lv.world.is_awaiting(res, amount, their), awaiting = lv.world.is_awaiting(res, amount, their);
+  const got = lv.world.settle(res, amount, their, gift ? 0 : paid);
+  if (was) { void commit({ op: 'settle', kind: res, x: amount, idx: their, y: 0 }); ui.toast(`${r.name} accepted your gift.`, 'good'); updateHud(); }
+  else if (awaiting && !gift) { void commit({ op: 'settle', kind: res, x: amount, idx: their, y: paid }); ui.toast(got > 0 ? `${r.name} paid ${got} gold for the goods.` : `${r.name} took the goods but had no gold to pay for them.`, got > 0 ? 'good' : 'bad'); updateHud(); }
 }
 
 /** An errand of ours reached a computer village: it answers an offer, welcomes an envoy, takes our wedding party or our declaration of war. */

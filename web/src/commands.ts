@@ -3,7 +3,8 @@ import type { World } from './wasm/game_core.js';
 import { parseCmd } from './net/validate.ts';
 import type { Cmd, Signed } from './net/p2p.ts';
 
-/** Applies a command. For `sendatk` and `sendaid` it returns the soldiers that really left (what `det_send` took out of the field), whatever the command claims. */
+/** Applies a command. For `sendatk` and `sendaid` it returns the soldiers that really left (what `det_send` took out of the field), whatever the command claims; for `accept`,
+ *  [the coins the buyer really paid]. */
 export function applyCmd(w: World, c: Cmd): number[] | undefined {
   switch (c.op) {
     case 'place':
@@ -43,10 +44,10 @@ export function applyCmd(w: World, c: Cmd): number[] | undefined {
     case 'reserve': w.set_reserves(c.x!, c.y!); break;
     case 'style': w.set_style(c.kind ?? 0); break;
     case 'goods': break;   // a notice that a caravan arrived: the receiver acts on it (see onCmd), nothing to replay
-    case 'accept': w.receive_goods_from(c.kind ?? 0, c.x ?? 0, c.idx ?? 0); break;   // idx the sender's tag: a hostile village's caravan is turned away by the core
+    case 'accept': return [w.receive_goods_from(c.kind ?? 0, c.x ?? 0, c.idx ?? 0)];   // idx the sender's tag: a hostile village's caravan is turned away by the core. Returns what this village paid (the seller is credited exactly that)
     case 'carhome': w.caravan_returned(c.kind ?? 0, c.x ?? 0, c.idx ?? 0); break;   // our caravan was turned back: the goods come home
     case 'turnback': break;   // a notice that we turned a caravan back: the sender takes its goods home (see onTrade), nothing to replay
-    case 'settle': w.settle(c.kind ?? 0, c.x ?? 0, c.idx ?? 0); break;
+    case 'settle': w.settle(c.kind ?? 0, c.x ?? 0, c.idx ?? 0, c.y ?? 0); break;   // y: what the buyer paid, as read off the seller's copy of the buyer's village (absent: nothing)
     case 'choose': w.choose(c.kind ?? 0); break;
     case 'bribe': w.bribe(); break;   // the raiders are paid to turn back (the core checks it is allowed and affordable at this tick)
     case 'treaty': if ((c.y ?? 1) === 0) w.treaty_end(c.idx!, c.kind ?? 0); else w.treaty_set(c.idx!, c.kind ?? 0, c.x ?? 10); break;

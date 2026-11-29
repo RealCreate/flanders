@@ -2874,18 +2874,22 @@ impl World {
     pub fn take_delivered(&mut self) -> Vec<i32> { std::mem::take(&mut self.delivered).into_iter().flatten().collect() }
     /// Has a caravan of exactly this arrived for village `to` and not been settled? (A village checks this on its neighbour's copy before it accepts a delivery, so nobody can force goods on it.)
     pub fn is_awaiting(&self, res: u8, amount: i32, to: i32) -> bool { self.awaiting.iter().any(|a| a[0] == res as i32 && a[1] == amount && a[2] == to) }
-    /// The other village took the goods of one of our caravans: settle the account, paying coin at the usual price (10% more under a trade pact). It only pays for a caravan that really arrived
-    /// and has not been paid yet, so a forged message cannot print money. Returns the coins received.
-    pub fn settle(&mut self, res: u8, amount: i32, from: i32) -> i32 {
+    /// The other village took the goods of one of our caravans: settle the account. We are paid exactly what the buyer paid (`paid`: what its `receive_goods_from` returned,
+    /// which our own client reads off its copy of the buyer's village), never more than a buyer can ever pay for these goods. It only settles a caravan that really arrived
+    /// and has not been settled yet. Returns the coins received. (Before, the seller was paid the full price whatever the buyer paid, so selling to a village with no gold
+    /// printed money: audit A1.3.)
+    pub fn settle(&mut self, res: u8, amount: i32, from: i32, paid: i32) -> i32 {
         let Some(i) = self.awaiting.iter().position(|a| a[0] == res as i32 && a[1] == amount && a[2] == from) else { return 0 };
         self.awaiting.remove(i);
         if res & GIFT_FLAG != 0 { self.rel_add(from, Self::gift_warmth(res & !GIFT_FLAG, amount)); self.push_event(EV_DIPLO, 3, 0); return 0; }   // a gift is not paid for: it is remembered
-        let pact = self.has_treaty(from, TREATY_TRADE); let ally = self.has_treaty(from, TREATY_ALLIANCE);
+        if res as usize >= N_RES { return 0; }
         self.rel_add(from, 2);   // honest trade builds trust
-        let gold = amount * PRICE[res as usize] * if ally { 120 } else if pact { 110 } else { 100 } / 100;
+        let gold = paid.clamp(0, Self::most_paid(res, amount));
         let cap = self.storage_cap(); let before = self.stock[GD as usize];
         self.stock[GD as usize] = Self::add_capped(before, gold, cap); self.stock[GD as usize] - before
     }
+    /// The most a buyer can ever pay for a caravan: its own price at its scarcest (x1.8) with a trade pact (x1.1), rounded up to twice the base price.
+    fn most_paid(res: u8, amount: i32) -> i32 { amount.clamp(0, 500) * PRICE[res as usize] * 2 }
     /// How much a gift of this size warms the feelings of whoever gets it: a point for every ten coins' worth (nothing for a trifle, so it cannot be farmed with crumbs), at most 12.
     fn gift_warmth(res: u8, amount: i32) -> i32 { if res as usize >= N_RES { return 0; } (amount.clamp(0, 500) * PRICE[res as usize] / 10).min(12) }
     /// Would we let a caravan from this village in? Not when they loathe us, or we them (relation at or below `HOSTILE_REL`, as after a declaration of war).
@@ -2894,7 +2898,7 @@ impl World {
     /// costs nothing and warms our feelings towards them. Returns the coins paid, or -1 when refused.
     pub fn receive_goods_from(&mut self, res: u8, amount: i32, from: i32) -> i32 {
         if from == 0 || !self.caravan_welcome(from) { return -1; }
-        if res & GIFT_FLAG == 0 { return self.receive_goods(res, amount); }
+        if res & GIFT_FLAG == 0 { return self.receive_goods_inner(res, amount, from); }
         let base = res & !GIFT_FLAG;
         if res >= 2 * GIFT_FLAG || base as usize >= N_RES || amount <= 0 || amount > 500 { return 0; }
         let room = (self.storage_cap() - self.stock[base as usize]).max(0); let take = amount.min(room);
@@ -2909,10 +2913,12 @@ impl World {
         let cap = self.storage_cap(); self.stock[base] = Self::add_capped(self.stock[base], amount, cap); true
     }
     /// Goods arrive from another village's caravan: they go into the stores (up to what fits), and the sender is owed their worth, which we pay in coin at our own price when we can. Returns the coins paid.
-    pub fn receive_goods(&mut self, res: u8, amount: i32) -> i32 {
+    /// (The sender is unknown here, so there is no trade-pact bonus: see `receive_goods_from`.)
+    pub fn receive_goods(&mut self, res: u8, amount: i32) -> i32 { self.receive_goods_inner(res, amount, 0) }
+    fn receive_goods_inner(&mut self, res: u8, amount: i32, from: i32) -> i32 {
         if res as usize >= N_RES || amount <= 0 || amount > 500 { return 0; }   // (a caravan carries at most 500)
         let cap = self.storage_cap(); let room = (cap - self.stock[res as usize]).max(0); let take = amount.min(room);
-        let pact = self.treaties.iter().any(|t| t.kind == TREATY_TRADE && t.until > self.tick);   // (the sender's own village pays by `settle`)
+        let pact = from != 0 && self.has_treaty(from, TREATY_TRADE);   // a pact with the seller, not with anybody (audit A1.3); the seller is paid what we pay, by `settle`
         let worth = take * self.price_x100(res as usize) / 100 * if pact { 110 } else { 100 } / 100;
         let pay = worth.min(self.stock[GD as usize]);
         self.stock[res as usize] += take; self.stock[GD as usize] -= pay; pay
@@ -4743,11 +4749,45 @@ mod trade_tests {
         let _ = gold_s;
         // the sender is paid once, and only for goods that really arrived
         assert!(sender.is_awaiting(IR, 40, 7) && !sender.is_awaiting(IR, 40, 8));
-        let sold = sender.settle(IR, 40, 7); assert!(sold > 0, "paid for the delivery");
-        assert_eq!(sender.settle(IR, 40, 7), 0, "never twice"); assert_eq!(sender.settle(IR, 41, 7), 0, "nor for goods that were never sent"); assert_eq!(sender.settle(IR, 40, 8), 0, "nor to the wrong village");
+        let sold = sender.settle(IR, 40, 7, paid); assert_eq!(sold, paid, "paid what the buyer paid for the delivery");
+        assert_eq!(sender.settle(IR, 40, 7, paid), 0, "never twice"); assert_eq!(sender.settle(IR, 41, 7, paid), 0, "nor for goods that were never sent"); assert_eq!(sender.settle(IR, 40, 8, paid), 0, "nor to the wrong village");
         // limits
         assert_eq!(sender.caravan_send(IR, 9999, 7, 10.0, 0), -1); assert_eq!(sender.caravan_send(IR, 40, 7, 10.0, 99), -3);
         sender.stock[IR as usize] = 5; assert_eq!(sender.caravan_send(IR, 40, 7, 10.0, 0), -2);
+    }
+
+    /// Audit A1.3: a caravan sold to a village with no gold printed money: the buyer paid 0 and the seller was paid the full price anyway.
+    #[test]
+    fn a_caravan_pays_the_seller_exactly_what_the_buyer_paid() {
+        let mut sender = rich(); let mut buyer = rich();
+        sender.stock[GD as usize] = 30; sender.stock[IR as usize] = 500; buyer.stock[GD as usize] = 0;
+        assert_eq!(sender.caravan_send(IR, 300, 7, 120.0, 0), 0);
+        for _ in 0..300 { sender.step(); sender.stock[GR as usize] = 300; }
+        let d = sender.take_delivered(); assert_eq!(d, vec![IR as i32, 300, 7]);
+        let paid = buyer.receive_goods_from(IR, 300, 5); assert_eq!(paid, 0, "the buyer has no gold");
+        let gold = sender.stock[GD as usize];
+        assert_eq!(sender.settle(IR, 300, 7, paid), 0, "so the seller gets nothing"); assert_eq!(sender.stock[GD as usize], gold, "no gold from nothing");
+        assert!(!sender.is_awaiting(IR, 300, 7), "and the account is closed");
+        // a buyer that can pay: the seller gets exactly that, never more than the goods could ever be worth
+        let mut buyer = rich(); buyer.stock[GD as usize] = 250;
+        assert_eq!(sender.caravan_send(IR, 100, 7, 120.0, 0), 0);
+        for _ in 0..300 { sender.step(); sender.stock[GR as usize] = 300; }
+        let paid = buyer.receive_goods_from(IR, 100, 5); assert!(paid > 0 && paid <= 250);
+        let gold = sender.stock[GD as usize]; assert_eq!(sender.settle(IR, 100, 7, paid), paid); assert_eq!(sender.stock[GD as usize], gold + paid);
+        assert_eq!(sender.caravan_send(IR, 10, 7, 120.0, 0), 0);
+        for _ in 0..300 { sender.step(); sender.stock[GR as usize] = 300; }
+        let worth = 10 * PRICE[IR as usize] * 2;
+        assert_eq!(sender.settle(IR, 10, 7, 1_000_000), worth, "a claim above any price is cut to the most a buyer can pay");
+    }
+
+    /// Audit A1.3: the buyer gave the trade-pact bonus for a pact with anybody, not only with the seller.
+    #[test]
+    fn the_pact_bonus_is_only_for_a_pact_with_the_seller() {
+        let mut w = rich(); w.stock[GD as usize] = 1000; let plain = w.receive_goods_from(IR, 20, 5);
+        let mut w = rich(); w.stock[GD as usize] = 1000; w.treaty_set(9, TREATY_TRADE, 5); let other = w.receive_goods_from(IR, 20, 5);
+        let mut w = rich(); w.stock[GD as usize] = 1000; w.treaty_set(5, TREATY_TRADE, 5); let pact = w.receive_goods_from(IR, 20, 5);
+        assert_eq!(other, plain, "a pact with someone else changes nothing");
+        assert!(pact > plain, "a pact with the seller pays more: {pact} > {plain}");
     }
 
     #[test]
@@ -4766,10 +4806,10 @@ mod trade_tests {
         assert_eq!(buyer.stock[IR as usize], iron_b + 40); assert_eq!(buyer.stock[GD as usize], gold_b, "no payment");
         assert!(buyer.relation(5) > rel_b);
         let (gold_s, rel_s) = (sender.stock[GD as usize], sender.relation(7));
-        assert_eq!(sender.settle(GIFT_FLAG + IR, 40, 7), 0); assert_eq!(sender.stock[GD as usize], gold_s, "nothing is paid for a gift");
+        assert_eq!(sender.settle(GIFT_FLAG + IR, 40, 7, 0), 0); assert_eq!(sender.stock[GD as usize], gold_s, "nothing is paid for a gift");
         assert!(sender.relation(7) > rel_s, "but it is remembered"); assert!(!sender.is_awaiting(GIFT_FLAG + IR, 40, 7));
-        assert_eq!(sender.settle(GIFT_FLAG + IR, 40, 7), 0); assert_eq!(sender.relation(7), rel_s + (sender.relation(7) - rel_s), "never twice");
-        let again = sender.relation(7); sender.settle(GIFT_FLAG + IR, 40, 7); assert_eq!(sender.relation(7), again);
+        assert_eq!(sender.settle(GIFT_FLAG + IR, 40, 7, 0), 0); assert_eq!(sender.relation(7), rel_s + (sender.relation(7) - rel_s), "never twice");
+        let again = sender.relation(7); sender.settle(GIFT_FLAG + IR, 40, 7, 0); assert_eq!(sender.relation(7), again);
     }
 
     #[test]
@@ -4898,7 +4938,7 @@ mod trade_tests {
         assert!(w.start_raid(0.5, &[3, 0, 0, 0, 0, 0], 8), "but not someone else's");
         assert!(!w.treaty_set(0, TREATY_PEACE, 10) && !w.treaty_set(9, 5, 10));
         let mut w = rich(); w.stock[GD as usize] = 1000; let plain = w.receive_goods(IR, 20);
-        let mut w = rich(); w.stock[GD as usize] = 1000; w.treaty_set(9, TREATY_TRADE, 5); let pact = w.receive_goods(IR, 20);
+        let mut w = rich(); w.stock[GD as usize] = 1000; w.treaty_set(9, TREATY_TRADE, 5); let pact = w.receive_goods_from(IR, 20, 9);
         assert!(pact > plain, "a trade pact pays more: {pact} > {plain}");
         w.tick += DAY * 6; w.step();
         assert!(!w.has_treaty(9, TREATY_TRADE), "treaties run out");
@@ -5642,7 +5682,7 @@ mod relation_tests {
     #[test]
     fn honest_trade_builds_trust() {
         let mut w = world(); w.caravan_send(IR, 20, 7, 40.0, 0); for _ in 0..200 { w.step(); w.stock[GR as usize] = 5000; }
-        w.stock[GD as usize] = 100; let r0 = w.relation(7); assert!(w.settle(IR, 20, 7) > 0); assert_eq!(w.relation(7), r0 + 2);
+        w.stock[GD as usize] = 100; let r0 = w.relation(7); assert!(w.settle(IR, 20, 7, 20) > 0); assert_eq!(w.relation(7), r0 + 2);
     }
 }
 

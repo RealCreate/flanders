@@ -60,7 +60,7 @@ fn no_command_panics_on_hostile_arguments() {
                 14 => { w.hero_hire(); }
                 15 => { w.set_style(r.u()); }
                 16 => { w.receive_goods(r.b(), r.i()); }
-                17 => { w.settle(r.b(), r.i(), r.i()); w.receive_goods_from(r.b(), r.i(), r.i()); w.caravan_returned(r.b(), r.i(), r.i()); w.caravan_welcome(r.i()); }
+                17 => { w.settle(r.b(), r.i(), r.i(), r.i()); w.receive_goods_from(r.b(), r.i(), r.i()); w.caravan_returned(r.b(), r.i(), r.i()); w.caravan_welcome(r.i()); }
                 18 => { w.choose(r.b()); }
                 19 => { let (t, k, d) = (r.i(), r.b(), r.u()); w.treaty_set(t, k, d); }
                 20 => { let (t, k) = (r.i(), r.b()); w.treaty_end(t, k); }
