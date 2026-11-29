@@ -1,11 +1,10 @@
 // On a phone or tablet the guide card, the toasts, the minimap and the hint all want the bottom of the screen, and they used to lie on top of each other (audit L1).
 // Each corner is now one column, stacked from the bottom: mobile.css places them, and this keeps the heights it needs in CSS variables on <body>:
 // --guide-h (the guide card, 0 when it is not up), --mm-h and --mm-w (the minimap card), --hint-h (the hint), and the class `guide-up`.
-// It only runs on a touch device (`body.mobile`, see device.ts).
+// The desktop layout uses them as well (style.css).
 
 export function initStack() {
-  const body = document.body;
-  if (!body.classList.contains('mobile')) return;
+  const body = document.body;   // (on a desktop too: the guide card stood over the minimap there as well)
   const shown = (e: HTMLElement | null): e is HTMLElement => !!e && !e.hidden && e.getClientRects().length > 0 && e.offsetHeight > 0;   // (not offsetParent: these are position: fixed, which has none)
   let queued = false;
   const update = () => {
