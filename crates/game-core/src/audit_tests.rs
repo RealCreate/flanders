@@ -111,3 +111,16 @@ fn a1_10_no_firewood_bought_into_full_stores() {
     assert!(w.choose(0) < 0, "refused"); assert_eq!(w.stock[GD as usize], gold, "nothing paid");
     assert!(w.choice.is_some(), "the decision is still open");
 }
+
+/// A3: options that pay for two but counted once, and options whose text promised something they did not do.
+#[test]
+fn a3_every_option_does_what_it_says_and_they_stack() {
+    let perks = |kind: u8, tier: u8, opts: u16| { let mut w = rich(); put_t(&mut w, kind, tier, 30.0, 0.0); w.buildings.last_mut().unwrap().opts = opts; w.perks() };
+    assert_eq!(perks(HOUSE, 3, 1 << 2 | 1 << 7).woodsheds, 2, "woodshed and cellar");
+    assert_eq!(perks(GATE, 3, 1 << 0 | 1 << 2).banner_pct, 2, "banners and spikes");
+    assert_eq!(perks(KEEP, 3, 1 << 2 | 1 << 3).militia, 4, "turrets and beacon");
+    assert_eq!(perks(HOSPITAL, 3, 1 << 3).banner_pct, 1, "the hospital's banner, like every banner");
+    assert!(perks(HOSPITAL, 3, 1 << 2).happy > perks(HOSPITAL, 3, 0).happy, "the chapel ward lifts spirits");
+    assert!(perks(GRAVEYARD, 3, 1 << 0).happy > perks(GRAVEYARD, 3, 0).happy, "the chapel of rest brings comfort");
+    let wall = options(WALL); assert!(!wall[0].1.contains("so guards can"), "the stairs promise nothing they do not do: {}", wall[0].1);
+}

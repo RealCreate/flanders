@@ -2540,15 +2540,17 @@ impl World {
             if b.opts == 0 || b.hp <= 0.0 { continue; }
             let o = |bit: u8| b.opts & (1 << bit) != 0;
             match b.kind {
-                HOUSE => { if o(0) { p.housing += 1; } if o(4) { p.housing += 3; } if o(1) { flower += 1; } if o(2) || o(7) { p.woodsheds += 1; } if o(3) { p.doves += 2; } if o(5) { p.doves += 3; } if o(6) { pride += 2; } }   // bits 4-7: loft room, kitchen garden, carved gable, cellar
+                HOUSE => { if o(0) { p.housing += 1; } if o(4) { p.housing += 3; } if o(1) { flower += 1; } if o(2) { p.woodsheds += 1; } if o(7) { p.woodsheds += 1; } if o(3) { p.doves += 2; } if o(5) { p.doves += 3; } if o(6) { pride += 2; } }   // bits 4-7: loft room, kitchen garden, carved gable, cellar
                 FARM => { if o(6) { pride += 1; } }   // the orchard (the field's other options are speed: see tier2_speed)
-                HOSPITAL | GRAVEYARD | RIVER | MOAT | RAISE | LOWER | FENCE | ROAD => {}
+                HOSPITAL => { if o(2) { pride += 1; } if o(3) { banners += 1; } }   // the chapel ward lifts spirits; a banner is a banner (the herb garden and the quarantine ward work in plague.rs)
+                GRAVEYARD => { if o(0) { pride += 1; } }   // the chapel of rest: funerals bring comfort
+                RIVER | MOAT | RAISE | LOWER | FENCE | ROAD => {}
                 WALL => { if o(1) { banners += 1; } }
                 TOWER => { if o(0) { banners += 1; } if o(2) { pride += 1; } if o(3) { militia += 2; } }
-                GATE => { if o(0) || o(2) { banners += 1; } if o(1) { pride += 1; } if o(3) { militia += 1; } }
+                GATE => { if o(0) { banners += 1; } if o(2) { banners += 1; } if o(1) { pride += 1; } if o(3) { militia += 1; } }
                 DRAWBRIDGE | WELL | BRIDGE => { for bit in 0..2 { if o(bit) { pride += 1; } } }
                 BARRACKS => { if o(0) { banners += 1; } if o(1) { p.train_pct += 25; } if o(2) { armoury += 4; } if o(4) { p.train_pct += 15; } if o(5) { armoury += 2; } if o(6) { militia += 2; } if o(7) { p.train_pct += 25; } }
-                KEEP => { if o(0) { banners += 1; } if o(2) || o(3) { militia += 2; } }
+                KEEP => { if o(0) { banners += 1; } if o(2) { militia += 2; } if o(3) { militia += 2; } }   // (two options, two effects: they counted once, audit A3)
                 TOWN_HALL => { if o(0) { banners += 1; } for bit in 1..4 { if o(bit) { pride += 1; } } }
                 CHAPEL => { for bit in [0u8, 1, 3, 4, 5] { if o(bit) { pride += 1; } } if o(6) { p.housing += 2; } if o(7) { pride += 2; } }
                 MARKET => { if o(0) { banners += 1; } for bit in [1u8, 5, 6] { if o(bit) { pride += 1; } } }

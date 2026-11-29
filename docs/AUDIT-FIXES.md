@@ -20,3 +20,4 @@ What changed in the rules, the network messages and the saves, so that old and n
 | A1.10 | Demolition and cancelled-training refunds fill the stores only up to the storage cap. | |
 | A1.10 | `rebuild_cost` adds up `upgrade_cost_for` (the Iron Mine's tools included). | |
 | A1.10 | The winter decision's "buy firewood" is refused (-8) when the woodpile is already full. | |
+| A3 | Options: House Woodshed and Cellar, Gate Banners and Spikes, Keep Turrets and Beacon each count (they counted once for two). Hospital Chapel ward and Graveyard Chapel of rest give +1 happiness, the Hospital Banner +1% defence like every banner; their texts say so. Wall Stairs is described as what it is (for the look). | Villages with those options get the effect when replayed. |
