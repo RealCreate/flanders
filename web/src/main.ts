@@ -1733,7 +1733,7 @@ async function startGame(name: string, username: string, pve = false) {
   // no real graphics card (the browser draws on the CPU): start on the low preset, without antialiasing, unless the player has chosen settings of their own
   const gpuName = rendererName(), softwareGpu = isSoftwareRenderer(gpuName); softwareRendering = softwareGpu;
   const autoLow = softwareGpu && !playerChoseSettings();
-  if (autoLow) setSettings({ quality: 'low', antialias: false }, false);   // for this visit only: not saved as the player's choice
+  if (autoLow) setSettings({ quality: 'software', antialias: false }, false);   // for this visit only: not saved as the player's choice (the Software preset: audit 12c)
   // graphics built into the processor start on Medium (shorter tree distance, smaller shadows, no rich near trees), also for this visit only
   else if (isIntegratedGpu(gpuName) && !playerChoseSettings()) setSettings({ quality: 'medium' }, false);
   // a phone or tablet: fewer pixels, no multisampling, a frame rate limit (see device.ts); the player's own settings still win
@@ -4320,7 +4320,7 @@ function applySettings(s: Settings) {
   renderer.setPixelRatio(pixelRatio(devicePixelRatio, resScale));
   atmo.setShadows(s.shadows);
   post.configure({ ambientOcclusion: s.ambientOcclusion, glow: s.glow });
-  forest.drawDistance = s.drawDistance; forest.detail = s.treeDetail; forest.group.visible = s.trees && !showroom;
+  forest.drawDistance = s.drawDistance; forest.detail = s.treeDetail; forest.thin = s.thinTrees; terrain.coarse = s.thinTrees; forest.group.visible = s.trees && !showroom;
   atmo.invalidateShadows();
   for (const wm of [terrain.water.material as THREE.MeshPhysicalMaterial, terrain.riverMaterial]) { const gloss = s.waterFx ? 1 : 0; if (wm.clearcoat !== gloss) { wm.clearcoat = gloss; wm.envMapIntensity = s.waterFx ? 1.8 : 0.6; wm.needsUpdate = true; } }
   fx.group.visible = effects.group.visible = s.particles;
