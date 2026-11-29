@@ -2010,7 +2010,8 @@ impl World {
         if self.battle.is_some() { return false; }   // not in the middle of a fight: a tower's archers would come home while they still shoot (audit A1.7), as `garrison_set` already refuses
         match self.buildings.get(idx as usize) {
             Some(b) if b.kind != TOWN_HALL => {
-                for (r, n) in demolition_refund(b.kind) { self.stock[r as usize] += n; }
+                let cap = self.storage_cap();   // (a refund fills the stores up to what they hold, like any income: audit A1.10)
+                for (r, n) in demolition_refund(b.kind) { self.stock[r as usize] = Self::add_capped(self.stock[r as usize], n, cap); }
                 let back = b.garrison as u32;
                 let was_edit = is_edit(b.kind);
                 self.army[1] += back;

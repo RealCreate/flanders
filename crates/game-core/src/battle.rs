@@ -1305,7 +1305,8 @@ impl World {
     /// Take recruits out of the queue: the cost comes back whole and the men return to the village.
     pub(crate) fn try_train_cancel(&mut self, kind: u8, n: u32) -> i32 {
         if kind as usize >= NK || n == 0 || n > self.queue[kind as usize] { return -1; }
-        for &(r, c) in UNITS[kind as usize].cost { self.stock[r as usize] += c * n as i32; }
+        let cap = self.storage_cap();   // (the refund fills the stores up to what they hold: audit A1.10)
+        for &(r, c) in UNITS[kind as usize].cost { self.stock[r as usize] = Self::add_capped(self.stock[r as usize], c * n as i32, cap); }
         self.queue[kind as usize] -= n;
         if self.queue[kind as usize] == 0 { self.train_acc[kind as usize] = 0; }
         let back = n.min(self.enlisted); self.enlisted -= back; self.population += back;

@@ -82,3 +82,15 @@ fn a1_10_the_cheapest_soldier_deserts_first() {
     w.tick = DAY * 30 - 1; w.step();
     assert_eq!((w.army[0], w.army[4], w.army[5]), (5, 2, 2), "a spearman left, the engines stayed");
 }
+
+/// A1.10: the demolition refund and a cancelled recruit's refund went over the storage cap.
+#[test]
+fn a1_10_refunds_stay_within_the_stores() {
+    let mut w = rich(); let cap = w.storage_cap();
+    put_t(&mut w, HOUSE, 0, 14.0, 4.0); let i = (w.buildings.len() - 1) as u32;
+    w.stock = [cap; N_RES];
+    assert!(w.demolish(i)); assert!(w.stock.iter().all(|&s| s <= cap), "demolition");
+    let mut w = rich(); put_t(&mut w, BARRACKS, 0, 20.0, 10.0); w.population = 40;
+    assert_eq!(w.train(0, 3), 0); let cap = w.storage_cap(); w.stock = [cap; N_RES];
+    assert_eq!(w.train_cancel(0, 3), 0); assert!(w.stock.iter().all(|&s| s <= cap), "cancelled training");
+}
