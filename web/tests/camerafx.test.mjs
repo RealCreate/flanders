@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { zoomAbout, rayOnPlane, grabShift, DragCounter, nearestWithin } from '../src/render/camerafx.ts';
+import { zoomAbout, rayOnPlane, grabShift, DragCounter, nearestWithin, touchFrame, newTouchFrame } from '../src/render/camerafx.ts';
 
 test('zooming in towards a point moves the target towards it, zooming out moves it away, and the point itself is a fixed point', () => {
   const t = { x: 0, z: 0 }, p = { x: 40, z: -20 };
@@ -64,4 +64,16 @@ test('a quick swipe glides on and slows down; a pause before lifting stops it', 
   const h = new Glide();
   for (let t = 0; t <= 100; t += 16) h.sample(1, 0, 1000 + t);
   assert.equal(h.release(1300), false);                                 // held still for 200 ms before lifting
+});
+
+test('a touch frame is written into the object it is given, so a finger moving across the map allocates nothing per event (audit B9)', () => {
+  const out = newTouchFrame(), center = out.center;
+  const two = touchFrame([{ clientX: 100, clientY: 100 }, { clientX: 140, clientY: 130 }], out);
+  assert.equal(two, out, 'the same frame'); assert.equal(two.center, center, 'the same centre');
+  assert.deepEqual({ ...two.center }, { clientX: 120, clientY: 115 }); assert.equal(two.distance, 50); assert.ok(Math.abs(two.angle - Math.atan2(30, 40)) < 1e-12);
+  const one = touchFrame([{ clientX: 7, clientY: 9 }], out);
+  assert.equal(one, out); assert.equal(one.center, center);
+  assert.deepEqual({ ...one.center }, { clientX: 7, clientY: 9 }); assert.equal(one.distance, 0); assert.equal(one.angle, 0);
+  const fresh = touchFrame([{ clientX: 1, clientY: 2 }, { clientX: 1, clientY: 2 }]);
+  assert.notEqual(fresh, out, 'without one, a new frame'); assert.equal(fresh.distance, 4, 'two fingers together count as 4 px apart, as before');
 });

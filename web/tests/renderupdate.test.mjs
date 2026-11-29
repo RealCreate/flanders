@@ -8,7 +8,7 @@ import { stripTypeScriptTypes } from 'node:module';
 import { build } from 'vite';
 import { Matrix4, Vector3 } from 'three';
 
-const dir = new URL('./.tmp/', import.meta.url);
+const dir = new URL('./.tmp/renderupdate/', import.meta.url);
 async function load(entry, minify) {
   const out = await build({
     configFile: false, logLevel: 'silent', root: new URL('..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'),

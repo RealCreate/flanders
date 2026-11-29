@@ -39,5 +39,5 @@ test('damaged or oversized saves are refused', async () => {
   await assert.rejects(checkBackup(file({ 'flanders:save:v7:w': '{' })), /damaged/);
   await assert.rejects(checkBackup(file({ 'flanders:save:v7:w': JSON.stringify({ site: 0, tick: 1, log: [{ cmd: 5, sig: 'x' }] }) })), /not valid/);
   await assert.rejects(checkBackup(file({ 'flanders:save:v7:w': JSON.stringify({ site: -1, tick: 1, log: [] }) })), /not valid/);
-  await assert.rejects(checkBackup(file({ 'flanders:save:v7:w': JSON.stringify({ site: 0, tick: 1, log: new Array(60001).fill({ cmd: '{}', sig: 'x' }) }) })), /not valid/);
+  await assert.rejects(checkBackup(file({ 'flanders:save:v7:w': JSON.stringify({ site: 0, tick: 1, log: [{ cmd: 'x'.repeat(65537), sig: 'x' }] }) })), /not valid/);   // (one command too big; a long history is fine: see savelimit.test)
 });

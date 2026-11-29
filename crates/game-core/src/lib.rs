@@ -469,6 +469,7 @@ pub fn world_restore(bytes: &[u8]) -> Option<World> {
         w.wilds = wilds::Wilds::new(w.seed);
         w.ledger.ensure_kinds(DEFS.len());
         w.moat_water = w.compute_moat_water();
+        if !w.restorable() { return None; }
         return Some(w);
     }
     let mut extras = ([0u32; NK], [0u32; NK]);
@@ -547,8 +548,29 @@ pub fn world_restore(bytes: &[u8]) -> Option<World> {
     if ruin_extra.len() > w.ruins.len() { return None; }
     ruin_extra.resize(w.ruins.len(), RUIN_PLAIN);   // (ruins from before: they remember nothing)
     w.ruin_extra = ruin_extra;
+    if !w.restorable() { return None; }
     w.ledger.ensure_kinds(DEFS.len());
     Some(w)
+}
+
+impl World {
+    /// After a snapshot is read: every field the rules use as an index (or as a place) holds something they can use, so a corrupt snapshot
+    /// is refused instead of restoring a world that panics on its first tick. A shorter list of wild places visited (saved before newer
+    /// places were added) is filled up with "not yet", as a replay from the start would have it.
+    fn restorable(&mut self) -> bool {
+        let fin = |v: f32| v.is_finite();
+        if self.buildings.iter().any(|b| b.kind as usize >= DEFS.len() || b.tier > max_tier(b.kind) || !fin(b.x) || !fin(b.y) || !fin(b.hp) || !fin(b.burning) || !fin(b.pad_h)
+            || (DEFS[b.kind as usize].req == 1 && b.aux >= self.deposits.len() as i32)) { return false; }
+        if self.ruins.iter().any(|r| r.iter().any(|v| !v.is_finite()) || r[3] < 0.0 || r[3].fract() != 0.0 || r[3] as usize >= DEFS.len() || r[4] < 0.0 || r[4] > max_tier(r[3] as u8) as f32) { return false; }
+        if self.explored.len() != (FOG_N * FOG_N) as usize { return false; }
+        let places = terrain::neutrals(self.seed).len();
+        if self.neutral_done.len() > places { return false; }
+        self.neutral_done.resize(places, false);
+        if let Some(b) = &self.battle {
+            if b.units.iter().any(|u| (u.boss == 0 && u.kind as usize >= N_UNITS) || u.boss as usize > N_BOSSES || !fin(u.x) || !fin(u.y) || !fin(u.hp)) { return false; }
+        }
+        true
+    }
 }
 
 #[wasm_bindgen]

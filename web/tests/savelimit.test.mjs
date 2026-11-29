@@ -37,3 +37,26 @@ test('peers: a history may not jump absurdly far between two of its commands', (
   assert.equal(Sequence.checkLog([a, b, c]).length, 2, 'the entry that jumps too far ends it');
   assert.equal(Sequence.checkLog([{ op: 'place', n: 0, tick: 2 ** 31 - 1 }]).length, 0, 'not even as its first command');
 });
+
+// Your own history is never cut by a count either (it once stopped at 60,000 commands: validSavedLog, a backup's save and a restart's archive).
+const long = n => Array.from({ length: n }, (_, i) => signed({ op: 'place', tick: i * 2, n: i, kind: 3, x: i % 50, y: 0, rot: 0 }));
+
+test('a saved history of 70,000 commands is read back whole', () => {
+  assert.equal(validSavedLog(long(70_000)).length, 70_000);
+});
+
+test('a backup holding a village of 70,000 commands restores', async () => {
+  const { checkBackup } = await import('../src/backup.ts');
+  const items = { 'flanders:save:v1:home': JSON.stringify({ log: long(70_000), site: 0, tick: 140_000 }) };
+  assert.deepEqual(Object.keys(await checkBackup({ format: 'flanders-backup', version: 1, created: '2026-01-01T00:00:00Z', items })), Object.keys(items));
+});
+
+test('a pulled-down village of 70,000 commands can still be brought back', async () => {
+  const { validArchive } = await import('../src/restart.ts');
+  const a = { format: 'flanders-archive', version: 1, epoch: 0, log: long(70_000), site: 0, name: 'x', savedAt: 1, tick: 140_000, archivedAt: 2, days: 9, buildings: 3 };
+  assert.ok(validArchive(a), 'the archive is accepted');
+});
+
+test('peers: a history a peer sends is still held to a number of commands', () => {
+  assert.ok(Number.isFinite(LIMITS.maxLogEntries) && LIMITS.maxLogEntries <= 60_000);
+});

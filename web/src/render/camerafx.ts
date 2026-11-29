@@ -27,11 +27,15 @@ export class DragCounter {
 export const TOUCH_DRAG_PIXELS = 9;
 export interface TouchPoint { clientX: number; clientY: number }
 
-export function touchFrame(points: TouchPoint[]) {
-  const [a, b] = points;
-  if (!b) return { center: a, distance: 0, angle: 0 };
+export interface TouchFrame { center: TouchPoint; distance: number; angle: number }
+export const newTouchFrame = (): TouchFrame => ({ center: { clientX: 0, clientY: 0 }, distance: 0, angle: 0 });
+/** Where the fingers are: their middle, how far apart and at what angle. Written into `out` (and returned), so a finger moving across the map allocates nothing per event. */
+export function touchFrame(points: readonly TouchPoint[], out: TouchFrame = newTouchFrame()): TouchFrame {
+  const a = points[0], b = points[1];
+  if (!b) { out.center.clientX = a.clientX; out.center.clientY = a.clientY; out.distance = 0; out.angle = 0; return out; }
   const x = b.clientX - a.clientX, y = b.clientY - a.clientY;
-  return { center: { clientX: a.clientX + x / 2, clientY: a.clientY + y / 2 }, distance: Math.max(4, Math.hypot(x, y)), angle: Math.atan2(y, x) };
+  out.center.clientX = a.clientX + x / 2; out.center.clientY = a.clientY + y / 2; out.distance = Math.max(4, Math.hypot(x, y)); out.angle = Math.atan2(y, x);
+  return out;
 }
 
 /** The nearest of some screen positions to the pointer, within `max` pixels (a forgiving click target for small things such as an army's banner). */

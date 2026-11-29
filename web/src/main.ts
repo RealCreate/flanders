@@ -9,6 +9,7 @@ import '@fontsource/alegreya-sans/700.css';
 import './ui/style.css';
 import './ui/mobile.css';
 import { sceneIsStill, skipFrame } from './idle';
+import { clockGap, owe, ticksThisFrame } from './clock';
 import { initViewport, viewW, viewH } from './viewport';
 import { initDevice, deviceClass, touchDefaults, touchLimits, isTouchDevice } from './device';
 import { seedMobilePrefs, initMobileUi } from './ui/mobile';
@@ -4430,8 +4431,8 @@ function runClock(dt: number, now: number) {
   if (wasAway !== watch.away) { acc = 0; renderWatch(); }
   const pace = watch.pace(liveSpeed(), livePlayerBattle());
   if (pace <= 0) { acc = 0; return; }
-  acc += dt * pace * TICK_RATE;
-  while (acc >= 1) {
+  acc = owe(acc, dt, pace * TICK_RATE);
+  for (let due = ticksThisFrame(acc); due > 0 && acc >= 1; due--) {
     const playerBattle = livePlayerBattle();
     const wasWorking = watch.working;
     if (!playerBattle && !watch.allowStep(watchRisk)) {
@@ -4483,12 +4484,12 @@ function frame(now: number) {
   { const cap = effectiveFpsCap(); if (cap && now - last < 1000 / cap - 2) { requestAnimationFrame(frame); return; } }   // frame rate limit
   const still = stillNow(frameAt);
   if (skipFrame(still, now - last)) { requestAnimationFrame(frame); return; }   // a still scene: skip most frames (see above)
-  const dt = Math.max(0, Math.min(0.1, (now - last) / 1000));
+  const dt = Math.max(0, Math.min(0.1, (now - last) / 1000)), last0 = last;
   // frames spaced out on purpose say nothing about how fast the device is: they must not lower the resolution
   adaptResolution(still || wasStill ? 16 : now - last, now); wasStill = still; last = now;   // never negative, never a big jump
   perf.start('simulation');
   if (replay) tickReplay(dt);
-  runClock(dt, frameAt);
+  runClock(clockGap(now - last0), frameAt);   // (the clock keeps real time down to 2 frames a second; the animations above stop at 0.1 s a frame)
   flushRivals(frameAt);
   const replayDt = replay?.playing ? dt : 0;
   const liveDt = watch.pace(liveSpeed(), livePlayerBattle()) > 0 ? dt : 0;
@@ -4498,7 +4499,7 @@ function frame(now: number) {
   const all = allVillages();
   const s = settings(), drawCrowd = (s.crowds || rig.following) && !showroom;
   { // the time of day: the light follows the village clock, smoothly between ticks
-    const ph = dayPhase(Number(lv.world.tick()) + (replay ? 0 : acc));
+    const ph = dayPhase(Number(lv.world.tick()) + (replay ? 0 : Math.min(acc, 1)));
     snowUniform.value = snowOverride ?? snowCover(Number(lv.world.tick()));   // snow in winter (render/snow.ts)
     if (Math.abs(ph - lastPhase) > 0.0008 || lastPhase < 0) { lastPhase = ph; atmo.setClock(ph); forest.setLight(atmo.lightDirection, atmo.sun, atmo.hemi); setNightLight(atmo.night); for (const v of all) v.props.setNight(atmo.night); }
   }

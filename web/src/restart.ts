@@ -39,12 +39,11 @@ export interface Archive {
   v?: number; rules?: string;
 }
 
-const ARCHIVE_MAX = 60000;
 /** Check an archive read from storage (damaged or edited data must not crash the game). */
 export function validArchive(raw: unknown): Archive | null {
   const a = raw as Partial<Archive> | null;
   if (!a || typeof a !== 'object' || a.format !== 'flanders-archive' || a.version !== 1) return null;
-  if (!Number.isInteger(a.epoch) || (a.epoch as number) < 0 || !Array.isArray(a.log) || a.log.length < 1 || a.log.length > ARCHIVE_MAX) return null;
+  if (!Number.isInteger(a.epoch) || (a.epoch as number) < 0 || !Array.isArray(a.log) || a.log.length < 1) return null;   // (no most: it is your own history)
   if (a.log.some(e => !e || typeof e.cmd !== 'string' || typeof e.sig !== 'string' || e.cmd.length > 65536 || e.sig.length > 200)) return null;
   if (!Number.isInteger(a.site) || typeof a.name !== 'string' || typeof a.savedAt !== 'number' || typeof a.tick !== 'number' || typeof a.archivedAt !== 'number') return null;
   return { ...(a as Archive), days: Number.isFinite(a.days) ? a.days as number : 0, buildings: Number.isFinite(a.buildings) ? a.buildings as number : 0 };

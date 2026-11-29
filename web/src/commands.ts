@@ -100,7 +100,7 @@ export const stepTo = (w: World, t: number) => { let n = 0; while (w.tick() < Bi
 export function validSavedLog(log: unknown): { signed: Signed; cmd: Cmd }[] {
   if (!Array.isArray(log)) return [];
   const out: { signed: Signed; cmd: Cmd }[] = []; let n = -1, t = 0, epoch = 0;
-  for (const s of log.slice(0, 60000)) {
+  for (const s of log) {   // (your own history: never cut by a count, audit A1.1)
     if (!s || typeof s.cmd !== 'string' || typeof s.sig !== 'string') break;
     const cmd = parseCmd(s.cmd, true) as Cmd | null;
     if (!cmd || cmd.n <= n && out.length || cmd.tick < t) break;

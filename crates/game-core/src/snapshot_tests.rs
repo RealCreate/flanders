@@ -53,3 +53,50 @@ fn bad_bytes_are_refused() {
     let mut other = bytes.clone(); other[7] = b'Z'; assert!(world_restore(&other).is_none(), "another layout version");
     bytes.truncate(bytes.len() / 2); assert!(world_restore(&bytes).is_none(), "cut short");
 }
+
+/// A snapshot is the player's own bytes, but a corrupt one (a bad disk, a half-written record, a hand-edited backup) must be refused,
+/// not restored into a world that panics on its first tick: every field the rules use as an index is checked.
+#[test]
+fn a_snapshot_with_impossible_fields_is_refused() {
+    let base = busy_village(false);
+    assert!(world_restore(&base.snapshot()).is_some(), "the untouched village restores");
+    let mine = DEFS.iter().position(|d| d.req == 1).expect("a kind that needs a deposit") as u8;
+    let cases: Vec<(&str, Box<dyn Fn(&mut World)>)> = vec![
+        ("a building of no kind", Box::new(|w| w.buildings[1].kind = 200)),
+        ("a building of a kind past the catalogue", Box::new(|w| w.buildings[1].kind = DEFS.len() as u8)),
+        ("a tier past the kind's last", Box::new(|w| { let k = w.buildings[1].kind; w.buildings[1].tier = max_tier(k) + 1; })),
+        ("a building nowhere", Box::new(|w| w.buildings[1].x = f32::NAN)),
+        ("a building with infinite hit points", Box::new(|w| w.buildings[1].hp = f32::INFINITY)),
+        ("a mine on a deposit that is not there", Box::new(move |w| { w.buildings[1].kind = mine; w.buildings[1].tier = 0; w.buildings[1].aux = w.deposits.len() as i32 + 5; })),
+        ("a ruin of no kind", Box::new(|w| { w.ruins.push([10.0, 10.0, 3.0, 99.0, 0.0, 0.0]); w.ruin_extra.push(RUIN_PLAIN); })),
+        ("a ruin of half a kind", Box::new(|w| { w.ruins.push([10.0, 10.0, 3.0, 1.5, 0.0, 0.0]); w.ruin_extra.push(RUIN_PLAIN); })),
+        ("a ruin nowhere", Box::new(|w| { w.ruins.push([f32::NAN, 10.0, 3.0, 1.0, 0.0, 0.0]); w.ruin_extra.push(RUIN_PLAIN); })),
+        ("a fog map cut short", Box::new(|w| { w.explored.truncate(10); })),
+        ("more wild places visited than there are", Box::new(|w| w.neutral_done.push(true))),
+    ];
+    for (what, spoil) in &cases {
+        let mut w = busy_village(false);
+        spoil(&mut w);
+        assert!(world_restore(&w.snapshot()).is_none(), "{what}: refused");
+    }
+    // in a battle: a soldier of no kind, a boss that is not one
+    for (what, spoil) in [("a soldier of no kind", 0u8), ("a boss past the list", 1)] {
+        let mut w = busy_village(false);
+        assert!(w.start_raid(0.7, &[12, 6, 6, 2, 0, 0], 1), "a raid begins");
+        let u = w.battle.as_mut().unwrap().units.iter_mut().find(|u| u.side == 1).unwrap();
+        if spoil == 0 { u.kind = 50; } else { u.boss = N_BOSSES as u8 + 1; }
+        assert!(world_restore(&w.snapshot()).is_none(), "{what}: refused");
+    }
+}
+
+/// A village saved before the newer wild places were added has a shorter list of places visited: it is filled up with "not yet",
+/// as a replay from the start would have it (the rules index the list by place).
+#[test]
+fn a_short_list_of_wild_places_visited_is_filled_up() {
+    let mut w = busy_village(false);
+    let n = w.neutral_done.len();
+    w.neutral_done.truncate(n - 1);
+    let back = world_restore(&w.snapshot()).expect("it restores");
+    assert_eq!(back.neutral_done.len(), n);
+    assert!(!back.neutral_done[n - 1]);
+}

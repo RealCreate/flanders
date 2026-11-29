@@ -28,7 +28,8 @@ export async function checkBackup(raw: unknown): Promise<Record<string, string>>
   const out: Record<string, string> = {}; let total = 0;
   for (const [k, v] of Object.entries(f.items)) {
     if (!ALLOWED.test(k) || typeof v !== 'string') throw new Error(`The backup holds something unexpected (${k.slice(0, 40)}). Nothing was restored.`);
-    total += k.length + v.length; if (total > MAX_TOTAL) throw new Error('The backup file is too large.');
+    if (!k.startsWith('flanders:save:')) total += k.length + v.length;   // (a saved village is your own history: never refused for its length)
+    if (total > MAX_TOTAL) throw new Error('The backup file is too large.');
     if (k.startsWith('flanders:identity')) await checkIdentity(v);
     else if (k.startsWith('flanders:save:')) checkSave(v);
     out[k] = v;
@@ -52,7 +53,7 @@ async function checkIdentity(v: string) {
 function checkSave(v: string) {
   let o: { log?: unknown; site?: unknown; tick?: unknown };
   try { o = JSON.parse(v); } catch { throw new Error('A saved village in the backup is damaged.'); }
-  if (!o || !Array.isArray(o.log) || o.log.length > 60000 || o.log.some(e => !e || typeof e.cmd !== 'string' || typeof e.sig !== 'string' || e.cmd.length > 65536 || e.sig.length > 200)) throw new Error('A saved village in the backup is not valid.');
+  if (!o || !Array.isArray(o.log) || o.log.some(e => !e || typeof e.cmd !== 'string' || typeof e.sig !== 'string' || e.cmd.length > 65536 || e.sig.length > 200)) throw new Error('A saved village in the backup is not valid.');
   if (typeof o.site !== 'number' || !Number.isInteger(o.site) || o.site < 0 || o.site > 4096 || typeof o.tick !== 'number' || !Number.isFinite(o.tick)) throw new Error('A saved village in the backup is not valid.');
 }
 

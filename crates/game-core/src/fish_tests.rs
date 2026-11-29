@@ -188,3 +188,22 @@ fn hunters_bring_meat_and_a_smokehouse_smokes_fish_or_meat() {
     assert!(!FOODS.iter().any(|&(r, _)| r == ME || r == SM), "meat is a luxury, not a staple");
     let mut m = World::new(1337, 0, 0); m.stock = [0; N_RES]; m.stock[GR as usize] = 5000; let h0 = m.happiness(); m.stock[ME as usize] = 50; assert!(m.happiness() > h0, "meat on the table lifts the mood");
 }
+
+/// The audit's twelve start sites have no water inside their starting land (the nearest is 60 to 96 paces out, the border 41), so the hut
+/// could not be placed there: not a fault of the bank snap. The hut's (and the waterwheel's) description says where the water must be.
+#[test]
+fn the_start_land_holds_no_water_and_the_shore_buildings_say_where_it_must_be() {
+    for seed in [1u64, 7, 42, 73, 101, 337, 1337, 2026, 31337, 99999, 424242, 8675309] {
+        let w = World::new(seed, 0, 0);
+        let r = w.build_radius() as i32;
+        let mut wet = false;
+        for y in (-r..=r).step_by(2) { for x in (-r..=r).step_by(2) {
+            if x * x + y * y <= r * r && w.natural_water_covers(x as f32, y as f32, w.height_at(x as f32, y as f32), 0.1) { wet = true; }
+        } }
+        if !wet { assert!((-r..=r).step_by(6).all(|x| w.fishing_hut_snap(x, 0).is_empty() && w.fishing_hut_snap(0, x).is_empty()), "seed {seed}: no water, no snap"); }
+    }
+    for k in [FISHING_HUT, WATERWHEEL] {
+        let d = DEFS[k as usize].desc;
+        assert!(d.contains("inside your land") && d.contains("dig a moat"), "{}: says the water must be inside the village's land, and that a moat will do", DEFS[k as usize].name);
+    }
+}

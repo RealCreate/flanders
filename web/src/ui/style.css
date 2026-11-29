@@ -679,6 +679,7 @@ body.uiscaled :is(#topbar, #ledger, #ledger-open, #goals, #follow-stop, #minimap
 body.uiscaled .overlay > .sheet { max-width: calc(100vw / var(--ui-scale, 1) - 16px); max-height: calc(100dvh / var(--ui-scale, 1) - 16px); }
 body.uiscaled #ledger { height: auto; bottom: calc(14px / var(--ui-scale, 1)); }
 
-/* the guide card stands above the minimap, the toasts above the guide (stack.ts keeps --mm-h and --guide-h; mobile.css does the same for touch screens) */
+/* the guide card stands above the minimap (stack.ts keeps --mm-h and --guide-h; mobile.css does the same for touch screens). The left column is then full from the Goals card
+   down (at 1366x768 there are 25 px between the Goals and the guide), so the toasts stack beside the guide, from its foot up, instead of over the Goals */
 body:not(.mobile) #tutorial { bottom: calc(14px + var(--mm-h, 0px) + 10px); }
-body:not(.mobile).guide-up #toasts { bottom: calc(14px + var(--mm-h, 0px) + 20px + var(--guide-h, 0px)); }
+body:not(.mobile).guide-up #toasts { left: 326px; bottom: calc(14px + var(--mm-h, 0px) + 10px); }
