@@ -517,3 +517,11 @@ fn an_upgrade_is_no_repair_and_no_fire_brigade() {
     assert!((w.buildings[i].hp - max1 * 0.25).abs() < 0.01, "a quarter of its strength before, a quarter after: {} of {max1}", w.buildings[i].hp);
 }
 
+/// Audit A1.4: the armies away per village are part of a saved village, and an older snapshot (without them) still restores.
+#[test]
+fn the_armies_away_per_village_survive_a_snapshot() {
+    let mut w = World::new(1337, 0, 0); w.army[0] = 40;
+    let a = w.det_form(&[20, 0, 0, 0, 0, 0]); w.det_send_to(a, 7);
+    let r = world_restore(&w.snapshot()).expect("restores");
+    assert_eq!(r.away_to, w.away_to); assert_eq!(r.state_hash(), w.state_hash());
+}

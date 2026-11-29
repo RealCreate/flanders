@@ -388,7 +388,7 @@ pub struct World {
     away: [u32; NK],
     /// The soldiers in `away`, by the village they went to (its tag): one entry per village, so one army coming home settles only its own (audit A1.4).
     /// Soldiers sent without a target (the computer's villages, older commands) are in `away` only.
-    away_to: Vec<(i32, [u32; NK])>,
+    #[serde(skip)] away_to: Vec<(i32, [u32; NK])>,   // (saved beside the world in snapshot layout G, part of the state hash)
     battle: Option<Battle>,
     raid_warning_ticks: u32,
     raid_warning_angle: f32,
@@ -436,6 +436,7 @@ pub struct World {
 }
 
 /// Start of every world snapshot: a name and the layout version. Bump the version when a field of the world is added, removed or changes type (a snapshot of another layout is refused).
+const AUDIT_SNAP_MAGIC: &[u8; 8] = b"FLWORLDG";   // + the armies away per target village (audit A1.4)
 const REALM_SNAP_MAGIC: &[u8; 8] = b"FLWORLDF";
 const WILDS_SNAP_MAGIC: &[u8; 8] = b"FLWORLDE";
 const RALLY_SNAP_MAGIC: &[u8; 8] = b"FLWORLDD";
@@ -469,6 +470,14 @@ pub fn world_restore(bytes: &[u8]) -> Option<World> {
     let mut rally: [Option<(f32, f32)>; 2] = [None; 2];
     let mut wilds: Option<wilds::Wilds> = None;
     let mut realm: Option<realm::Realm> = None;
+    // layout G: the armies away per target village (audit A1.4), as a length and its bytes, then a layout F body
+    let mut away_to: Vec<(i32, [u32; NK])> = vec![];
+    let (magic, payload) = if magic == AUDIT_SNAP_MAGIC {
+        let (len, rest) = payload.split_at_checked(4)?;
+        let (aw, rest) = rest.split_at_checked(u32::from_le_bytes(len.try_into().ok()?) as usize)?;
+        away_to = bincode::deserialize(aw).ok()?;
+        (REALM_SNAP_MAGIC as &[u8], rest)
+    } else { (magic, payload) };
     let (mut w, marches) = if magic == REALM_SNAP_MAGIC || magic == WILDS_SNAP_MAGIC || magic == RALLY_SNAP_MAGIC || magic == GUESTS_SNAP_MAGIC || magic == SNAP_MAGIC || magic == SIEGE_SNAP_MAGIC || magic == EXTRAS_SNAP_MAGIC || magic == VETS_SNAP_MAGIC || magic == TOOLS_SNAP_MAGIC || magic == ESTATE_SNAP_MAGIC || magic == OBJECTIVE_SNAP_MAGIC || magic == TACTICS_SNAP_MAGIC {
         type TacticalState = (World, Vec<march::SavedMarch>, u16, bool, Option<tactics::Tactics>);
         type ObjectiveState = (TacticalState, Option<raid_objective::RaidObjective>);
@@ -523,6 +532,9 @@ pub fn world_restore(bytes: &[u8]) -> Option<World> {
     if !allies.is_empty() { if allies.len() != w.dets.len() { return None; } for (det, a) in w.dets.iter_mut().zip(allies) { det.ally = a; } }
     match realm { Some(rl) => { if !rl.valid() { return None; } w.realm = rl; } None => w.realm = realm::Realm::default() }
     match wilds { Some(wl) => { if !wl.valid(w.seed) { return None; } w.wilds = wl; } None => w.wilds = wilds::Wilds::new(w.seed) }   // (a village saved before the wild places came to life starts them fresh)
+    // every contingent is part of what is away, and names a village (audit A1.4)
+    if away_to.iter().any(|c| c.0 == 0) || (0..NK).any(|k| away_to.iter().map(|c| c.1[k] as u64).sum::<u64>() > w.away[k] as u64) { return None; }
+    w.away_to = away_to;
     w.ledger.ensure_kinds(DEFS.len());
     Some(w)
 }
@@ -649,7 +661,9 @@ fn demolition_refund(kind: u8) -> impl Iterator<Item = Amount> {
 impl World {
     /// The whole state of the village as bytes (the caches are not in it: they are rebuilt on demand). `world_restore` turns it back into the same world, to the last bit.
     pub fn snapshot(&self) -> Vec<u8> {
-        let mut v = REALM_SNAP_MAGIC.to_vec();
+        let mut v = AUDIT_SNAP_MAGIC.to_vec();
+        let aw = bincode::serialize(&self.away_to).expect("a world can be written");
+        v.extend((aw.len() as u32).to_le_bytes()); v.extend(aw);
         let marches: Vec<_> = self.dets.iter().map(march::Det::save_march).collect();
         let battle = self.battle.as_ref();
         let tactical_state = (self, marches, self.military_tech, self.auto_bridge, battle.map(|b| &b.tactics));
