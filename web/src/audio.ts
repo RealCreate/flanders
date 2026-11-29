@@ -1,6 +1,19 @@
 // Procedural sound: no audio files, everything is synthesised with the Web Audio API.
 // Layered, restrained and quiet by default: soft wood knocks and chimes for building, a wind bed with the odd bird,
 // crackling for fires and metallic clashes for battles.
+/** The browser stops an AudioContext behind the game's back: iOS leaves it `interrupted` or `suspended` after a phone call, Siri or a long time in the background, and
+ *  nothing resumed it, so the game stayed silent until a reload (audit B8). Every tap or key press now resumes it whenever it is not running (a resume needs a user
+ *  gesture on iOS). While the page is hidden it is suspended when `suspendHidden()` says so (on a phone or tablet, or with "mute when hidden"): there is nothing to
+ *  hear, and a running context keeps the audio hardware awake. */
+export function keepAudioAlive(ctx: Pick<AudioContext, 'state' | 'resume' | 'suspend'>, doc: Pick<Document, 'hidden' | 'addEventListener'>, win: Pick<Window, 'addEventListener'>, suspendHidden: () => boolean) {
+  const wake = () => { if (!doc.hidden && ctx.state !== 'running') void ctx.resume().catch(() => { /* not allowed yet: the next gesture tries again */ }); };
+  for (const type of ['pointerdown', 'touchend', 'keydown']) win.addEventListener(type, wake, { capture: true, passive: true });
+  doc.addEventListener('visibilitychange', () => {
+    if (doc.hidden) { if (suspendHidden() && ctx.state === 'running') void ctx.suspend().catch(() => { /* already closed */ }); }
+    else wake();
+  });
+}
+
 export class Sound {
   private ctx: AudioContext | null = null;
   private master!: GainNode; private noiseBuf!: AudioBuffer;
@@ -21,6 +34,7 @@ export class Sound {
     for (let i = 0; i < n; i++) { const w = Math.random() * 2 - 1; last = (last + 0.02 * w) / 1.02; d[i] = last * 3.5; } // brown-ish noise
     this.noiseBuf = buf;
     this.wind(); this.fireBed();
+    keepAudioAlive(this.ctx, document, window, () => this.muteHidden || document.body.classList.contains('mobile'));
   }
 
   private level() { return this.muted || (this.muteHidden && this.hidden) ? 0 : this.volume * 0.5; }
