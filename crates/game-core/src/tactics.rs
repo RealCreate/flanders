@@ -69,7 +69,7 @@ impl Tactics {
         }
         for c in &self.companies {
             mix(c.side as u64 | (c.kind as u64) << 8 | (c.mode as u64) << 16 | (c.stance as u64) << 24 | (c.flags as u64) << 32 | (c.files as u64) << 40); mix(c.det as u64);
-            for v in [c.gx, c.gy, c.gfx, c.gfy, c.cx, c.cy, c.fx, c.fy, c.calm] { mix(v.to_bits() as u64); }
+            for v in [c.gx, c.gy, c.gfx, c.gfy, c.cx, c.cy, c.fx, c.fy, c.calm, c.waited] { mix(v.to_bits() as u64); }
             for p in &c.route { mix(p[0].to_bits() as u64); mix(p[1].to_bits() as u64); }
         }
     }

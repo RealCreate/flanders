@@ -2293,6 +2293,12 @@ function battleBanner() {
       () => lookAtAttackers(v), greed === undefined ? undefined : { greed, offer, pay: doBribe });
     if (battleViewAvailable && !cmdScreen?.active) acts.unshift({ icon: 'army', label: 'Battle view', title: 'Open the army roster and battle orders', run: toggleBattleView });
     if (cmdScreen?.active) cmdScreen.update(w.battle_roster(), role === 'attack' ? 1 : 0, { mine: role === 'attack' || lair ? 'Your army' : 'Defenders', theirs: esc(lair ? 'The lair' : role === 'attack' ? who : attacker) });
+    const cb = canOrder ? coBattle() : null;
+    if (cmdScreen?.active && cb) cmdScreen.companies(coCtl.rows(cb), coCtl.selected, (id, add) => {   // a company's row: select it and look at it
+      coCtl.select(add && coCtl.selected.includes(id) ? coCtl.selected.filter(i => i !== id) : [id], add);
+      const c = coCtl.companies(cb).find(q => q.id === id); if (c && !add) rig.focus(c.x, c.z, 55);
+      battleBanner();
+    });
     const order = canOrder ? (group: number, mode: number) => chooseBattleOrder(v, mine ? null : key, group, mode) : undefined;
     ui.battleControls(acts, order, order ? w.battle_orders(mine ? 0 : myTag()) : undefined);
     return;
@@ -2369,7 +2375,7 @@ function updateArmyPlates() {
     list.push({ id, x: p.x, z: p.z, n: f[o + 3] + f[o + 4] + f[o + 5] + f[o + 6] + f[o + 7] + f[o + 16], d });
   }
   list.sort((a, b) => Number(multiDets.includes(b.id)) - Number(multiDets.includes(a.id)) || a.d - b.d);
-  const color = '#' + lv.field.friend.toString(16).padStart(6, '0');
+  const color = '#' + lv.field.friend.toString(16).padStart(6, '0'), fl = unpackFlag(lv.world.style()), flag = fl ? flagImage(fl) : '';
   let n = 0;
   for (const a of list) {
     vtmp.set(a.x, terrain.walkAt(a.x, a.z) + 4.4, a.z).project(rig.cam);
@@ -2379,11 +2385,11 @@ function updateArmyPlates() {
     placed.push({ x: sx, y: sy });
     let el = armyPlateEls[n];
     if (!el) { el = document.createElement('div'); el.className = 'co-plate army'; el.onclick = e => { const id = Number((e.currentTarget as HTMLElement).dataset.id); if (e.shiftKey || e.ctrlKey) selectDets(multiDets.includes(id) ? multiDets.filter(i => i !== id) : [...multiDets, id]); else selectDet(id); }; document.body.appendChild(el); armyPlateEls[n] = el; }
-    const sel = multiDets.includes(a.id), sig = `${a.id}|${a.n}|${sel}|${color}`;
+    const sel = multiDets.includes(a.id), sig = `${a.id}|${a.n}|${sel}|${color}|${flag}`;
     if (el.dataset.sig !== sig) {
       el.dataset.sig = sig; el.dataset.id = String(a.id); el.classList.toggle('sel', sel);
       el.style.borderLeftColor = color; el.title = `Army ${a.id} · ${a.n} soldiers · click to select`;
-      el.innerHTML = `${icon('army', 14, { mono: true })}<span>Army ${a.id}</span><b>${a.n}</b>`;
+      el.innerHTML = `${flag ? `<img class="co-flag" src="${flag}" alt="">` : icon('army', 14, { mono: true })}<span>Army ${a.id}</span><b>${a.n}</b>`;
     }
     if (el.hidden) el.hidden = false;
     el.style.transform = `translate(${Math.round(sx)}px, ${Math.round(sy)}px) translate(-50%, -100%)`;
@@ -4247,6 +4253,9 @@ function bindInput() {
       case 'toggleLedger': ui.toggleLedger(); break;
       case 'nextArmy': { e.preventDefault(); const ids = lv.field.ids(); if (ids.length) { const i = ids.indexOf(selectedDet ?? -1); const id = ids[(i + 1) % ids.length], p = lv.field.position(id); selectDet(id); if (p) rig.focus(p.x, p.z); } break; }
       case 'haltArmy': multiDets.slice().forEach(id => detAction('halt', id)); break;
+      case 'coHold': coCtl.act('hold'); break;
+      case 'coHoldFire': coCtl.act('holdfire'); break;
+      case 'coDoubleRank': coCtl.act('double'); break;
       case 'recallArmy': void orderArmies(multiDets.slice(), orderRecall); break;
       case 'commandScreen': if (!e.repeat) toggleBattleView(); break;
       case 'fullMap': ui.toggleMap(); break;

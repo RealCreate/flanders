@@ -703,3 +703,14 @@ body:not(.mobile).guide-up #toasts { left: 326px; bottom: calc(14px + var(--mm-h
 #co-bar .tool-action[hidden] { display: none; }
 .co-plate.army { gap: 5px; padding: 2px 7px 2px 5px; font: 600 13px "IM Fell English", var(--f-ui); }
 .co-plate.army b { font: 700 12px var(--f-ui); color: var(--ink-soft); }
+button.cs-co { width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid #ffffff14; color: inherit; font: inherit; cursor: pointer; }
+button.cs-co.sel { background: #e9c46a22; box-shadow: inset 3px 0 0 #e9c46a; }
+button.cs-co small { opacity: .75; font-style: italic; }
+.cs-co-head { margin-top: 10px !important; }
+.co-plate { transform-origin: 50% 100%; }
+.co-plate small { font: 700 10px var(--f-ui); color: var(--ink-soft); }
+.co-goal { position: fixed; left: 0; top: 0; z-index: 5; will-change: transform; pointer-events: none; padding: 3px 8px; white-space: nowrap; border: 1px solid #6b5532; border-radius: 2px;
+  background: linear-gradient(#f4ead0, #e2d1a6); color: var(--ink); font: italic 600 13px "IM Fell English", var(--f-ui); box-shadow: 0 2px 4px #0008; }
+.co-goal::after { content: ''; position: absolute; left: calc(50% - 4px); bottom: -5px; width: 8px; height: 8px; background: #e2d1a6; border-right: 1px solid #6b5532; border-bottom: 1px solid #6b5532; transform: rotate(45deg); }
+.co-goal[hidden] { display: none; }
+.co-plate .co-flag { width: 18px; height: 12px; flex: none; border: 1px solid #0006; }

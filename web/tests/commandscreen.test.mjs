@@ -40,3 +40,13 @@ test('the card of a selected army lists its troops and offers orders', () => {
   const many = armyCardHtml({ title: '2 armies', units: [4, 0, 0, 1, 0, 0], state: '', armies: 2 }, () => '');
   assert.doesNotMatch(many, /data-army="split"/); assert.match(many, /data-army="halt"/);
 });
+
+import { companiesHtml, companiesOf } from '../src/ui/commandscreen.ts';
+test('the command screen lists our companies, and an army card says how many it forms', () => {
+  assert.equal(companiesOf([40, 12, 0, 7, 2, 1]), 4, '40 spearmen are two companies; engines stand apart');
+  assert.equal(companiesOf([0, 0, 0, 0, 3, 0]), 0);
+  const html = companiesHtml([{ id: 3, kind: 1, alive: 12, hp: 0.5, morale: 1, order: 'Hold fire' }, { id: 4, kind: 0, alive: 30, hp: 1, morale: 0.2, order: 'Marching' }], [4], k => `<i>${k}</i>`);
+  assert.match(html, /data-co="3"/); assert.match(html, /Archers <small>Hold fire/); assert.match(html, /class="cs-row cs-co sel" data-co="4"/); assert.match(html, /Health 50%/);
+  assert.equal(companiesHtml([], [], () => ''), '');
+  assert.match(armyCardHtml({ title: 'Army 1', units: [40, 0, 0, 0, 0, 0], state: '', armies: 1 }, () => ''), /fights as 2 companies/);
+});

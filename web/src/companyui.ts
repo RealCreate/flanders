@@ -9,7 +9,7 @@ import { viewW, viewH } from './viewport';
 import { BATTLE_STRIDE } from './bosses';
 import {
   CO_AGGRESSIVE, CO_DEFENSIVE, CO_FALL_BACK, CO_FOCUS, CO_HOLD, CO_SET_FLAGS, DOUBLE_RANK, HOLD_FIRE, KIND_PLURAL,
-  foeNear, lineUp, moveTo, orderText, parseCompanies, selectionText, toggledFlags, type Company, type Placement,
+  foeNear, goalLabel, lineUp, moveTo, orderText, plateTilt, parseCompanies, selectionText, toggledFlags, type Company, type Placement,
 } from './companies';
 
 /** The battle whose companies the player may order: our own village's (tag 0, side 0), or the one our army attacks (our tag, side 1); `peer` is that village's key. */
@@ -23,11 +23,11 @@ const MAX_DOTS = 600;
 const PLATE_FAR = 230;
 
 const BUTTONS: { act: string; label: string; title: string }[] = [
-  { act: 'hold', label: 'Hold', title: 'Stop and hold the line where they stand (H)' },
+  { act: 'hold', label: 'Hold', title: 'Stop and hold the line where they stand (L)' },
   { act: 'attack', label: 'Attack', title: 'Pick a point or an enemy company: they march there formed up and fall on whoever is near' },
   { act: 'fallback', label: 'Fall back', title: 'Pick a point: they withdraw to it facing the enemy, without stopping to fight' },
-  { act: 'holdfire', label: 'Hold fire', title: 'Archers do not shoot until the enemy is upon them' },
-  { act: 'double', label: 'Double rank', title: 'Stand twice as deep on half the front' },
+  { act: 'holdfire', label: 'Hold fire', title: 'Archers do not shoot until the enemy is upon them (O)' },
+  { act: 'double', label: 'Double rank', title: 'Stand twice as deep on half the front (U)' },
   { act: 'aggressive', label: 'Aggressive', title: 'Stance: fight harder (+15% damage) but take 10% more' },
   { act: 'defensive', label: 'Defensive', title: 'Stance: fight tighter (-10% damage) and take 15% less' },
   { act: 'clear', label: 'Clear', title: 'Give the selected companies back to their troop group’s orders' },
@@ -69,6 +69,9 @@ export class CompanyControl {
     return this.cos;
   }
   private chosen(b: CoBattle) { const cos = this.companies(b); return this.selected.map(id => cos.find(c => c.id === id && c.side === b.side)).filter((c): c is Company => !!c); }
+
+  /** Our companies as rows for the command screen. */
+  rows(b: CoBattle) { return this.companies(b).filter(c => c.side === b.side).map(c => ({ id: c.id, kind: c.kind, alive: c.alive, hp: c.hp, morale: c.morale, order: orderText(c, c.mode === CO_HOLD && Math.hypot(c.gx - c.x, c.gz - c.z) > 4) })); }
 
   select(ids: number[], add = false) {
     this.selected = add ? [...new Set([...this.selected, ...ids])] : [...ids];
@@ -199,7 +202,7 @@ export class CompanyControl {
     const b = hidden ? null : this.battle();
     if (!b) {
       if (this.selected.length || this.pending !== null) { this.selected = []; this.pending = null; }
-      for (const p of this.plates) if (!p.hidden) p.hidden = true;
+      for (const p of [...this.plates, ...this.goals]) if (!p.hidden) p.hidden = true;
       for (const r of this.routes) r.mesh.visible = false;
       if (!this.bar.hidden) this.bar.hidden = true;
       return;
@@ -212,15 +215,22 @@ export class CompanyControl {
   }
 
   private drawPlates(b: CoBattle, cos: Company[]) {
-    const cam = this.cam(), placed: { x: number; y: number }[] = [];
-    const camPos = cam.position;
+    const camPos = this.cam().position;
     const order = cos.map(c => ({ c, d: Math.hypot(c.x - camPos.x, c.z - camPos.z) })).filter(e => e.d < PLATE_FAR).sort((p, q) => (Number(this.selected.includes(q.c.id)) - Number(this.selected.includes(p.c.id))) || p.d - q.d);
-    let n = 0;
+    // where each plate goes on the screen; one that would lie on a nearer plate of its own side is counted on that plate instead ("+2")
+    const shown: { c: Company; sx: number; sy: number; tilt: number; more: number }[] = [];
     for (const { c } of order) {
-      let sx = 0, sy = 0;
-      if (!this.onScreen(c.x, c.z, (x, y) => { sx = x; sy = y; return true; }, c.kind === 3 ? 3.6 : 2.8)) continue;
-      if (placed.some(p => Math.abs(p.x - sx) < 54 && Math.abs(p.y - sy) < 20)) continue;   // (the nearer plate wins; the other is under it)
-      placed.push({ x: sx, y: sy });
+      let sx = 0, sy = 0, ex = 0, ey = 0;
+      const lift = c.kind === 3 ? 3.6 : 2.8;
+      if (!this.onScreen(c.x, c.z, (x, y) => { sx = x; sy = y; return true; }, lift)) continue;
+      const under = shown.find(p => Math.abs(p.sx - sx) < 54 && Math.abs(p.sy - sy) < 20);
+      if (under) { if (under.c.side === c.side) under.more++; continue; }
+      // the plate lies along the company's front, as the ranks do on the screen
+      const tilt = this.onScreen(c.x - c.fz * 3, c.z + c.fx * 3, (x, y) => { ex = x; ey = y; return true; }, lift) ? plateTilt(sx, sy, ex, ey) : 0;
+      shown.push({ c, sx, sy, tilt, more: 0 });
+    }
+    let n = 0;
+    for (const { c, sx, sy, tilt, more } of shown) {
       let el = this.plates[n];
       if (!el) {
         el = document.createElement('div'); el.className = 'co-plate';
@@ -229,18 +239,38 @@ export class CompanyControl {
         document.body.appendChild(el); this.plates[n] = el;
       }
       const mine = c.side === b.side, sel = mine && this.selected.includes(c.id);
-      const sig = `${c.id}|${c.kind}|${c.alive}|${mine}|${sel}|${Math.round(c.hp * 20)}|${c.flags}|${c.stance}`;
+      const sig = `${c.id}|${c.kind}|${c.alive}|${mine}|${sel}|${Math.round(c.hp * 20)}|${c.flags}|${c.stance}|${more}`;
       if (el.dataset.sig !== sig) {
         el.dataset.sig = sig; el.dataset.co = String(c.id);
         el.className = `co-plate ${mine ? 'mine' : 'foe'}${sel ? ' sel' : ''}`;
-        el.title = `${KIND_PLURAL[c.kind] ?? 'Soldiers'} · ${c.alive} · ${orderText(c, false)}${mine ? '' : ' · right-click with companies selected to attack'}`;
-        el.innerHTML = `${this.icon(c.kind)}<b>${c.alive}</b>${c.flags & HOLD_FIRE ? '<em title="Holding fire">HF</em>' : ''}<i><s style="width:${Math.round(Math.max(0, Math.min(1, c.hp)) * 100)}%"></s></i>`;
+        el.title = `${KIND_PLURAL[c.kind] ?? 'Soldiers'} · ${c.alive} · ${orderText(c, false)}${more ? ` · ${more} more ${more === 1 ? 'company' : 'companies'} behind (zoom in)` : ''}${mine ? '' : ' · right-click with companies selected to attack'}`;
+        el.innerHTML = `${this.icon(c.kind)}<b>${c.alive}</b>${c.flags & HOLD_FIRE ? '<em title="Holding fire">HF</em>' : ''}${more ? `<small>+${more}</small>` : ''}<i><s style="width:${Math.round(Math.max(0, Math.min(1, c.hp)) * 100)}%"></s></i>`;
       }
+      if (el.hidden) el.hidden = false;
+      el.style.transform = `translate(${Math.round(sx)}px, ${Math.round(sy)}px) translate(-50%, -100%) rotate(${tilt}deg)`;
+      n++;
+    }
+    for (let i = n; i < this.plates.length; i++) if (!this.plates[i].hidden) this.plates[i].hidden = true;
+    this.drawGoals(b, cos);
+  }
+
+  private goals: HTMLDivElement[] = [];
+  /** A label where each selected company on the move is going: "Advance here · Spearmen". */
+  private drawGoals(b: CoBattle, cos: Company[]) {
+    let n = 0;
+    for (const id of this.selected) {
+      const c = cos.find(q => q.id === id);
+      if (!c || !goalLabel(c)) continue;
+      let sx = 0, sy = 0;
+      if (!this.onScreen(c.gx, c.gz, (x, y) => { sx = x; sy = y; return true; }, 0.9)) continue;
+      let el = this.goals[n];
+      if (!el) { el = document.createElement('div'); el.className = 'co-goal'; document.body.appendChild(el); this.goals[n] = el; }
+      const text = goalLabel(c)!; if (el.textContent !== text) el.textContent = text;
       if (el.hidden) el.hidden = false;
       el.style.transform = `translate(${Math.round(sx)}px, ${Math.round(sy)}px) translate(-50%, -100%)`;
       n++;
     }
-    for (let i = n; i < this.plates.length; i++) if (!this.plates[i].hidden) this.plates[i].hidden = true;
+    for (let i = n; i < this.goals.length; i++) if (!this.goals[i].hidden) this.goals[i].hidden = true;
   }
 
   private drawRoutes(b: CoBattle) {

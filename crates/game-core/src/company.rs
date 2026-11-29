@@ -33,6 +33,8 @@ pub const FOCUS_REACH: f32 = 8.0;
 const TURN_RATE: f32 = 0.9;
 /// A block waits for its stragglers when they are on average this far from their places.
 const STRAGGLE: f32 = 2.2;
+/** ... but no longer than this at a time: they catch up on the march (the block goes at 85% of the slowest one's pace). */
+const MAX_WAIT: f32 = 2.5;
 /// No more companies than this in one battle (a guard against a flood of tiny ones).
 const MAX_COMPANIES: usize = 600;
 /// The longest route a block keeps.
@@ -51,6 +53,7 @@ pub(crate) struct Company {
     pub fx: f32, pub fy: f32,  // which way it faces now
     pub route: Vec<[f32; 2]>,  // the way still to go (the goal is the last point)
     pub calm: f32,             // seconds since one of its soldiers was last in contact with a foe
+    pub waited: f32,           // seconds it has stood waiting for its stragglers (it goes on after `MAX_WAIT`)
 }
 
 /// The room a soldier of this kind takes in the ranks: across, front to back, and the margin level for obstacles (riders need more, see members.rs).
@@ -275,7 +278,8 @@ impl World {
             // the block moves on when its soldiers are in their places and no foe holds it (falling back, it goes regardless)
             let c = &mut b.tactics.companies[ci];
             c.calm += dt;
-            let going = c.mode == FALL_BACK || (lag < STRAGGLE && c.calm >= 1.0);
+            let going = c.mode == FALL_BACK || (c.calm >= 1.0 && (lag < STRAGGLE || c.waited >= MAX_WAIT));
+            c.waited = if going || c.calm < 1.0 { 0.0 } else { c.waited + dt };
             let mut ahead = (c.gx - c.cx).hypot(c.gy - c.cy);
             if going {
                 let mut step = pace * dt;

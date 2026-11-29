@@ -110,3 +110,19 @@ export function toggledFlags(cos: Company[], flag: number): number[] {
   const on = !cos.every(c => c.flags & flag);
   return cos.map(c => on ? c.flags | flag : c.flags & ~flag);
 }
+
+/** The tilt (degrees) of a plate laid along a company's front, from two points of the front on the screen: kept readable (never upside down) and no steeper than 40 degrees. */
+export function plateTilt(ax: number, ay: number, bx: number, by: number): number {
+  if (!(Math.hypot(bx - ax, by - ay) > 1)) return 0;
+  let a = Math.atan2(by - ay, bx - ax) * 180 / Math.PI;
+  if (a > 90) a -= 180; else if (a < -90) a += 180;
+  return Math.round(Math.max(-40, Math.min(40, a)));
+}
+
+/** The label at the goal of a company on the move ("Advance here · Spearmen"), or null when it is there or has no order of its own. */
+export function goalLabel(c: Pick<Company, 'mode' | 'kind' | 'x' | 'z' | 'gx' | 'gz' | 'alive' | 'files'>): string | null {
+  const verb = c.mode === CO_HOLD ? 'Advance here' : c.mode === CO_FOCUS ? 'Attack here' : c.mode === CO_FALL_BACK ? 'Fall back here' : null;
+  if (!verb) return null;
+  const depth = Math.ceil(c.alive / Math.max(1, c.files)) * 1.4;   // (the middle of the soldiers stands half the block's depth behind the goal, which is the middle of the front)
+  return Math.hypot(c.gx - c.x, c.gz - c.z) > depth / 2 + 4 ? `${verb} · ${KIND_PLURAL[c.kind] ?? 'Soldiers'}` : null;
+}

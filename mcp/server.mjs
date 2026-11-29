@@ -19,8 +19,8 @@ const MAX_TICKS = 1200;
 // Kept short on purpose: these words are in the agent's context for the whole game.
 const RULES = `Flanders, a medieval village builder. The game's own rules apply (costs, terrain, workers); nothing can be cheated. Coordinates are relative to your town hall: x east, y south.
 Resource arrays always run: wood, planks, stone, clay, bricks, iron ore, iron, gold ore, gold, charcoal, grain, tools, fish, smoked fish, bread, meat, smoked meat (w pl st cl br io ir go gd ch gr tl fi sf bd me sm).
-Tools: status (state + next goals), info (building table, or info kind for one), look (buildings, land, deposits, armies, prices), act (a batch of actions), advance (run ticks; pauses at raids, fires, famine, plague, decisions).
-Actions, each an array: ["place",kind,dx,dy,rot?,search?] build (mines/quarries snap to the nearest deposit; search 0-12 tries nearby spots) | ["up",idx] | ["opt",idx,bit,on?] | ["demo",idx,true] | ["fix",idx] | ["gar",idx,archers] | ["draw",idx,up] | ["gate",idx,closed] | ["field",idx,0 sow|1 fallow|2 rotate] | ["train",kind,n] | ["hero"] | ["form",s,a,w,k,c,ram?] | ["march",id,dx,dy] | ["recall",id] | ["defend",id] (a field army marches out to join the fight at home) | ["visit",id] | ["bribe"] pay the raiders to leave (price in status.attack_price, bandit raids only, before the first blow; they come back sooner and stronger if you do it often) | ["decide",n].
+Tools: status (state + next goals), info (building table, or info kind for one), look (buildings, land, deposits, armies, battle, prices), act (a batch of actions), advance (run ticks; pauses at raids, fires, famine, plague, decisions).
+Actions, each an array: ["place",kind,dx,dy,rot?,search?] build (mines/quarries snap to the nearest deposit; search 0-12 tries nearby spots) | ["up",idx] | ["opt",idx,bit,on?] | ["demo",idx,true] | ["fix",idx] | ["gar",idx,archers] | ["draw",idx,up] | ["gate",idx,closed] | ["field",idx,0 sow|1 fallow|2 rotate] | ["train",kind,n] | ["hero"] | ["form",s,a,w,k,c,ram?] | ["march",id,dx,dy] | ["recall",id] | ["defend",id] (a field army marches out to join the fight at home) | ["visit",id] | ["order",group,mode,dx?,dy?] a troop group's battle order (group 0 infantry 1 archers 2 knights 3 siege 4 all; mode 0 clear 1 hold 2 attack 3 fall back 4 flank at dx,dy; 5 aggressive 6 defensive) | ["company",id,mode,dx?,dy?,face?,files?,flags?] one company (look battle): mode 0 clear 1 march there in formation and hold 2 attack there 3 fall back there 5 aggressive 6 defensive 8 flags only; face degrees (0 east 90 south); files 1-30 front width; flags 1 hold fire +2 double rank | ["bribe"] pay the raiders to leave (price in status.attack_price, bandit raids only, before the first blow; they come back sooner and stronger if you do it often) | ["decide",n].
 Reserves: ["reserve",grain,wood] sets both minimum stocks for automatic spending. Direct orders, villagers eating, and winter heating may use them.
 Replies: place gives [idx,dx,dy]; other successes give 1; a refusal is a short reason string.
 Play: status, info, look land; then act in batches, advance 60-300 ticks, repeat. A day is 240 ticks. Build houses and a farm first, then wood, planks, stone; keep grain positive; raise a tower and train archers before raids.`;
@@ -33,9 +33,9 @@ server.tool('info', 'Building table (id name radius cost), or details of one kin
   { kind: z.number().int().min(0).max(60).optional(), opts: z.boolean().optional(), units: z.boolean().optional() },
   async ({ kind, opts, units }) => reply(units ? game.unitTable() : game.info(kind, opts)));
 
-server.tool('look', 'Read the world. what: buildings {kind?, near?:[dx,dy,r], limit?, offset?} | land {dx?,dy?,half?,step?} | deposits {near?:[dx,dy,r]} | armies | prices.',
+server.tool('look', 'Read the world. what: buildings {kind?, near?:[dx,dy,r], limit?, offset?} | land {dx?,dy?,half?,step?} | deposits {near?:[dx,dy,r]} | armies | battle (companies [id,side,kind,n,dx,dy,mode,flags,stance,hp%]) | prices.',
   {
-    what: z.enum(['buildings', 'land', 'deposits', 'armies', 'prices']),
+    what: z.enum(['buildings', 'land', 'deposits', 'armies', 'battle', 'prices']),
     kind: z.number().int().optional(), near: z.array(z.number()).length(3).optional(), limit: z.number().int().min(1).max(100).optional(), offset: z.number().int().min(0).optional(),
     dx: z.number().int().min(-300).max(300).optional(), dy: z.number().int().min(-300).max(300).optional(), half: z.number().int().min(4).max(40).optional(), step: z.number().int().min(2).max(10).optional(),
   },
@@ -45,6 +45,7 @@ server.tool('look', 'Read the world. what: buildings {kind?, near?:[dx,dy,r], li
       case 'land': return reply(game.land(a));
       case 'deposits': return reply(game.deposits({ near: a.near, limit: a.limit }));
       case 'armies': return reply(game.armies());
+      case 'battle': return reply(game.battle());
       default: return reply(game.prices());
     }
   });

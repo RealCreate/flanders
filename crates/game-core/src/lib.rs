@@ -564,7 +564,7 @@ pub fn world_restore(bytes: &[u8]) -> Option<World> {
     if companies.is_some() && w.battle.is_none() { return None; }
     if let (Some((cos, of)), Some(b)) = (companies, w.battle.as_mut()) {
         if of.len() != b.units.len() || of.iter().any(|&k| k as usize > cos.len()) || cos.len() > 4096
-            || cos.iter().any(|c| c.kind > 3 || c.side > 1 || c.route.len() > 64 || ![c.gx, c.gy, c.gfx, c.gfy, c.cx, c.cy, c.fx, c.fy, c.calm].iter().all(|v| v.is_finite()) || c.route.iter().flatten().any(|v| !v.is_finite())) { return None; }
+            || cos.iter().any(|c| c.kind > 3 || c.side > 1 || c.route.len() > 64 || ![c.gx, c.gy, c.gfx, c.gfy, c.cx, c.cy, c.fx, c.fy, c.calm, c.waited].iter().all(|v| v.is_finite()) || c.route.iter().flatten().any(|v| !v.is_finite())) { return None; }
         for (u, k) in b.units.iter_mut().zip(of) { u.co = k; }
         b.tactics.companies = cos;
     }

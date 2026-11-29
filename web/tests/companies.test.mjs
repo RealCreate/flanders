@@ -57,3 +57,17 @@ test('a flag button turns the flag on for all unless all have it', () => {
   assert.deepEqual(toggledFlags([co(1, 0, 0, 1, { flags: HOLD_FIRE }), co(2, 0, 0)], HOLD_FIRE), [HOLD_FIRE, HOLD_FIRE]);
   assert.deepEqual(toggledFlags([co(1, 0, 0, 1, { flags: HOLD_FIRE | DOUBLE_RANK }), co(2, 0, 0, 1, { flags: HOLD_FIRE })], HOLD_FIRE), [DOUBLE_RANK, 0]);
 });
+
+import { goalLabel, plateTilt } from '../src/companies.ts';
+test('a plate lies along the front but never upside down or too steep, and a goal is labelled until the company is there', () => {
+  assert.equal(plateTilt(0, 0, 10, 0), 0);
+  assert.equal(plateTilt(0, 0, 10, 5), 27);
+  assert.equal(plateTilt(10, 5, 0, 0), 27, 'the same front from its other end');
+  assert.equal(plateTilt(0, 0, 1, 10), 40, 'no steeper than 40 degrees');
+  assert.equal(plateTilt(0, 0, 0.2, 0), 0);
+  const c = { mode: CO_HOLD, kind: 0, x: 0, z: 0, gx: 0, gz: 30, alive: 20, files: 10 };
+  assert.equal(goalLabel(c), 'Advance here · Spearmen');
+  assert.equal(goalLabel({ ...c, mode: 2 }), 'Attack here · Spearmen');
+  assert.equal(goalLabel({ ...c, gz: 2 }), null, 'there already');
+  assert.equal(goalLabel({ ...c, mode: 0 }), null);
+});
