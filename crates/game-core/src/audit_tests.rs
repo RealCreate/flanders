@@ -62,3 +62,14 @@ fn a1_8_soldiers_are_trained_from_the_adults_only() {
     w.population = 10; w.children = 3; w.elders = 0; w.sick = 2;
     assert_eq!(w.train(0, 5), -13, "the sick are not recruits"); assert_eq!(w.train(0, 4), 0);
 }
+
+/// A1.9: below 20 people low, normal and high taxes all gave 24 gold a day (exact: 18, 36, 54) and happiness made no difference.
+#[test]
+fn a1_9_taxes_are_not_rounded_away() {
+    let day = |pop: i64, hap: i64, pct: i64| (0..DAY / 10).map(|k| World::tax_payment(pop * (50 + hap) * pct, k)).sum::<i32>();
+    assert_eq!((day(15, 50, 50), day(15, 50, 100), day(15, 50, 150)), (18, 36, 54));
+    assert!(day(15, 90, 100) > day(15, 30, 100), "a happier village pays more");
+    // the same over any stretch of days: nothing is lost to rounding
+    let year: i32 = (0..40 * DAY / 10).map(|k| World::tax_payment(7 * 80 * 100, k)).sum();
+    assert_eq!(year, (7 * 80 * 100 * 40 * DAY as i64 / 10 / 100_000) as i32);
+}

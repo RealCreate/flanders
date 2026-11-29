@@ -2129,7 +2129,9 @@ impl World {
         if self.population > cap_pop { self.leave(1); }
 
         // tax
-        if self.tick % 10 == 0 { let n = ((self.population as i32 / 10).max(1) * (50 + self.happiness() as i32) / 100 * self.tax_pct() / 100).max(1); self.gain(ledger::EX_TAX, GD, n, cap); }
+        // (a tenth of a coin a head, by happiness and the tax rate, worked out exactly: the share of this payment is what the running total owes since the last one,
+        //  so nothing is rounded away. Before, everybody below 20 people paid 24 a day whatever the rate or the mood: audit A1.9)
+        if self.tick % 10 == 0 { let n = Self::tax_payment(self.population as i64 * (50 + self.happiness() as i64) * self.tax_pct() as i64, self.tick / 10); if n > 0 { self.gain(ledger::EX_TAX, GD, n, cap); } }
 
         // luxury: meat (smoked or fresh) is eaten for the mood, not to stay alive
         if self.tick % LUXURY_EVERY == 0 {
@@ -2511,6 +2513,9 @@ impl World {
     }
     /// Where the resources came from and went to over the last day, flattened (see `ledger::Ledger::flat`). Derived display data: not part of the state.
     pub fn ledger_flat(&self) -> Vec<i32> { self.ledger.flat(self.tick) }
+    /// The coins of tax payment number `k` (one every ten ticks) for a village whose people x (50 + happiness) x tax% is `rate`: payment k is the whole coins the running total
+    /// rate x (k+1) / 100,000 has gained since payment k-1, so over any number of payments the total is the exact amount, rounded down once.
+    pub(crate) fn tax_payment(rate: i64, k: u64) -> i32 { let k = k as i64; let r = rate.max(0); (r * (k + 1) / 100_000 - r * k / 100_000) as i32 }
     fn add_capped(cur: i32, add: i32, cap: i32) -> i32 { if cur >= cap { cur } else { cur.saturating_add(add).min(cap) } }
 
     fn storage_cap(&self) -> i32 {
