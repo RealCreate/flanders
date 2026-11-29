@@ -97,6 +97,7 @@ struct Building {
     beff: u32,      // derived in `staffing`: how fully this building is staffed, in percent (what its production speed follows)
 }
 fn auto_target() -> i16 { -1 }
+fn no_box() -> [f32; 4] { [f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY] }
 fn full_eff() -> u32 { 100 }
 
 pub(crate) const DB_UP: u8 = 5;
@@ -415,7 +416,9 @@ pub struct World {
     #[serde(skip)] ov_cache: std::cell::RefCell<Option<(u64, std::rc::Rc<march::Ov>)>>,   // the grid overlays (derived; rebuilt when the village changes)
     #[serde(skip)] march_heights: std::cell::RefCell<Option<(u64, std::rc::Rc<march::GroundSamples>)>>,
     #[serde(skip)] march_routes: std::cell::RefCell<march::RouteMemo>,
-    #[serde(skip)] tree_memo: std::cell::RefCell<terrain::TreeMemo>,   // the trees of cells looked at so far (derived: see terrain::trees_memo)
+    #[serde(skip)] tree_memo: std::cell::RefCell<terrain::TreeMemo>,
+    #[serde(skip, default = "no_box")] terrain_box: [f32; 4],   // where the ground changed by craters, scorch and ruins since the client last asked (derived: see `terrain_local`)
+    #[serde(skip)] terrain_box_n: u32,   // ...and how many such changes that box holds   // the trees of cells looked at so far (derived: see terrain::trees_memo)
     #[serde(skip)] ground_cache: std::cell::RefCell<Option<(u64, std::rc::Rc<Vec<f32>>)>>,   // the natural land heights under the path network's grid (derived)
     #[serde(skip)] height_cache: std::cell::RefCell<Option<(u64, std::rc::Rc<Vec<f32>>)>>,   // the ground heights under the path network's grid (derived)
     #[serde(skip)] net_base: std::cell::RefCell<Option<(u64, std::rc::Rc<pathnet::Net>)>>,   // the same without the road marks: what the roads themselves are routed over (derived)
@@ -689,7 +692,7 @@ impl World {
             seed, ox, oy, tick: 0, rng: Rng(seed ^ 0x9E3779B97F4A7C15 ^ ((ox as i64 as u64) << 20) ^ (oy as i64 as u64)),
             buildings: vec![], deposits: terrain::deposits(seed), stock: [0; N_RES], population: 10, sick: 0, children: 3, elders: 0, born: 0, arrived: 0, enlisted: 0, left: 0, died: [0; 5], unburied: 0, buried: 0, graves_used: 0, devotion: 0, relations: vec![], married: vec![], last_envoy: vec![], market_sold: [0; market::MARKET_GOODS.len()], style: 0, hero: None, defer_roads: false, neutral_done: vec![], explored: vec![0; (FOG_N * FOG_N) as usize], choice: None, mood: 0, mood_until: 0, quarantine_until: 0, plague_start: 0, plague_end: 0, plague_camp: None, share_until: 0, caravans: vec![], journeys: vec![], arrivals: vec![], awaiting: vec![], delivered: vec![], treaties: vec![], warm: true, cold_days: 0, eff: 100, eff_first: 100, eff_rest: 100, jobs: 0,
             events: vec![], sites: terrain::sites(seed), flow: [0; N_RES], meal_credit: 0, emergency_tools: [0; 2], estate: estate::Estate { active: true, ..Default::default() }, ledger: ledger::Ledger::new(DEFS.len()), levels: vec![], flats: vec![], roads: vec![], road_links: vec![], road_tier: vec![], road_conn: vec![], military_tech: 0, auto_bridge: false, rally: [None; 2], vets: [0; NK], train_acc: [0; NK], last_battle_frame: vec![], wilds: wilds::Wilds::default(), realm: realm::Realm::default(),
-            army: [0; NK], queue: [0; NK], train_prog: 0, away: [0; NK], away_to: vec![], battle: None, raid_warning_ticks: 0, raid_warning_angle: 0.0, raid_warning_rf: 0.0, raid_warning_boss: false, raid_warning_name: 0, wildfires: vec![], craters: vec![], scorch: vec![], ruins: vec![], ruin_extra: vec![], shots: vec![], terrain_ver: 0, report: vec![], report_seq: 0, report_bought: false, greed: 0, dets: vec![], next_det: 0, felled: vec![], planted: vec![], groves: vec![], ov_cache: Default::default(), march_heights: Default::default(), march_routes: Default::default(), mem_cache: Default::default(), deposit_layout: Default::default(), links: vec![], moat_water: vec![], bridges: vec![], db_want: vec![], map_ver: 0, road_sig: 0, net_base: Default::default(), link_stamp: Default::default(), ground_cache: Default::default(), tree_memo: Default::default(), height_cache: Default::default(),
+            army: [0; NK], queue: [0; NK], train_prog: 0, away: [0; NK], away_to: vec![], battle: None, raid_warning_ticks: 0, raid_warning_angle: 0.0, raid_warning_rf: 0.0, raid_warning_boss: false, raid_warning_name: 0, wildfires: vec![], craters: vec![], scorch: vec![], ruins: vec![], ruin_extra: vec![], shots: vec![], terrain_ver: 0, report: vec![], report_seq: 0, report_bought: false, greed: 0, dets: vec![], next_det: 0, felled: vec![], planted: vec![], groves: vec![], ov_cache: Default::default(), march_heights: Default::default(), march_routes: Default::default(), mem_cache: Default::default(), deposit_layout: Default::default(), links: vec![], moat_water: vec![], bridges: vec![], db_want: vec![], map_ver: 0, road_sig: 0, net_base: Default::default(), link_stamp: Default::default(), ground_cache: Default::default(), tree_memo: Default::default(), terrain_box: no_box(), terrain_box_n: 0, height_cache: Default::default(),
         };
         w.stock[W as usize] = 160;
         w.stock[PL as usize] = 20;
@@ -3063,6 +3066,13 @@ impl World {
     pub fn ruins_flat(&self) -> Vec<f32> { self.ruins.iter().flatten().copied().collect() }
     /// Increments whenever craters, scorch marks or ruins changed (the terrain mesh needs refreshing).
     pub fn terrain_version(&self) -> u32 { self.terrain_ver }
+    /// Where the ground changed by craters, scorch and ruins since the last call: [x0, y0, x1, y1, how many changes] in world coordinates, or empty when there was none.
+    /// When the terrain version moved by exactly that many, only this box needs refreshing; when it moved by more, something else changed it and all of it does.
+    pub fn take_terrain_box(&mut self) -> Vec<f32> {
+        let (b, n) = (self.terrain_box, self.terrain_box_n);
+        self.terrain_box = no_box(); self.terrain_box_n = 0;
+        if n == 0 { vec![] } else { vec![b[0], b[1], b[2], b[3], n as f32] }
+    }
     /// Building hit points [hp, maxhp, burning] per building (stride 3).
     pub fn building_health(&self) -> Vec<f32> { self.buildings.iter().flat_map(|b| [b.hp.max(0.0), battle::max_hp(b.kind, b.tier), b.burning]).collect() }
     /// Last battle report: [seq, won, tag, attackersLeft, defenderDead, buildingsLost, survivors x5, loot x12, attackersFled, defendersFled].

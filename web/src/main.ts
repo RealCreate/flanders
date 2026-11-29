@@ -1788,6 +1788,7 @@ async function startGame(name: string, username: string, pve = false) {
   shared = {
     scene, terrain, wildlife, fx, radii, forest,
     terrainChanged: v => { refreshTerrain(v.world); },
+    terrainBox: (v, box) => { refreshTerrain(v.world, box); },
     forestDirty: () => { forestDirtyFlag = true; },
     crowdShadows: limits.crowdShadows,
   };

@@ -301,11 +301,11 @@ impl World {
         }
     }
 
-    fn crater(&mut self, x: f32, y: f32, r: f32, depth: f32) {
-        if self.craters.len() >= 240 { self.craters.remove(0); }
+    pub(crate) fn crater(&mut self, x: f32, y: f32, r: f32, depth: f32) {
+        if self.craters.len() >= 240 { let old = self.craters.remove(0); self.terrain_local(old[0], old[1], old[2] * 1.5); }
         self.craters.push([x, y, r, depth]);
         if self.scorch.len() < 80 { self.scorch.push([x, y, r * 1.5]); }
-        self.terrain_ver += 1;
+        self.terrain_local(x, y, r * 1.5); self.terrain_bump_local();
     }
 
     pub(crate) fn ignite(&mut self, i: usize) {
@@ -316,11 +316,18 @@ impl World {
         self.push_event(EV_FIRE, self.buildings[i].kind as i32, 0);
     }
 
+    /// The ground changed only round (x, y), within r (a crater, scorch, a ruin): the box the client may refresh grows by it (see `take_terrain_box`).
+    pub(crate) fn terrain_local(&mut self, x: f32, y: f32, r: f32) {
+        let b = &mut self.terrain_box; b[0] = b[0].min(x - r); b[1] = b[1].min(y - r); b[2] = b[2].max(x + r); b[3] = b[3].max(y + r);
+    }
+    /// The terrain version moves on for a change `terrain_local` has boxed (any other move of it means the whole village: audit 12b).
+    pub(crate) fn terrain_bump_local(&mut self) { self.terrain_ver += 1; self.terrain_box_n += 1; }
+
     fn start_wildfire(&mut self, x: f32, y: f32) {
         if self.wildfires.len() >= 10 || self.scorch.len() >= 80 { return; }
         self.scorch.push([x, y, 1.5]);
         self.wildfires.push(Wildfire { x, y, r: 1.5, life: 50.0, scorch: self.scorch.len() - 1 });
-        self.terrain_ver += 1;
+        self.terrain_local(x, y, 1.5); self.terrain_bump_local();
     }
 
     /// One 0.25s step of burning buildings, spreading fire and forest fires.
@@ -387,8 +394,9 @@ impl World {
         }
         // flames never ignite instantly: thin the list by flammability
         for i in ig2 { let fl = flammability(self.buildings[i].kind, self.buildings[i].tier); if self.rf() < 0.25 * fl * dt * 4.0 { self.ignite(i); } }
+        let out: Vec<(f32, f32, f32)> = self.wildfires.iter().filter(|w| w.life <= 0.0).map(|w| (w.x, w.y, w.r)).collect();
         self.wildfires.retain(|w| w.life > 0.0);
-        if n != self.wildfires.len() { self.terrain_ver += 1; }
+        if !out.is_empty() { for (x, y, r) in out { self.terrain_local(x, y, r); } self.terrain_bump_local(); }   // (the scorch it leaves, as large as it grew)
         // buildings that burned down
         self.collect_destroyed();
     }
@@ -407,13 +415,14 @@ impl World {
                 self.ruins.push([b.x, b.y, DEFS[b.kind as usize].r, b.kind as f32, b.tier as f32, b.rot as f32]);
                 self.ruin_extra.push([b.aux, b.mode as i32, b.opts as i32, b.target as i32]);   // what the player set up, put back by a rebuild (audit A1.6)
                 if self.scorch.len() < 80 { self.scorch.push([b.x, b.y, DEFS[b.kind as usize].r * 1.2]); }
+                self.terrain_local(b.x, b.y, footprint(b.kind, b.tier).max(DEFS[b.kind as usize].r) * 1.6 + 4.0);   // the scorch, the ruin, and the ground its pad no longer holds level
                 if let Some(bt) = self.battle.as_mut() { bt.bld_lost += 1; }
                 self.push_event(EV_DESTROYED, b.kind as i32, 0);
                 any = true;
             }
         }
         if self.buildings[0].hp <= 0.0 { self.buildings[0].hp = 1.0; } // the town hall can burn but never vanishes
-        if any { self.terrain_ver += 1; self.after_change(); }
+        if any { self.terrain_bump_local(); self.after_change(); }
     }
 
     /// Advance the battle by one 0.25s step.

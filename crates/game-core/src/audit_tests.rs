@@ -134,3 +134,21 @@ fn a4_no_building_says_meat_feeds_anybody() {
     }
     assert!(!FOODS.iter().any(|&(r, _)| r == ME || r == SM), "the rule itself is unchanged: meat is not food");
 }
+
+/// Audit 12b: a crater, a fire's scorch or a ruin changes the ground only round it: the core says where, so the client refreshes that box and not the whole village.
+#[test]
+fn b12_local_ground_changes_come_with_their_box() {
+    let mut w = rich();
+    let v0 = w.terrain_version(); assert!(w.take_terrain_box().is_empty());
+    w.crater(40.0, 10.0, 2.4, 1.0);
+    let b = w.take_terrain_box(); assert_eq!(b.len(), 5);
+    assert_eq!(w.terrain_version() - v0, b[4] as u32, "the version moved by exactly the boxed changes");
+    assert!(b[0] <= 40.0 - 3.6 && b[2] >= 40.0 + 3.6 && b[1] <= 10.0 - 3.6 && b[3] >= 10.0 + 3.6 && b[2] - b[0] < 10.0, "{b:?}");
+    // a ruin: the box covers the building's ground
+    put_t(&mut w, HOUSE, 0, -30.0, 12.0); let i = w.buildings.len() - 1; w.buildings[i].hp = 0.0;
+    let v1 = w.terrain_version(); w.collect_destroyed();
+    let b = w.take_terrain_box(); assert_eq!(w.terrain_version() - v1, b[4] as u32); assert!(b[0] < -30.0 && b[2] > -30.0);
+    // anything else that moves the version is not boxed: the client refreshes everything
+    let v2 = w.terrain_version(); assert!(w.place(HOUSE, 14, 30, 0) >= 0);
+    let b = w.take_terrain_box(); assert!(b.is_empty() || w.terrain_version() - v2 != b[4] as u32);
+}

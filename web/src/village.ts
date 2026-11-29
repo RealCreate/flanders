@@ -35,6 +35,8 @@ export interface Shared {
   scene: THREE.Scene; terrain: Terrain; wildlife: Wildlife; fx: Effects2; radii: number[]; forest: import('./render/trees').Forest;
   /** Ground shape changed (new pads, craters, scorch): refresh the mesh around this village. */
   terrainChanged(v: Village): void;
+  /** Only this box of the ground changed (craters, scorch, ruins: [x0, z0, x1, z1] in world coordinates): refresh just it (audit 12b). */
+  terrainBox(v: Village, box: [number, number, number, number]): void;
   /** Trees need to be recounted (a building, ruin or burn scar appeared). */
   forestDirty(): void;
   /** False on phones and tablets: villagers do not cast shadows there (see device.ts `touchLimits`). */
@@ -192,6 +194,14 @@ export class Village {
     const fighting = w.battle_active();
     this.view.raised = fighting;
     const f = w.buildings_flat(), hp = w.building_health();
+    // the ground changed only where craters, scorch and ruins are (the core says where): that box alone is re-levelled, and with no building gone or added
+    // the buildings need no full sync either. It used to re-level the whole village (16-30k height samples) and rebuild every building for each catapult hit.
+    if (w.terrain_version() !== this.version && this.version >= 0) {
+      const box = w.take_terrain_box();
+      if (box.length === 5 && w.terrain_version() - this.version === box[4]) {
+        this.sh.terrainBox(this, [box[0], box[1], box[2], box[3]]); this.version = w.terrain_version(); this.sh.forestDirty();
+      }
+    }
     if (w.building_count() !== this.count || w.terrain_version() !== this.version) {
       if (w.terrain_version() !== this.version) this.sh.terrainChanged(this);
       this.syncFull();
