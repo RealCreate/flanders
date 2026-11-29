@@ -630,7 +630,7 @@ function connect() {
         const tag = tagOf(r.key);
         if (lv.world.battle_order(tag, c.idx!, c.kind!, c.x ?? 0, c.y ?? 0)) void commit({ op: 'battleorder', from: r.key, tag, idx: c.idx, kind: c.kind, x: c.x, y: c.y });
       }
-      if (c.op === 'sendaid' && c.to === identity.pub) void receiveAid(r, c);
+      if (c.op === 'sendaid' && c.to === identity.pub) void receiveAid(r, c, sent);
       else if (c.op === 'recallaid' && c.to === identity.pub) sendGuestsHome(r, true);
       else if (c.op === 'ask' && c.to === identity.pub) { ui.toast(`${r.name} asks you for help. Send soldiers to their village from the village list.`, 'info'); sound.alert(); }
       else if (c.op === 'host' && c.from === identity.pub) ui.toast(`${r.name} let your soldiers in. They fight beside the defenders there.`, 'good');
@@ -1144,8 +1144,10 @@ async function doAssistSelected(key: string) {
 }
 
 /** An ally's soldiers have reached our village: let them in (they fight beside our defenders until they are sent home) or send them back. */
-async function receiveAid(from: Rival, c: Cmd) {
-  const soldiers = c.units ?? [], tag = tagOf(from.key), n = soldiers.reduce((a, b) => a + b, 0);
+/** `sent`: what their sendaid really took out of the field on our copy of their village; the units in the command are only a claim (as for an attack, audit A1.2). */
+async function receiveAid(from: Rival, c: Cmd, sent: number[] | undefined) {
+  const soldiers = attackUnits(sent); if (!soldiers) return;
+  const tag = tagOf(from.key), n = soldiers.reduce((a, b) => a + b, 0);
   const refuse = () => { void commit({ op: 'refuse', to: from.key, units: soldiers }); };
   if (!isAlly(from.key) || watch.away || replay?.target === lv) { refuse(); return; }
   const names = soldiers.map((k, i) => k > 0 ? `${k} ${(units[i]?.name ?? 'soldiers').toLowerCase()}` : '').filter(Boolean).join(', ');

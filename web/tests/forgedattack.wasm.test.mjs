@@ -32,3 +32,10 @@ test('the legacy attack op is no longer accepted from peers, but an old saved hi
   const log = [{ op: 'attack', tick: 3, n: 0, to: KEY, units: [1, 0, 0, 0, 0, 0] }, { op: 'hero', tick: 4, n: 1 }].map(c => ({ cmd: JSON.stringify(c), sig: 'x' }));
   assert.equal(validSavedLog(log).length, 2);
 });
+
+test('aid sent to an ally is also what really left, not what the command says', () => {
+  const w = new World(1337n, 0, 0); w.cheat(2, 1, 8);
+  const id = w.det_form(Uint32Array.from([0, 4, 0, 0, 0, 0]));
+  const sent = applyCmd(w, { op: 'sendaid', tick: 0, n: 0, idx: id, to: KEY, units: [100_000, 0, 0, 0, 0, 0] });
+  assert.deepEqual(attackUnits(sent), [0, 4, 0, 0, 0, 0]);
+});
