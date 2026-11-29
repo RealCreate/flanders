@@ -105,7 +105,7 @@ The client draws the rampart as a wall twice as thick and the weapons on the wal
 
 ## Fifth round: the Library and its studies
 
-**Rules**, `RULES_REVISION` 4. A new building, the **Library** (kind 51; Scriptorium, Library, Great Library, University), is the central place for research: its panel lists every study of the village (the armoury's eight, which still need a good enough barracks, and eight of its own). The library's studies use bits 8-15 of the same mask as the armoury's (`military_tech`, already saved in the snapshot), so the save format does not change; a peer accepts a `research` command up to id 15.
+**Rules**, `RULES_REVISION` 4. A new building, the **Library** (kind 51; Scriptorium, Library, Great Library, University), is the central place for research: its panel lists every study of the village (the armoury's eight, moved here from the barracks, and eight of its own). The armoury's studies keep their tiers, now counted in library tiers (Padded armor at a Scriptorium; Braced spears and Fire arrows at a Library; Mail, Tempered blades, Cavalry tack and Ram shoes at a Great Library; Catapult slings at a University), their costs and what they build on. The library's studies use bits 8-15 of the same mask as the armoury's (`military_tech`, already saved in the snapshot), so the save format does not change; a peer accepts a `research` command up to id 15.
 
 | Study | Library tier | Needs | Does |
 | --- | --- | --- | --- |
@@ -118,4 +118,4 @@ The client draws the rampart as a wall twice as thick and the weapons on the wal
 | Yew longbows | Great Library | Drill manuals | Archers shoot 15% farther |
 | Ballistics | University | Masonry | Crossbow and gun batteries hit 25% harder and reach 10% farther |
 
-An army attacking another village carries its armour and its longbows (`EQUIP_MASK`), not what its village knows at home. The Military tab keeps the armoury's studies and points to the Library for the rest. Tests: `library_tests.rs` (4), `tests/research.test.mjs`.
+An army attacking another village carries its armour and its longbows (`EQUIP_MASK`), not what its village knows at home. The Military tab lists the army's studies with where each stands and opens the Library. The computer's villages build a Library once they have a barracks and 30 villagers (day 8 on), and upgrade it on days 14, 24 and 36, so they still study armour. Tests: `library_tests.rs` (4), `tests/research.test.mjs`.

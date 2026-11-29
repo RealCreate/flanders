@@ -8,7 +8,7 @@ export const RELEASES: Release[] = [
     added: [
       'Crossbow and gun batteries for watchtowers (late game): a heavy crossbow shoots armour-piercing bolts 54 far, even through a boss\'s plate; a bronze gun throws a ball 64 far that smashes everyone where it lands and burns a charcoal a shot. A crossbow needs a Barracks that trains knights, a gun one that builds catapults. One battery per tower.',
       'Ramparts: a stone wall can be widened into a broad rampart (rams and engines do 40% less to it) that carries a crossbow or gun emplacement. Select a run of wall to make a rampart of all of it at once.',
-      'The Library: every study of the village is made there. Eight new ones besides the armoury\'s: crop rotation, wheelbarrows, masonry, guilds and cooperage for the village; drill manuals, yew longbows and ballistics for the army. A better library opens deeper studies (Scriptorium, Library, Great Library, University).',
+      'The Library: every study of the village is made there, the armoury\'s armour and weapons too (they moved from the Barracks; the Army tab shows where each stands and opens the Library). Eight new ones: crop rotation, wheelbarrows, masonry, guilds and cooperage for the village; drill manuals, yew longbows and ballistics for the army. A better library opens deeper studies (Scriptorium, Library, Great Library, University).',
       'A showcase village (Settings, testing tools): a square wall with round bastions, ramparts and gun towers, and one of every building.',
     ],
     changed: [

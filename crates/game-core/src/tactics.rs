@@ -23,20 +23,20 @@ pub const BALLISTICS: u16 = 1 << 15;
 pub const TECH_MASK: u16 = u16::MAX;
 /// What an army carries into another village's fight: its equipment (the armoury's studies and the longbows), not what its village knows at home.
 pub const EQUIP_MASK: u16 = 255 | YEW_LONGBOWS;
-/// Where a study is made: at the barracks (the armoury) or at the library.
+/// Where a study is made. Every study is made at the library since rules revision 4 (the armoury's were made at the barracks before).
 pub const AT_BARRACKS: u8 = 0;
 pub const AT_LIBRARY: u8 = 1;
 
 /// (name, what it does, the tier of the building it needs, the studies it needs first, its cost, where it is made).
 const UPGRADES: [(&str, &str, u8, u16, &[Amount], u8); 16] = [
-    ("Padded armor", "All trained troops and siege crews take less damage.", 0, 0, &[(W, 30), (GD, 15)], AT_BARRACKS),
-    ("Mail and iron plating", "Further protects all trained troops and siege crews.", 2, PADDED_ARMOR, &[(IR, 35), (GD, 40)], AT_BARRACKS),
-    ("Braced spears", "Spearmen deal more damage to mounted enemies.", 1, 0, &[(TL, 12), (W, 35)], AT_BARRACKS),
-    ("Fire arrows", "Archers can ignite buildings and deal more damage on a hit.", 1, 0, &[(PL, 30), (GD, 25)], AT_BARRACKS),
-    ("Tempered blades", "Swordsmen deal more damage in melee.", 2, 0, &[(IR, 25), (CH, 18)], AT_BARRACKS),
-    ("Cavalry tack", "Knights move faster in battle and deliver a stronger charge.", 2, 0, &[(IR, 14), (GD, 35)], AT_BARRACKS),
-    ("Reinforced catapult slings", "Catapults fire farther and recover faster between shots.", 3, 0, &[(PL, 45), (TL, 20)], AT_BARRACKS),
-    ("Iron ram shoes", "Battering rams deal more damage to buildings.", 2, 0, &[(IR, 25), (PL, 30)], AT_BARRACKS),
+    ("Padded armor", "All trained troops and siege crews take less damage.", 0, 0, &[(W, 30), (GD, 15)], AT_LIBRARY),
+    ("Mail and iron plating", "Further protects all trained troops and siege crews.", 2, PADDED_ARMOR, &[(IR, 35), (GD, 40)], AT_LIBRARY),
+    ("Braced spears", "Spearmen deal more damage to mounted enemies.", 1, 0, &[(TL, 12), (W, 35)], AT_LIBRARY),
+    ("Fire arrows", "Archers can ignite buildings and deal more damage on a hit.", 1, 0, &[(PL, 30), (GD, 25)], AT_LIBRARY),
+    ("Tempered blades", "Swordsmen deal more damage in melee.", 2, 0, &[(IR, 25), (CH, 18)], AT_LIBRARY),
+    ("Cavalry tack", "Knights move faster in battle and deliver a stronger charge.", 2, 0, &[(IR, 14), (GD, 35)], AT_LIBRARY),
+    ("Reinforced catapult slings", "Catapults fire farther and recover faster between shots.", 3, 0, &[(PL, 45), (TL, 20)], AT_LIBRARY),
+    ("Iron ram shoes", "Battering rams deal more damage to buildings.", 2, 0, &[(IR, 25), (PL, 30)], AT_LIBRARY),
     ("Crop rotation", "Fields wear their soil 40% slower and a resting field recovers half again as fast.", 0, 0, &[(GR, 120), (PL, 20), (GD, 20)], AT_LIBRARY),
     ("Wheelbarrows", "A workplace with no road to the castle works at three quarters of its pace instead of half.", 0, 0, &[(PL, 40), (IR, 10), (GD, 15)], AT_LIBRARY),
     ("Masonry", "Walls, gates, towers, keeps and the hall take 20% less from rams, engines and blows.", 1, 0, &[(ST, 80), (BR, 30), (GD, 30)], AT_LIBRARY),
@@ -270,13 +270,15 @@ mod tests {
     }
 
     #[test]
-    fn barracks_research_and_side_specific_orders_survive_a_checkpoint() {
+    fn armoury_research_and_side_specific_orders_survive_a_checkpoint() {
         let mut w = World::new(1337, 0, 0);
         w.stock = [30_000; N_RES];
-        assert_eq!(w.military_research(0), -2);
-        let barracks = w.place(BARRACKS, -20, 16, 0);
-        assert!(barracks >= 0);
-        w.buildings[barracks as usize].tier = 2;
+        assert_eq!(w.military_research(0), -35, "the armoury's studies are made at the library");
+        assert!(w.place(BARRACKS, -20, 16, 0) >= 0);
+        assert_eq!(w.military_research(0), -35, "a barracks alone does not do");
+        let library = w.place(LIBRARY, 20, 16, 0);
+        assert!(library >= 0);
+        w.buildings[library as usize].tier = 2;
         assert_eq!(w.military_research(1), -3);
         assert_eq!(w.military_research(0), 0);
         assert_eq!(w.military_research(1), 0);
@@ -301,14 +303,15 @@ mod tests {
 impl World {
     pub fn military_tech(&self) -> u16 { self.military_tech }
 
-    /// Make a study: the armoury's at a barracks, the library's at a library (of the tier it needs). 0 success, -1 invalid or already known,
-    /// -2 the barracks is not good enough, -3 a study it needs first, -6 resources, -35 no library good enough.
+    /// Make a study at a library of the tier it needs (every study, the armoury's too, is made there since rules revision 4).
+    /// 0 success, -1 invalid or already known, -2 (a study at the barracks: none since revision 4) the barracks is not good enough,
+    /// -3 a study it needs first, -6 resources, -35 no library good enough.
     pub fn military_research(&mut self, id: u8) -> i32 {
         let Some(&(_, _, tier, prereq, cost, at)) = UPGRADES.get(id as usize) else { return -1 };
         let bit = 1u16 << id;
         if self.military_tech & bit != 0 { return -1; }
-        let place = if at == AT_LIBRARY { LIBRARY } else { BARRACKS };
-        if !self.buildings.iter().any(|b| b.kind == place && b.hp > 0.0 && b.tier >= tier) { return if at == AT_LIBRARY { -35 } else { -2 }; }
+        let place = if at == AT_BARRACKS { BARRACKS } else { LIBRARY };
+        if !self.buildings.iter().any(|b| b.kind == place && b.hp > 0.0 && b.tier >= tier) { return if at == AT_BARRACKS { -2 } else { -35 }; }
         if self.military_tech & prereq != prereq { return -3; }
         if !self.can_afford(cost) { return -6; }
         self.pay(cost);

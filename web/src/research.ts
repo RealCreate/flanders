@@ -1,4 +1,4 @@
-// The village's studies: the armoury's (made at the barracks) and the library's (made at the Library). One list comes from the core (`military_upgrades`), and
+// The village's studies, all made at the Library (the armoury's were made at the barracks before rules revision 4). One list comes from the core (`military_upgrades`), and
 // this works out what the interface shows for each: done, ready, or what it still needs. No imports: tests load it under plain node.
 
 export interface Study { id: number; name: string; desc: string; tier: number; prereq: number; cost: [number, number][]; at?: number }

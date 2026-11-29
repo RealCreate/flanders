@@ -94,7 +94,7 @@ import { APP_ID, BUILD_TIME, deployedBuild, isOutdated, mayReload, reloadUrl, wh
 import { showReplayBar, type ReplayBar } from './replayui';
 import { runModelVillageIn } from './modelrunner';
 import { buildShowcaseVillage } from './showcasevillage';
-import { studyLock, AT_LIBRARY, ARMY_STUDIES, type Study } from './research';
+import { studyLock, ARMY_STUDIES, type Study } from './research';
 import { compassWord } from './ui/compass';
 const GOLD = 8;   // the gold store (catalog GD)
 const IRON = 6;   // iron ingots (catalog IR)
@@ -228,6 +228,8 @@ let mySite = 0, myName = 'Traveller';
 let perf!: Perf;
 /** The planting brush: its radius (the R key cycles it); and the forester whose planting zone is being picked on the map. */
 let plantR = 4, zoneIdx: number | null = null;
+/** Building kinds the Library's panel and the HUD look for (catalog.rs). */
+const LIBRARY_KIND = 51, BARRACKS_KIND = 19;
 /** The building whose rally point is being picked on the map: 0 the barracks, 1 the castle. */
 let rallyPick: number | null = null;
 let levelR = DEFAULT_LEVEL_SIZE, levelCode = 99, levelH = LEVEL_AUTO, earthworkH = LEVEL_AUTO, levelHintKey = '', levelDisc!: THREE.Mesh;
@@ -1170,7 +1172,7 @@ function doUntrain(kind: number, n: number) {
 function doResearch(id: number) {
   if (replay?.target === lv) return;
   const code = lv.world.military_research(id);
-  if (code !== 0) { ui.toast(code === -2 ? 'Upgrade your Barracks first.' : code === -35 ? 'This study needs a better Library.' : code === -3 ? 'Make the study it builds on first.' : code === -6 ? 'Insufficient supplies.' : 'This is already studied.', 'bad'); return; }
+  if (code !== 0) { ui.toast(code === -35 ? 'This study needs a Library, or a better one.' : code === -3 ? 'Make the study it builds on first.' : code === -6 ? 'Insufficient supplies.' : 'This is already studied.', 'bad'); return; }
   void commit({ op: 'research', kind: id });
   ui.toast('Study complete.', 'good'); updateHud(); updateSelection();
 }
@@ -2061,7 +2063,7 @@ function checkRaidersBroken() {
 function updateHud() {
   checkRaidersBroken();
   const w = lv.world;
-  let barracks = -1; const f = w.buildings_flat(); for (let i = 0; i < f.length; i += 10) if (f[i] === 19) barracks = Math.max(barracks, f[i + 1]);
+  let barracks = -1, library = -1; const f = w.buildings_flat(); for (let i = 0; i < f.length; i += 10) { if (f[i] === 19) barracks = Math.max(barracks, f[i + 1]); else if (f[i] === LIBRARY_KIND) library = Math.max(library, f[i + 1]); }
   const flow = parseLedger(w.ledger_flat(), LEDGER_EXTRAS); for (let i = 0; i < rates.length; i++) rates[i] = steadyRate(flow, i);
   const workRows = ui.workOpen ? parseRows(w.staffing_flat(), f) : undefined;
   const workProblems = workRows?.filter(r => r.want === 0 || r.staff === 0 || [1, 2, 3, 7, 8].includes(r.status))
@@ -2073,7 +2075,7 @@ function updateHud() {
     tick: Number(w.tick()), stocks: Array.from(w.stocks()), rates, flow, kinds, food: Array.from(World.food_table()), foodReserveDays: w.food_reserve_days(), pop: w.population(), cap: w.capacity(), sick: w.sick(),
     reserves: Array.from(w.reserves()), canSetReserves: replay?.target !== lv,
     joy: w.happiness(), eff: w.efficiency(), jobs: w.jobs(), radius: w.build_radius(), buildings: w.building_count(), storage: w.storage(),
-    army: Array.from(w.army()), vets: Array.from(w.army_veterans()), queued: Array.from(w.queued()), away: Array.from(w.away()), guards: w.guards(), barracks, wildlife: wildlife.count,
+    army: Array.from(w.army()), vets: Array.from(w.army_veterans()), queued: Array.from(w.queued()), away: Array.from(w.away()), guards: w.guards(), barracks, library, wildlife: wildlife.count,
     militaryTech: w.military_tech(), bridgeShortcuts: w.army_bridge_shortcuts(),
     vitals: Array.from(w.vitals()), beds: w.hospital_beds(), devotion: w.devotion(), winter: Array.from(w.winter_numbers()),
     work: workRows ? { rows: workRows, totals: parseTotals(w.staffing_totals()), problems: Object.fromEntries(workProblems ?? []) } : undefined,
@@ -3152,9 +3154,15 @@ function demolitionTip(world: World, idx: number) {
   return materials.length ? `Returns ${materials.join(', ')} to your stock.` : '0 materials recovered.';
 }
 
-const LIBRARY_KIND = 51, BARRACKS_KIND = 19;
 let studies: Study[] | null = null;
-/** The Library's panel: every study of the village, in three groups (the village's, the army's, the armoury's), each with what it still needs. */
+/** From the Army tab: select the best library (its panel makes the studies). */
+function openLibrary() {
+  const f = lv.world.buildings_flat(); let at = -1;
+  for (let i = 0; i * STRIDE < f.length; i++) if (f[i * STRIDE] === LIBRARY_KIND && (at < 0 || f[i * STRIDE + 1] > f[at * STRIDE + 1])) at = i;
+  if (at < 0) { ui.toast('Build a Library first: every study is made there.', 'info'); return; }
+  rig.focus(f[at * STRIDE + 2], f[at * STRIDE + 3]); selectBuilding(at);
+}
+/** The Library's panel: every study of the village, in two groups (the village's; the army's, the armoury's included), each with what it still needs. */
 function libraryHtml(stocks: number[]): string {
   studies ??= JSON.parse(military_upgrades()) as Study[];
   const f = lv.world.buildings_flat(), best = (k: number) => { let t = -1; for (let i = 0; i < f.length; i += STRIDE) if (f[i] === k) t = Math.max(t, f[i + 1]); return t; };
@@ -3163,10 +3171,9 @@ function libraryHtml(stocks: number[]): string {
     const { done, lock } = studyLock(u, st, studies!);
     return `<div class="study${done ? ' done' : ''}"><b>${u.name}</b>${done ? ' <small>studied</small>' : ''}<p class="muted">${u.desc}</p>${done ? '' : `<div class="cost">${ui.costHtml(u.cost, stocks)}</div><button class="pbtn${lock ? '' : ' primary'}" data-act="research:${u.id}" ${lock ? 'disabled' : ''}>${lock || 'Study'}</button>`}</div>`;
   };
-  const lib = studies.filter(u => u.at === AT_LIBRARY), group = (title: string, list: Study[]) => list.length ? `<div class="act-sec"><h3>${title}</h3>${list.map(row).join('')}</div>` : '';
-  return `<p class="muted">Every study of the village is made here. A better library opens deeper ones; the armoury's also need a good enough barracks.</p>`
-    + group('For the village', lib.filter(u => !ARMY_STUDIES.has(u.name))) + group('For the army', lib.filter(u => ARMY_STUDIES.has(u.name)))
-    + group('The armoury', studies.filter(u => u.at !== AT_LIBRARY));
+  const army = (u: Study) => u.id < 8 || ARMY_STUDIES.has(u.name), group = (title: string, list: Study[]) => list.length ? `<div class="act-sec"><h3>${title}</h3>${list.map(row).join('')}</div>` : '';
+  return `<p class="muted">Every study of the village is made here, the armoury's too. A better library opens deeper ones.</p>`
+    + group('For the village', studies.filter(u => !army(u))) + group('For the army', studies.filter(army));
 }
 
 /** The town hall's rule: decrees, title and charters, the focus, and the soldiers' pay (see realm.rs). */
@@ -3584,6 +3591,7 @@ function onAct(a: string) {
     return;
   }
   if (a === 'embassy:open') { openEmbassy(); return; }   // from the Army tab, where no building is selected
+  if (a === 'library:open') { openLibrary(); return; }
   if (selectedIdx === null) return;
   if (a === 'selwalls') { selectWallRun(selectedIdx); return; }
   if (a.startsWith('wk:')) {

@@ -20,7 +20,13 @@ test('a library study needs a library, then its tier, then what it builds on, th
   assert.equal(studyLock(bows, { tech: (1 << 13) | (1 << 14), barracks: 3, library: 2, stocks }, all).done, true);
 });
 
-test('an armoury study still needs the barracks', () => {
+test('an armoury study is made at the library, a barracks or none', () => {
+  const padded = { ...all[0], at: AT_LIBRARY };
+  assert.equal(studyLock(padded, { tech: 0, barracks: 3, library: -1, stocks }, all).lock, 'Needs a Library');
+  assert.equal(studyLock(padded, { tech: 0, barracks: -1, library: 0, stocks }, all).lock, '');
+  assert.equal(studyLock({ ...padded, tier: 2 }, { tech: 0, barracks: 3, library: 1, stocks }, all).lock, 'Needs a Great Library');
+});
+
+test('a study the core still marks for the barracks (an older build) asks for one', () => {
   assert.equal(studyLock(all[0], { tech: 0, barracks: -1, library: 3, stocks }, all).lock, 'Needs a Barracks');
-  assert.equal(studyLock(all[0], { tech: 0, barracks: 0, library: -1, stocks }, all).lock, '');
 });

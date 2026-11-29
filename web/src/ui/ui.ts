@@ -1,6 +1,6 @@
 import { cleanWorld, withWorld } from '../worldname';
 import { touchHint, touchWording } from '../touchtext';
-import { studyLock, AT_BARRACKS, type Study } from '../research';
+import { studyLock, ARMY_STUDIES, type Study } from '../research';
 import { dayPhase, clockText, nightFactor } from '../daycycle';
 import { HALF } from '../render/terrain';
 import { CATS, RES, defs, units, fmtCost, resIcon, KIND_ICON, LEVEL_TOOL, PLANT_TOOL, TIER_NAMES, tierName, type BuildingDef } from '../data';
@@ -118,7 +118,7 @@ export interface Hud {
   /** Everybody's work, only filled while the work overview is open. */
   work?: { rows: WorkRow[]; totals: WorkTotals; problems?: Record<number, string> };
   winter?: number[];   // the core's winter_numbers()
-  army: number[]; vets?: number[]; queued: number[]; away: number[]; guards: number; barracks: number; wildlife: number;
+  army: number[]; vets?: number[]; queued: number[]; away: number[]; guards: number; barracks: number; library?: number; wildlife: number;
   militaryTech: number; bridgeShortcuts: boolean;
 }
 
@@ -253,7 +253,7 @@ export class UI {
       <div class="btnrow tiles"><button class="pbtn tile" id="army-embassy-go">${bi('embassy', 18)}<span>Open the Embassy</span></button></div>
     </div>
     <details class="sect" open><summary>Train soldiers</summary><div class="cards" id="unit-cards"></div></details>
-    <details class="sect"><summary>Armory upgrades</summary><div class="cards" id="military-upgrades"></div></details>
+    <details class="sect"><summary>Army studies</summary><p class="muted tiny" id="army-library">Armour, weapons and drill are studied at the Library.</p><div class="cards" id="military-upgrades"></div><div class="btnrow tiles"><button class="pbtn tile" id="army-library-go">${bi('library', 18)}<span>Open the Library</span></button></div></details>
     <p class="muted tiny">Towers, the hall and your standing army defend the village. Bandits raid from time to time: stone buildings resist fire, wells and walls help too.</p>
   </section>
   <div id="embassy-home" hidden><div class="sect" id="attack-box"><div id="attack-form"></div></div></div>
@@ -515,7 +515,7 @@ export class UI {
     };
     $('army-bridging').onchange = e => this.h.bridgeShortcuts((e.target as HTMLInputElement).checked);
     $('army-embassy-go').onclick = () => this.h.act('embassy:open');
-    $('military-upgrades').onclick = e => { const id = (e.target as HTMLElement).closest('button')?.dataset.research; if (id !== undefined) this.h.research(Number(id)); };
+    $('army-library-go').onclick = () => this.h.act('library:open');
     $('speed').onclick = e => { const button = (e.target as Element).closest<HTMLButtonElement>('button[data-s]'); if (button) this.h.speed(Number(button.dataset.s)); };
     $('btn-res').onclick = () => this.h.toggleResources();
     $('btn-cov').onclick = () => this.h.toggleCoverage();
@@ -972,8 +972,8 @@ export class UI {
 
   setMilitaryUpgrades(upgrades: MilitaryUpgrade[]) {
     this.militaryUpgrades = upgrades;
-    // the armoury's studies are made here; the library's own (farming, masonry, longbows...) at the Library, whose panel lists every study
-    $('military-upgrades').innerHTML = upgrades.filter(u => (u.at ?? AT_BARRACKS) === AT_BARRACKS).map(u => `<div class="card"><div><div class="nm">${esc(u.name)}</div><div class="ds">${esc(u.desc)}</div><div class="cost">${u.cost.map(([r, n]) => `<span>${resIcon(r)} ${n}</span>`).join('')}</div></div><button class="pbtn tile" data-research="${u.id}">${bi('tools', 18)}<span>Research</span></button></div>`).join('') + `<p class="muted">More studies, for the village and the army (crop rotation, masonry, guilds, drill manuals, longbows, ballistics...), are made at the Library.</p>`;
+    // every study is made at the Library (its panel has the buttons); here the army's are listed with where each stands
+    $('military-upgrades').innerHTML = upgrades.filter(u => u.id < 8 || ARMY_STUDIES.has(u.name)).map(u => `<div class="card" data-study="${u.id}"><div><div class="nm">${esc(u.name)}</div><div class="ds">${esc(u.desc)}</div><div class="cost">${u.cost.map(([r, n]) => `<span>${resIcon(r)} ${n}</span>`).join('')}</div></div><span class="muted tiny" data-state></span></div>`).join('');
   }
 
   private io(d: BuildingDef) {
@@ -1261,10 +1261,13 @@ export class UI {
     $('army-stats').innerHTML = h.army.map((n, i) => `<div class="stat"><b>${n}</b><span>${unitIcon(i, 16)} ${units[i].name}${h.vets?.[i] ? ` · ★${h.vets[i]}` : ''}${h.queued[i] ? ` (+${h.queued[i]})` : ''}${h.away[i] ? ` · ${h.away[i]} away` : ''}</span></div>`).join('');
     $('army-info').innerHTML = `${h.guards} guards defend your towers and hall for free. ` + (h.barracks < 0 ? '<b>Build a Barracks to train soldiers.</b>' : `Your barracks is tier ${h.barracks + 1}.`) + ` Soldiers eat grain.`;
     ($('army-bridging') as HTMLInputElement).checked = h.bridgeShortcuts;
-    $('military-upgrades').querySelectorAll<HTMLButtonElement>('[data-research]').forEach(btn => {
-      const u = this.militaryUpgrades[Number(btn.dataset.research)];
-      const { done, lock } = studyLock(u, { tech: h.militaryTech, barracks: h.barracks, library: -1, stocks: h.stocks }, this.militaryUpgrades);
-      btn.disabled = done || !!lock; btn.querySelector('span')!.textContent = done ? 'Researched' : 'Research'; btn.title = done ? 'Upgrade equipped' : lock;
+    const library = h.library ?? -1;
+    $('army-library').textContent = library < 0 ? 'Armour, weapons and drill are studied at the Library: build one to start.' : 'Armour, weapons and drill are studied at the Library.';
+    ($('army-library-go') as HTMLButtonElement).disabled = library < 0;
+    $('military-upgrades').querySelectorAll<HTMLElement>('[data-study]').forEach(c => {
+      const u = this.militaryUpgrades[Number(c.dataset.study)];
+      const { done, lock } = studyLock(u, { tech: h.militaryTech, barracks: h.barracks, library, stocks: h.stocks }, this.militaryUpgrades);
+      c.classList.toggle('locked', !done && !!lock); c.querySelector('[data-state]')!.textContent = done ? 'Studied' : lock || 'Ready to study at the Library';
     });
     document.querySelectorAll<HTMLElement>('#unit-cards .card').forEach(c => { const u = units[Number(c.dataset.u)]; c.classList.toggle('locked', h.barracks < u.tier); });
   }

@@ -247,6 +247,7 @@ impl Ai {
         want(pop >= 20 && n(STOREHOUSE) < 1 + pop / 60, STOREHOUSE);
         want(pop >= 16 && n(MARKET) < 1 && w.stock[PL as usize] >= 20, MARKET);
         want(pop >= 28 && n(CHAPEL) < 1, CHAPEL);
+        want(barracks_ok && pop >= 30 && day >= 8 && n(LIBRARY) < 1, LIBRARY);   // the armoury's studies are made there
         want(pop >= 40 && day >= 12 && n(BLACKSMITH_KIND) < 1, BLACKSMITH_KIND);
         want(pop >= 45 && day >= 15 && n(IRON_MINE_K) < 1, IRON_MINE_K);
         want(pop >= 45 && day >= 15 && n(CHARCOAL_KIND) < 1, CHARCOAL_KIND);
@@ -339,6 +340,7 @@ impl Ai {
                 HOUSE => step(day >= 6 && pop >= 20) + step(day >= 18 && pop >= 50),
                 FARM => step(day >= 8) + step(day >= 24),
                 BARRACKS => step(day >= 7) + step(day >= 16) + step(day >= 30),
+                LIBRARY => step(day >= 14) + step(day >= 24) + step(day >= 36),
                 TOWER => step(day >= 12) + step(day >= 26),
                 WALL => step(day >= 30),
                 KEEP | CHAPEL | MARKET | STOREHOUSE | SAWMILL_KIND | QUARRY => step(day >= 14),

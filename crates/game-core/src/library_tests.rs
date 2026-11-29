@@ -1,4 +1,4 @@
-//! The library: the village's studies are made there (the armoury's still need the barracks), and each of its own studies does what it says.
+//! The library: the village's studies are made there (the armoury's too, since rules revision 4), and each of its own studies does what it says.
 use super::*;
 use crate::tactics::*;
 
@@ -26,9 +26,11 @@ fn the_librarys_studies_need_a_library_of_their_tier_and_their_prerequisites() {
     assert_eq!(w.military_research(id(YEW_LONGBOWS)), -3, "longbows want drill manuals first");
     assert_eq!(w.military_research(id(DRILL_MANUALS)), 0);
     assert_eq!(w.military_research(id(YEW_LONGBOWS)), 0);
-    // the armoury's studies are still made at the barracks
-    assert_eq!(w.military_research(id(PADDED_ARMOR)), -2);
-    let json = military_upgrades(); assert!(json.contains("\"at\":1") && json.contains("Crop rotation"));
+    // the armoury's studies are made at the library too, a barracks or none
+    assert_eq!(w.military_research(id(PADDED_ARMOR)), 0);
+    w.buildings[l].tier = 0;
+    assert_eq!(w.military_research(id(TEMPERED_BLADES)), -35, "tempered blades want a great library");
+    let json = military_upgrades(); assert!(json.contains("Crop rotation") && !json.contains("\"at\":0"), "every study is the library's");
 }
 
 #[test]
