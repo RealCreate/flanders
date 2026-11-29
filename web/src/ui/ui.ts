@@ -429,7 +429,7 @@ export class UI {
       <section data-sec="about" hidden><h3>Release notes</h3><p class="muted tiny">${esc(versionLabel())}</p><div id="notes-body">${renderNotes()}</div></section>
       <section data-sec="tests" id="cheats" hidden>
         <h3>Testing tools</h3>
-    <p class="muted">For testing only. These actions are signed and sent to other players like any other command. They appear because you are running locally (or added <b>?cheats=1</b> to the address).</p>
+    <p class="muted">For testing only. They change your own village and are kept in your saved history, but other players never accept them: their copy of your village stops matching yours and shows that you used testing tools. They appear because you are running locally (or added <b>?cheats=1</b> to the address).</p>
     <div id="cheat-res" class="cheatgrid"></div>
     <div class="btnrow" style="flex-wrap:wrap">
       <button class="pbtn" data-ch="3,0,0">Fill every store</button><button class="pbtn" data-ch="1,10,0">+10 villagers</button><button class="pbtn" data-ch="6,0,0">Cure plague</button><button class="pbtn" data-ch="9,0,0">Start plague</button>
