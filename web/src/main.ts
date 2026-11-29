@@ -72,6 +72,7 @@ import { territoryOutline } from './render/border';
 import { showChoice } from './ui/choicebox';
 import { showPopulationInfo } from './ui/hudinfo';
 import { applyCmd, attackUnits, stepTo, validSavedLog } from './commands';
+import { upgradeRefusal } from './upgradetext';
 import { saveStore, migrateSave, writePending, takePending, pendingKey, type SaveData } from './savestore';
 import { replayInSlices, warmNavigationInSlices, collectInSlices } from './loader';
 import { resumeFromCheckpoint, checksum, loadCheckpoint, saveCheckpoint, deleteCheckpoint, type Checkpoint } from './checkpoint';
@@ -3476,9 +3477,7 @@ function onAct(a: string) {
   if (a === 'upgrade') {
     const road = w.buildings_flat()[selectedIdx * 10] === 37, code = road ? w.upgrade_road(selectedIdx) : w.upgrade(selectedIdx);
     if (code === 0) { const f = w.buildings_flat(), o = selectedIdx * 10; commit(road ? { op: 'upgrade', idx: selectedIdx, kind: 1 } : { op: 'upgrade', idx: selectedIdx }); ui.toast('Building upgraded.', 'good'); sound.upgrade(); placedFx(f[o], f[o + 2], f[o + 3], true); }
-    else if (code === -3) { ui.toast('Not enough room to grow: demolish the buildings in the way (hover Upgrade to see them).', 'bad'); sound.error(); }
-    else if (code === -31) { ui.toast(PLACE_ERRORS[-31], 'bad'); sound.error(); }
-    else if (code === -104 || code === -14) { ui.toast(code === -104 ? 'Not during a battle: an upgrade is no repair.' : PLACE_ERRORS[-14], 'bad'); sound.error(); }
+    else { ui.toast(upgradeRefusal(code, PLACE_ERRORS), 'bad'); sound.error(); }   // (every refusal says why: -6 and -10 used to be silent, audit A1.10)
     afterLocalChange(selectedIdx ?? undefined);
   } else if (a === 'demolish') {
     if (w.demolish(selectedIdx)) { const f = w.buildings_flat(); void f; commit({ op: 'demolish', idx: selectedIdx }); sound.demolish(); selectedIdx = null; afterLocalChange(); rig.shake(0.25); }
