@@ -2438,7 +2438,7 @@ impl World {
     fn caravan_step(&mut self) {
         let mut lost = vec![];
         for (i, c) in self.caravans.iter().enumerate() { if c.eta > self.tick && self.tick % 10 == 0 && self.rng.range(300 + 120 * c.escort) == 0 { lost.push(i); } }
-        for &i in lost.iter().rev() { let c = self.caravans.remove(i); self.push_event(EV_ROBBED, c.amount, (c.res & !GIFT_FLAG) as i32); }
+        for &i in lost.iter().rev() { let c = self.caravans.remove(i); self.army[0] = self.army[0].saturating_add(c.escort).min(ARMY_MAX); self.push_event(EV_ROBBED, c.amount, (c.res & !GIFT_FLAG) as i32); }   // the goods are lost, the escort comes home (audit A1.10)
         // arrivals: the escort comes home, and the goods wait for the other village to take them
         let now = self.tick; let mut rest = vec![];
         for c in std::mem::take(&mut self.caravans) {
@@ -6466,6 +6466,8 @@ mod pathnet_tests {
 
 #[cfg(test)]
 mod combat_tests;
+#[cfg(test)]
+mod audit_tests;
 #[cfg(test)]
 mod siege_tests;
 #[cfg(test)]
