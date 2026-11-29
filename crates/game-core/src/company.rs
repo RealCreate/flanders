@@ -150,8 +150,8 @@ impl World {
     /// How far from (x, y) one may stand along (ux, uy), at most `want`, stopping short of the first blocked place.
     fn co_reach(&self, o: &Obst, x: f32, y: f32, ux: f32, uy: f32, want: f32, lvl: u8) -> f32 {
         let mut free = 0.0f32; let mut t = 0.4f32;
-        while t <= want + 0.2 {
-            let s = t.min(want);
+        loop {
+            let s = t.min(want);   // (steps of 0.4, and the last one exactly at `want`)
             if !self.co_free(o, x + ux * s, y + uy * s, lvl) { break; }
             free = s; if s >= want { break; } t += 0.4;
         }

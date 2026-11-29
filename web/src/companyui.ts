@@ -22,6 +22,10 @@ const MAX_DOTS = 600;
 /** Beyond this camera distance the plates give way to the battlefield itself. */
 const PLATE_FAR = 230;
 
+/** Quick selection by troop type (-1: every company of ours). */
+const PICKS = [{ kind: -1, label: 'All', title: 'Select every company of yours' }, { kind: 0, label: 'Spearmen', title: 'Select your spearmen' }, { kind: 2, label: 'Swordsmen', title: 'Select your swordsmen' },
+  { kind: 1, label: 'Archers', title: 'Select your archers' }, { kind: 3, label: 'Knights', title: 'Select your knights' }];
+
 const BUTTONS: { act: string; label: string; title: string }[] = [
   { act: 'hold', label: 'Hold', title: 'Stop and hold the line where they stand (L)' },
   { act: 'attack', label: 'Attack', title: 'Pick a point or an enemy company: they march there formed up and fall on whoever is near' },
@@ -56,8 +60,11 @@ export class CompanyControl {
     scene.add(this.dots);
     this.bar = document.createElement('div');
     this.bar.id = 'co-bar'; this.bar.className = 'tool-row'; this.bar.hidden = true;
-    this.bar.innerHTML = `<span class="co-sel" aria-live="polite"></span><span class="co-btns">${BUTTONS.map(b => `<button type="button" class="tool-action" data-co="${b.act}" title="${b.title}">${b.label}</button>`).join('')}</span>`;
-    this.bar.onclick = e => { const act = (e.target as HTMLElement).closest<HTMLElement>('[data-co]')?.dataset.co; if (act) this.act(act); };
+    this.bar.innerHTML = `<span class="co-sel" aria-live="polite"></span><span class="co-pick">Select: ${PICKS.map(p => `<button type="button" class="tool-action small" data-pick="${p.kind}" title="${p.title}">${p.label}</button>`).join('')}</span><span class="co-btns">${BUTTONS.map(b => `<button type="button" class="tool-action" data-co="${b.act}" title="${b.title}">${b.label}</button>`).join('')}</span>`;
+    this.bar.onclick = e => {
+      const t = e.target as HTMLElement, act = t.closest<HTMLElement>('[data-co]')?.dataset.co, pick = t.closest<HTMLElement>('[data-pick]')?.dataset.pick;
+      if (act) this.act(act); else if (pick !== undefined) this.pick(Number(pick), e.shiftKey || e.ctrlKey);
+    };
     const orders = document.getElementById('battle-orders');
     orders?.parentElement?.insertBefore(this.bar, orders);
   }
@@ -151,6 +158,13 @@ export class CompanyControl {
     if (!orders.length) return;
     if (!this.send(b, orders)) this.say('The order could not be given.');
     this.barSig = '';
+  }
+
+  /** Select our companies of one kind (-1: all of them); Shift adds them to the selection. */
+  pick(kind: number, add = false) {
+    const b = this.battle(); if (!b) return;
+    const ids = this.companies(b).filter(c => c.side === b.side && (kind < 0 || c.kind === kind)).map(c => c.id);
+    if (ids.length) this.select(ids, add); else this.say('You have no such company in the fight.');
   }
 
   /** One of the bar's buttons. */
@@ -280,7 +294,7 @@ export class CompanyControl {
       const pts: number[] = []; for (let i = 0; i + 1 < r.length; i += 2) pts.push(r[i], r[i + 1], 0);
       let line = this.routes[n];
       if (!line) { line = new PathLine(this.terrain); this.scene.add(line.mesh); this.routes[n] = line; }
-      line.set(pts); n++;
+      line.set(pts, true, true); n++;
     }
     for (let i = n; i < this.routes.length; i++) this.routes[i].mesh.visible = false;
   }
@@ -288,11 +302,14 @@ export class CompanyControl {
   private drawBar(b: CoBattle) {
     const sel = this.chosen(b);
     const text = selectionText(sel) + (this.pending === CO_FOCUS ? ' · click where to attack' : this.pending === CO_FALL_BACK ? ' · click where to fall back to' : '');
-    const sig = `${text}|${sel.map(c => `${c.flags}${c.stance}${c.kind}`).join()}|${this.pending}`;
+    const kinds = new Set(this.companies(b).filter(c => c.side === b.side).map(c => c.kind));
+    const sig = `${text}|${sel.map(c => `${c.flags}${c.stance}${c.kind}`).join()}|${this.pending}|${[...kinds].join()}`;
     if (sig === this.barSig) return;
     this.barSig = sig;
-    this.bar.hidden = !sel.length;
-    (this.bar.firstElementChild as HTMLElement).textContent = text;
+    this.bar.hidden = false;   // (in a fight we may order, the bar stays: with nothing selected it offers the quick selection)
+    (this.bar.firstElementChild as HTMLElement).textContent = text || 'No company selected: click a soldier or a plate, drag a box, or pick a kind';
+    (this.bar.querySelector('.co-btns') as HTMLElement).hidden = !sel.length;
+    this.bar.querySelectorAll<HTMLButtonElement>('[data-pick]').forEach(btn => { const k = Number(btn.dataset.pick); btn.hidden = k >= 0 && !kinds.has(k); });
     const all = (f: (c: Company) => boolean) => sel.length > 0 && sel.every(f);
     const pressed: Record<string, boolean> = { attack: this.pending === CO_FOCUS, fallback: this.pending === CO_FALL_BACK, holdfire: all(c => !!(c.flags & HOLD_FIRE)), double: all(c => !!(c.flags & DOUBLE_RANK)), aggressive: all(c => c.stance === CO_AGGRESSIVE), defensive: all(c => c.stance === CO_DEFENSIVE) };
     this.bar.querySelectorAll<HTMLButtonElement>('[data-co]').forEach(btn => {

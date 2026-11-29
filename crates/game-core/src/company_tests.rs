@@ -222,3 +222,25 @@ fn a_damaged_company_block_is_refused() {
     bytes[n - 4..].copy_from_slice(&(u32::MAX).to_le_bytes());
     assert!(world_restore(&bytes).is_none());
 }
+
+#[test]
+fn when_men_fall_the_ranks_behind_close_up_to_the_front() {
+    let mut w = village([24, 0, 0, 0, 0, 0]);
+    let (hx, hy) = hall(&w);
+    fight(&mut w);
+    let co = company(&w, 0, 0);
+    gather(&mut w, co, hx + 40.0, hy - 10.0);
+    let (gx, gy) = (hx + 40.0, hy - 30.0);
+    assert!(w.co_order(0, co, HOLD, gx, gy, -FRAC_PI_2, 8, 0));   // three ranks of eight, facing north
+    for _ in 0..200 { w.battle_substep(); }
+    let front = |w: &World| members(w, co).iter().filter(|p| (p.1 - gy).abs() < 0.8).count();
+    assert_eq!(front(&w), 8, "the front rank stands full");
+    // the whole front rank falls
+    let b = w.battle.as_mut().unwrap();
+    let fallen: Vec<usize> = b.units.iter().enumerate().filter(|(_, u)| u.co == co && u.alive && (u.y - gy).abs() < 0.8).map(|(i, _)| i).collect();
+    for i in fallen { b.units[i].alive = false; b.units[i].hp = 0.0; }
+    assert_eq!(front(&w), 0);
+    for _ in 0..60 { w.battle_substep(); }
+    assert_eq!(front(&w), 8, "men from behind stepped up into the front rank");
+    assert_eq!(members(&w, co).len(), 16);
+}

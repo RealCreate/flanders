@@ -714,3 +714,6 @@ button.cs-co small { opacity: .75; font-style: italic; }
 .co-goal::after { content: ''; position: absolute; left: calc(50% - 4px); bottom: -5px; width: 8px; height: 8px; background: #e2d1a6; border-right: 1px solid #6b5532; border-bottom: 1px solid #6b5532; transform: rotate(45deg); }
 .co-goal[hidden] { display: none; }
 .co-plate .co-flag { width: 18px; height: 12px; flex: none; border: 1px solid #0006; }
+#co-bar .co-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font: 600 13px var(--f-ui); }
+#co-bar .co-pick .tool-action { min-height: 24px; padding: 1px 7px; }
+#co-bar .co-btns[hidden], #co-bar .co-pick .tool-action[hidden] { display: none; }

@@ -568,8 +568,8 @@ export class PathLine {
   mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.9, depthTest: false, side: THREE.DoubleSide }));
   constructor(private terrain: Terrain) { this.mesh.renderOrder = 12; this.mesh.frustumCulled = false; this.mesh.visible = false; }
 
-  /** pts = [x, z, mode, ...] */
-  set(pts: number[] | null, ok = true) {
+  /** pts = [x, z, mode, ...]; `arrow` puts a head on the end (a company's march, see companyui.ts). */
+  set(pts: number[] | null, ok = true, arrow = false) {
     if (!pts || pts.length < 6) { this.mesh.visible = false; return; }
 
     const pos: number[] = [], col: number[] = [], idx: number[] = [];
@@ -584,6 +584,13 @@ export class PathLine {
         if (s > 0) { const k = pos.length / 3 - 4; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
       }
       prev = [bx, bz];
+    }
+    const n = pts.length - pts.length % 3;
+    if (arrow && n >= 6) {   // the head: a triangle whose tip is the end of the route
+      const bx = pts[n - 3], bz = pts[n - 2], ax = pts[n - 6], az = pts[n - 5], L = Math.hypot(bx - ax, bz - az) || 1, ux = (bx - ax) / L, uz = (bz - az) / L;
+      const c = ok ? colors[pts[n - 1]] ?? colors[0] : [1, 0.3, 0.25], k = pos.length / 3, y = (x: number, z: number) => Math.max(0.3, this.terrain.heightAt(x, z)) + 0.36;
+      for (const [x, z] of [[bx + ux * 0.6, bz + uz * 0.6], [bx - ux * 1.4 - uz * 1.0, bz - uz * 1.4 + ux * 1.0], [bx - ux * 1.4 + uz * 1.0, bz - uz * 1.4 - ux * 1.0]]) { pos.push(x, y(x, z), z); col.push(c[0], c[1], c[2]); }
+      idx.push(k, k + 1, k + 2);
     }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx);
     this.mesh.geometry.dispose(); this.mesh.geometry = g; this.mesh.visible = true;
