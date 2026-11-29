@@ -23,3 +23,12 @@ test('no iOS callout on a long press, and no full-screen button without full scr
   assert.match(read('../src/ui/mobile.css'), /body\.mobile \{ -webkit-touch-callout: none; \}/);
   assert.match(read('../src/ui/ui.ts'), /if \(!document\.fullscreenEnabled\) \{[^}]*hidden = true/);
 });
+
+test('the service worker takes the page and version.json from the network first, and only hashed assets from its cache', () => {
+  const sw = read('../public/sw.js');
+  assert.match(sw, /version\.json'\)\) return;/, 'version.json is never answered from a cache');
+  assert.match(sw, /r\.mode === 'navigate'\) \{ e\.respondWith\(page\(r\)\)/);
+  assert.match(sw, /async function page\(r\) \{[\s\S]*?const res = await fetch\(r\);/, 'the page tries the network before the cache');
+  assert.match(sw, /u\.origin !== self\.location\.origin\) return;/, 'other sites (the relays) are left alone');
+  assert.match(read('../src/main.ts'), /!import\.meta\.env\.DEV && 'serviceWorker' in navigator && isSecureContext\) navigator\.serviceWorker\.register\('\.\/sw\.js'\)/);
+});

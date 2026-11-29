@@ -139,6 +139,10 @@ pub(crate) struct Perks { pub housing: i32, pub happy: i32, pub banner_pct: i32,
 /// Walls, fences, gates and moat pieces are not on the village path network.
 /// No order may point further than this from the map's centre (the map is about 2400 units across).
 const MAP_LIMIT: f32 = 1500.0;
+/// The most trees the woodcutters' felling is remembered for one by one; past it the nearest clearing grows instead (see `clear_trees`).
+const FELLED_MAX: usize = 500;
+/// The widest a woodcutter's clearing grows to once the list is full.
+const CLEARING_GROWN: f32 = 7.0;
 /// No standing army can hold more soldiers of one kind than this (the testing tool stops at the same number).
 const ARMY_MAX: u32 = 100_000;
 const LEVEL_BLEND: f32 = 9.0;  // how far a levelled patch of ground blends back into the land
@@ -288,8 +292,9 @@ const WINTER_COLD_GRACE: u32 = 3;
 const WINTER_HOSPITAL_GRACE: u32 = 2;
 const WINTER_DEATH_STEP: u32 = 15;
 const WINTER_DEATH_MAX: u32 = 60;
-/// What a unit of each resource is worth in gold coins (a merchant pays 80% of it).
-const PRICE: [i32; N_RES] = [1, 2, 2, 1, 3, 2, 5, 6, 1, 2, 1, 6, 1, 2, 2, 2, 3];
+/// What a unit of each resource is worth in gold coins (a merchant pays 80% of it). Gold ore is worth 2: at 6 a ship paid nearly five coins for an ore the mint struck
+/// into one, so the mint was a loss next to the port (audit, gold economy). The mint now strikes three coins an ore, and ore sells for 1.6.
+const PRICE: [i32; N_RES] = [1, 2, 2, 1, 3, 2, 5, 2, 1, 2, 1, 6, 1, 2, 2, 2, 3];
 
 /// Added to a resource number to make a caravan a gift: `GIFT_FLAG + res` carries `res` for nothing, to warm the other village's feelings. The flag travels with the caravan
 /// (in commands, notices and the awaiting list), so nothing else about the wire format changes.
@@ -709,6 +714,13 @@ fn demolition_refund(kind: u8) -> impl Iterator<Item = Amount> {
         let half = n / 2;
         (kind != TOWN_HALL && half > 0).then_some((r, half))
     })
+}
+
+/// What demolishing this very building gives back: half its base cost, except for a building on fire (pulling it down still stops the blaze, but the flames have the timber:
+/// it paid back more than the ruin costs to rebuild, audit A5) and a bridge an army built (it cost the army a few planks a span and paid back the full half of a bridge's price).
+fn demolition_refund_of(b: &Building) -> Vec<Amount> {
+    if b.burning > 0.0 || (b.kind == BRIDGE && b.mode == 1) { return vec![]; }
+    demolition_refund(b.kind).collect()
 }
 
 #[wasm_bindgen]
@@ -1519,11 +1531,22 @@ impl World {
     fn clear_trees(&mut self, bx: f32, by: f32) {
         if self.rng.range(4) != 0 { return; }
         if self.fell_planted(bx, by) { return; }   // the planted trees go first
-        if self.felled.len() >= 500 { return; }
         let a = self.rng.range(628) as f32 * 0.01; let dist = 5.0 + self.rng.range(120) as f32 * 0.1;
         let (x, y) = (bx + a.cos() * dist, by + a.sin() * dist);
         if self.forest_here(x, y, 2.5) < 0.12 || self.height_at(x, y) < 0.6 { return; }
-        if self.felled.iter().any(|f| (f[0] - x).powi(2) + (f[1] - y).powi(2) < 2.2 * 2.2) { return; }
+        if self.felled.iter().any(|f| (f[0] - x).powi(2) + (f[1] - y).powi(2) < f[2].max(2.2).powi(2)) { return; }
+        if self.felled.len() >= FELLED_MAX {
+            // The list is full. It used to stop here, and from then on no woodcutter ever thinned a forest again: every wood was endless (audit A4).
+            // Now the nearest small clearing grows instead (felled clearings only: a building's or a road's clearing is left as it is), so the list stays short and the wood still runs out.
+            let mut best: Option<(usize, f32)> = None;
+            for (i, f) in self.felled.iter().enumerate() {
+                if !(2.3..CLEARING_GROWN).contains(&f[2]) { continue; }
+                let d = (f[0] - x).hypot(f[1] - y) - f[2];
+                if d < 4.0 && best.map_or(true, |(_, bd)| d < bd) { best = Some((i, d)); }
+            }
+            if let Some((i, _)) = best { let f = &mut self.felled[i]; f[2] = (f[2] + 0.8).min(CLEARING_GROWN); self.map_ver += 1; }
+            return;
+        }
         self.felled.push([x, y, 2.4]); self.map_ver += 1;
     }
 
@@ -2052,7 +2075,7 @@ impl World {
     /// Materials recovered by demolishing a building, as [resource, amount, ...].
     pub fn demolition_refund_flat(&self, idx: u32) -> Vec<i32> {
         let Some(b) = self.buildings.get(idx as usize) else { return vec![] };
-        demolition_refund(b.kind).flat_map(|(r, n)| [r as i32, n]).collect()
+        demolition_refund_of(b).into_iter().flat_map(|(r, n)| [r as i32, n]).collect()
     }
 
     /// Remove a building, refunding half of its base cost.
@@ -2061,7 +2084,7 @@ impl World {
         match self.buildings.get(idx as usize) {
             Some(b) if b.kind != TOWN_HALL => {
                 let cap = self.storage_cap();   // (a refund fills the stores up to what they hold, like any income: audit A1.10)
-                for (r, n) in demolition_refund(b.kind) { self.stock[r as usize] = Self::add_capped(self.stock[r as usize], n, cap); }
+                for (r, n) in demolition_refund_of(b) { self.stock[r as usize] = Self::add_capped(self.stock[r as usize], n, cap); }
                 let back = b.garrison as u32;
                 let was_edit = is_edit(b.kind);
                 self.army[1] += back;
@@ -2295,7 +2318,7 @@ impl World {
             (CH_NOBLE, 0) => { let cap = self.storage_cap(); self.stock[GD as usize] = Self::add_capped(self.stock[GD as usize], 90, cap); self.mood = 8; self.mood_until = now + 6 * day; }
             (CH_WINTER, 0) => { let cap = self.storage_cap(); self.stock[W as usize] = Self::add_capped(self.stock[W as usize], 80, cap); }
             (CH_FOCUS, o) if (o as usize) < self.realm.offer.len() => { self.realm.focus = self.realm.offer[o as usize]; self.realm.focus_until = now + realm::FOCUS_DAYS * day; }
-            (CH_WINTER, 1) => { self.mood = -4; self.mood_until = now + 10 * day; self.warm = true; self.stock[W as usize] += 0; self.share_until = now + 10 * day; }
+            (CH_WINTER, 1) => { self.mood = -4; self.mood_until = now + 10 * day; self.warm = true; self.share_until = now + 10 * day; }
             _ => {}
         }
         if kind == CH_FOCUS { let id = self.realm.offer.get(opt as usize).copied().unwrap_or(0); self.realm.offer.clear(); self.choice = None; self.push_event(EV_CHOSE, kind as i32, id as i32); return 0; }   // (the event names the focus taken, 0 none)
@@ -3639,6 +3662,10 @@ pub fn state_hash_part_names() -> String { HASH_PART_NAMES.to_string() }
 /// A fingerprint of the simulation rules of this build: a small scripted village is played for a while (building, soldiers marching through woods, a raid) and its state hash is returned as text.
 /// Two builds that would play the same log differently give different fingerprints, so players on different versions are told apart from players whose copies merely drifted.
 /// Cheap once the navigation grid of `seed` has been built (see `warm_navigation`).
+/// Moved by hand when a rule changes that the scripted village of `rules_fingerprint` never meets (a repair in a battle, the mint, a burning building pulled down...),
+/// so that builds which would replay a history differently still tell each other apart. 1: the fixes of the audit of 29 November 2026, second round (docs/AUDIT-FIXES.md).
+const RULES_REVISION: u64 = 1;
+
 #[wasm_bindgen]
 pub fn rules_fingerprint(seed: u64) -> String {
     let mut w = World::new(seed, 0, 0);
@@ -3655,7 +3682,7 @@ pub fn rules_fingerprint(seed: u64) -> String {
     }
     let parts = w.state_hash_parts();
     // The water raster and deployment rules affect peers even when this fingerprint's sample village does not encounter them.
-    let mut h: u64 = 0xcbf29ce484222325 ^ seed ^ u64::from(terrain::RIVER_LEVEL.to_bits()) ^ 0x46ba7e08;
+    let mut h: u64 = 0xcbf29ce484222325 ^ seed ^ u64::from(terrain::RIVER_LEVEL.to_bits()) ^ 0x46ba7e08 ^ RULES_REVISION.wrapping_mul(0x9E3779B97F4A7C15);
     for p in parts { h ^= p; h = h.wrapping_mul(0x100000001b3); }
     format!("{h:016x}")
 }
@@ -4403,6 +4430,78 @@ mod tests {
         assert_eq!(w.repair(i as u32), -14, "cannot repair what is burning");
         w.buildings[i].burning = 0.0; w.stock = [0; N_RES];
         assert_eq!(w.repair(i as u32), -6, "needs materials");
+    }
+
+    #[test]
+    fn nothing_is_mended_or_raised_again_during_a_battle() {   // audit A2
+        let mut w = village();
+        w.stock = [800; N_RES];
+        let max = battle::max_hp(w.buildings[1].kind, w.buildings[1].tier);
+        w.buildings[1].hp = max * 0.3;
+        let (x2, kind2) = (w.buildings[2].x, w.buildings[2].kind);
+        w.buildings[2].hp = 0.0; w.collect_destroyed();
+        assert_eq!(w.ruins_flat().len(), 6);
+        assert!(w.cheat(4, 60, 300), "a raid begins");
+        assert!(w.battle.is_some());
+        let before = w.stock;
+        assert_eq!(w.repair(1), -104, "no repair while the fighting goes on");
+        assert_eq!(w.rebuild(0), -104, "no ruin raised again while the fighting goes on");
+        assert_eq!(w.stock, before, "and nothing is paid");
+        // the builders' yard waits too
+        w.buildings[1].hp = max * 0.3;
+        w.builders_step();
+        assert!((w.buildings[1].hp - max * 0.3).abs() < 0.01, "the builders do not mend in a fight");
+        w.battle = None;
+        assert_eq!(w.repair(1), 0, "once it is over, it can be repaired");
+        assert_eq!(w.rebuild(0), 0);
+        let last = w.buildings.last().unwrap(); assert_eq!(last.kind, kind2); assert!((last.x - x2).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_burning_building_or_an_armys_bridge_gives_nothing_back() {   // audit A5 and the army bridge loop
+        let mut w = village();
+        w.stock = [100; N_RES];
+        let i = 1;
+        assert!(!w.demolition_refund_flat(i).is_empty() || DEFS[w.buildings[i as usize].kind as usize].cost.iter().all(|c| c.1 / 2 == 0));
+        w.set_fire(i);
+        assert!(w.demolition_refund_flat(i).is_empty(), "the flames have the timber");
+        let before = w.stock;
+        assert!(w.demolish(i), "pulling it down is still allowed: it stops the fire");
+        assert!((0..N_RES).all(|r| w.stock[r] <= before[r]), "but nothing comes back");
+        // a bridge an army built
+        let (x, y) = (w.buildings[0].x + 30.0, w.buildings[0].y + 30.0);
+        w.army_bridge(x, y, x + 2.0, y);
+        let b = w.building_count() - 1;
+        assert_eq!(w.buildings[b as usize].kind, BRIDGE);
+        assert!(w.demolition_refund_flat(b).is_empty(), "a few planks a span paid for it: no half of a bridge's price back");
+    }
+
+    #[test]
+    fn the_mint_is_worth_more_than_selling_the_ore() {   // audit: gold economy
+        let mint = &DEFS[14];
+        assert_eq!(mint.name, "Mint");
+        let ore_in: i32 = mint.inputs.iter().filter(|a| a.0 == GO).map(|a| a.1).sum();
+        let coins: i32 = mint.outputs.iter().filter(|a| a.0 == GD).map(|a| a.1).sum();
+        let port_pays_x10 = PRICE[GO as usize] * 8;   // a ship pays 80% of the price
+        assert!(coins * 10 > ore_in * port_pays_x10 + PRICE[CH as usize] * 10, "striking coin beats selling the ore and the charcoal");
+    }
+
+    #[test]
+    fn woodcutters_still_thin_the_forest_once_the_felled_list_is_full() {   // audit A4
+        let mut w = village();
+        let wc = w.buildings.iter().position(|b| b.kind == 4);
+        let (bx, by) = match wc { Some(i) => (w.buildings[i].x, w.buildings[i].y), None => (w.ox as f32 + 40.0, w.oy as f32 + 40.0) };
+        while w.felled.len() < FELLED_MAX { w.felled.push([9000.0, 9000.0, 2.4]); }
+        // a clearing beside the woodcutter, then many cycles of felling
+        let near = (0..400).find_map(|k| { let a = k as f32 * 0.37; let (x, y) = (bx + a.cos() * 9.0, by + a.sin() * 9.0); (w.forest_here(x, y, 2.5) >= 0.12 && w.height_at(x, y) >= 0.6).then_some((x, y)) });
+        let Some((x, y)) = near else { return };   // (no forest by this village: nothing to fell)
+        w.felled[0] = [x, y, 2.4];
+        let before: f32 = w.felled.iter().map(|f| f[2]).sum();
+        for _ in 0..4000 { w.clear_trees(bx, by); }
+        assert_eq!(w.felled.len(), FELLED_MAX, "the list stays as long as it was");
+        let after: f32 = w.felled.iter().map(|f| f[2]).sum();
+        assert!(after > before, "clearings grew: the forest is still being felled");
+        assert!(w.felled.iter().all(|f| f[2] <= CLEARING_GROWN.max(2.4) + 0.001 || f[0] == 9000.0));
     }
 
     #[test]

@@ -1341,6 +1341,7 @@ impl World {
     pub(crate) fn do_repair(&mut self, idx: usize) -> i32 {
         let Some(b) = self.buildings.get(idx) else { return -1 };
         let max = max_hp(b.kind, b.tier);
+        if self.battle.is_some() { return -104; }   // no mending in the middle of a fight: a full repair was instant and cheap, so a gate under a ram was made whole again (audit A2)
         if b.burning > 0.0 { return -14; }
         if b.hp >= max - 0.5 { return -15; }
         let cost = Self::repair_cost_frac(b.kind, b.tier, 1.0 - b.hp / max);
@@ -1359,6 +1360,7 @@ impl World {
         let Some(r) = self.ruins.get(ri).copied() else { return -1 };
         let (x, y, kind, tier, rot) = (r[0], r[1], r[3] as u8, r[4] as u8, r[5] as u8);
         let d = &DEFS[kind as usize];
+        if self.battle.is_some() { return -104; }   // nor is a wall raised again under the attackers' feet (audit A2)
         if !self.rebuild_site_clear(x, y, d.r) { return -3; }
         let cost = Self::rebuild_cost(kind, tier);
         if !self.can_afford(&cost) { return -6; }
@@ -1380,6 +1382,7 @@ impl World {
 
     /// Builders' yards send carpenters and masons to mend damaged buildings and raise ruins again, as materials allow.
     pub(crate) fn builders_step(&mut self) {
+        if self.battle.is_some() { return; }   // the builders wait for the fight to end, as a repair or rebuild ordered by hand does (audit A2)
         let lodges: Vec<usize> = (0..self.buildings.len()).filter(|&i| self.buildings[i].kind == BUILDERS && self.buildings[i].staff > 0).collect();
         if lodges.is_empty() { return; }
         let winter_wood = if self.season() == 3 { 2 * self.winter_need().max(0) } else { 0 };

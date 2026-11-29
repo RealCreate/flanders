@@ -79,3 +79,13 @@ test('commands not yet saved, or still being signed, when the page goes away are
   const other = [entry(0), entry(1), { cmd: JSON.stringify({ op: 'place', tick: 20, n: 2 }), sig: 'x' }];
   assert.equal((await takePending(ls, KEY, other, sign)).length, 3);
 });
+
+test('only saves of an older map version are cleared away (audit A3)', async () => {
+  const { saveIsOlderMap } = await import('../src/savestore.ts');
+  assert.equal(saveIsOlderMap('flanders:save:v6:world', 7), true);
+  assert.equal(saveIsOlderMap('flanders:save:v7:world', 7), false);
+  assert.equal(saveIsOlderMap('flanders:save:v8:world:pve', 7), false);   // a newer build's village: never deleted by an old copy of the page
+  assert.equal(saveIsOlderMap('flanders:save:v12:world', 7), false);
+  assert.equal(saveIsOlderMap('flanders:save:world', 7), true);           // the earliest saves had no version
+  assert.equal(saveIsOlderMap('flanders:name', 7), false);
+});

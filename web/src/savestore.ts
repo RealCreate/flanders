@@ -168,5 +168,13 @@ export async function takePending<C extends { n: number; tick: number }>(ls: KV,
   return out;
 }
 
+/** Is `key` a saved village of a map version older than `current` (`flanders:save:v<N>:...`)? Only those may be cleared away: a newer version's save is a newer
+ *  build's, and anything that is not a save key at all is left alone. */
+export function saveIsOlderMap(key: string, current: number): boolean {
+  const m = /^flanders:save:v(\d+):/.exec(key);
+  if (m) return Number(m[1]) < current;
+  return key.startsWith('flanders:save:') && !key.startsWith('flanders:save:v');   // (the earliest saves carried no version at all)
+}
+
 /** The store the game uses. */
 export const saveStore = new SaveStore();

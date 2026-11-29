@@ -35,3 +35,24 @@ None of these change the rules, the state hash or the network messages, so `SYNC
 | A1.10 | `world_restore` refuses a snapshot whose fields the rules would use as an impossible index or place: a building kind outside the catalogue or a tier past its kind's last, non-finite positions or hit points, a deposit kind's `aux` past the deposit list, a ruin of no whole kind, a fog map of the wrong size, more wild places visited than the map has, a battle unit of no kind or a boss past the list. A shorter list of wild places visited is filled up with "not yet". | A refused checkpoint falls back to replaying the history, as before. |
 | A1.1 (follow-up) | Your own history has no count limit either: `validSavedLog` reads all of it, a backup's saved village and a restart's archive are not refused past 60,000 commands, and the backup's 24 MB total no longer counts saved villages. Peers keep `maxLogEntries` and the cap on a rival's log. | Saves past 60,000 commands load whole. |
 | A1.10 | The village clock keeps real time down to 2 frames a second (a frame moves it by up to 0.5 s), runs at most 2 ticks a frame and owes at most 2 (`clock.ts`). | None (peers stay in step through command ticks). |
+
+## Second round (audit of 29 November 2026, fixes)
+
+Rules that change how a history replays are marked; `rules_fingerprint` now mixes in `RULES_REVISION` (1), so builds with and without these rules tell each other apart even though its scripted village never repairs in a battle or builds a mint. `SYNC_PROTOCOL` stays 5 (no message changed).
+
+| Audit | Change | Effect on old histories |
+| --- | --- | --- |
+| A1 | The interface keeps the selected building, ruin and group by kind and place (`selkeep.ts`), not only by index: a building that burns down, or a ruin the Builders' Yard raises, no longer moves the selection (and Upgrade or Demolish) onto the neighbour. | None (interface only). |
+| A2 | **Rule.** Repair and rebuild are refused during a battle (-104), and the Builders' Yard waits for the fight to end. A full repair was instant and cheap, so a gate under a ram could be made whole again at once. | A history that repaired or rebuilt mid-battle replays with that refused. |
+| A3 | On load, only saves of an *older* map version are cleared away (`saveIsOlderMap`). An old copy of the page (a cache, an old tab) used to delete every save of a newer map version. | None. |
+| A4 | **Rule.** Once the felled-tree list is full (500), the nearest small clearing grows (up to 7) instead of felling stopping for good: forests no longer become endless. A point inside a larger clearing is not felled twice. | Villages with a full list fell differently. |
+| A5 | **Rule.** Demolishing a burning building gives nothing back (it still stops the fire), nor does demolishing a bridge an army built. Both paid back more than they cost. | Different refunds when replayed. |
+| Gold | **Rule.** Gold ore is worth 2 (was 6) and the mint strikes 6 coins from 2 ore (was 2). A ship paid about 4.8 coins for an ore the mint made one coin of. | Different port sales, caravan prices for ore, and mint output. |
+| A7 | A no-op line in the winter decision removed. | None. |
+| B1 | A touch device is not classified again while a text field has the focus (an Android keyboard made a tablet a phone mid-typing); it is measured again when the field loses the focus. | None. |
+| B2 | A phone on its side with the guide up: the toasts and the tool dock (with the hint) stand in the column right of the guide card instead of over the goals and under the card. | None. |
+| B3, B4, B6 | Phone top-bar and speed buttons 44 px; the narrow-window minimap uses `dvh` like the panel; `#stage` reaches the real bottom edge when a home-screen iPhone measures itself short. | None. |
+| PWA | A service worker (`public/sw.js`): the page and `version.json` from the network first (updates as before), hashed assets from its cache, so a home-screen app starts offline. 18 more iOS launch images (iPhone 16 Pro/Pro Max, mini, XR/11, XS Max/11 Pro Max, iPad mini 6, iPad 7–9, iPad Pro M4). | None. |
+| Options | Chapel "Graveyard", Graveyard "Memorial cross" and "Yew trees", and the Barracks "Stable" say they are for the look. | None. |
+
+Not changed in this round (design decisions, see the audit report): house and happiness costs (Tier 0 houses and cheap happiness dominate), wages and desertion, the rounding that makes some converter upgrades (Sawmill Tier 2) a loss, and the terrain's GPU memory on iPad.
