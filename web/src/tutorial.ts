@@ -2,6 +2,7 @@
 // current step is explained in a small card and the control to use is outlined. A step with a condition completes by itself when the village has what it asks for;
 // a step without one waits for "Next". It starts by itself in a brand-new village, can be skipped at any time, and can be restarted from the help sheet.
 import type { Counts } from './goals.ts';
+import { touchWording } from './touchtext.ts';
 
 export interface Step {
   title: string;
@@ -11,24 +12,33 @@ export interface Step {
   done?: (c: Counts) => boolean;
   /** What to outline: a CSS selector, optionally narrowed to elements whose text contains `has`. */
   point?: { sel: string; has?: string };
+  /** The explanation on a phone or tablet, where it differs by more than its words for clicks (keys and the mouse wheel: audit L3). */
+  touch?: string;
 }
 
 /** The default key for each action named in the step texts (used when no key lookup is set, and in tests). */
 const DEFAULT_KEYS: Record<string, string> = { panUp: 'W', panLeft: 'A', panDown: 'S', panRight: 'D', rotLeft: 'X', rotRight: 'E', deposits: 'V', photo: 'F9' };
 
 /** Fill the `{action}` placeholders of a text. */
+/** The text of a step as the player should read it: on a phone or tablet its touch version, with "click" said as "tap"; the key names filled in. */
+export function stepText(s: Step, touch: boolean, label?: (action: string) => string): string {
+  const t = fillKeys(touch ? s.touch ?? s.text : s.text, label);
+  return touch ? touchWording(t) : t;
+}
+
 export function fillKeys(text: string, label: (action: string) => string = a => DEFAULT_KEYS[a] ?? a): string {
   return text.replace(/\{(\w+)\}/g, (_, a: string) => label(a));
 }
 
 export const STEPS: Step[] = [
-  { title: 'Welcome to Flanders', text: 'You rule a small village. This guide takes you from a few huts to a castle. Move the camera with {panUp} {panLeft} {panDown} {panRight}. Turn it with {rotLeft} and {rotRight}. Zoom with the wheel. Press Next to begin.' },
+  { title: 'Welcome to Flanders', text: 'You rule a small village. This guide takes you from a few huts to a castle. Move the camera with {panUp} {panLeft} {panDown} {panRight}. Turn it with {rotLeft} and {rotRight}. Zoom with the wheel. Press Next to begin.',
+    touch: 'You rule a small village. This guide takes you from a few huts to a castle. Drag the ground with one finger to move the camera. Pinch with two fingers to zoom, and twist two fingers to turn it. Slide two fingers up or down together to tilt it. Press Next to begin.' },
   { title: 'Grain for the table', text: 'Food comes first: your stores will not last. Build a Farm on flat ground. Farms give less grain in winter.', done: c => c.n(1) >= 1, point: { sel: '#cards .card', has: 'Farm' } },
   { title: 'A home for new villagers', text: 'Build a House on flat ground. New villagers move in while there is room. Pick House on the right, then click the ground.', done: c => c.n(0) >= 1, point: { sel: '#cards .card', has: 'House' } },
   { title: 'Wood', text: 'Almost everything starts as wood. Build a Woodcutter next to a forest.', done: c => c.n(4) >= 1, point: { sel: '#cards .card', has: 'Woodcutter' } },
   { title: 'Planks', text: 'Better buildings need planks. Build a Sawmill. It turns wood into planks.', done: c => c.n(5) >= 1, point: { sel: '#cards .card', has: 'Sawmill' } },
   { title: 'Watch your stores', text: 'Open Food in the top bar. It shows how long your meals will last. Check food and firewood before each winter. Press Next when you have looked.', point: { sel: '#treasury' } },
-  { title: 'Stone', text: 'Press {deposits} to show the deposits on the map. Build a Quarry right beside a stone deposit.', done: c => c.n(6) >= 1, point: { sel: '#cards .card', has: 'Quarry' } },
+  { title: 'Stone', text: 'Press {deposits} to show the deposits on the map. Build a Quarry right beside a stone deposit.', touch: 'Tap Deposits, beside the minimap, to show the deposits on the map. Build a Quarry right beside a stone deposit.', done: c => c.n(6) >= 1, point: { sel: '#cards .card', has: 'Quarry' } },
   { title: 'Water against fire', text: 'Raiders and fires will come. Build a Well. Villagers use it to put fires out.', done: c => c.n(16) >= 1, point: { sel: '#cards .card', has: 'Well' } },
   { title: 'A watchtower', text: 'Build a Watchtower. Its archers shoot at raiders. It needs a garrison to fire.', done: c => c.n(3) >= 1, point: { sel: '#cards .card', has: 'Watchtower' } },
   { title: 'A barracks', text: 'Build a Barracks. This is where you train soldiers.', done: c => c.n(19) >= 1, point: { sel: '#cards .card', has: 'Barracks' } },
@@ -36,7 +46,8 @@ export const STEPS: Step[] = [
   { title: 'A growing village', text: 'Keep building houses and farms. Reach 20 villagers. Gardens, parks and chapels keep them happy.', done: c => c.pop >= 20 },
   { title: 'Look after the soil', text: 'Click a farm to see its soil. A field sown every season wears out. Set it to Rotate to let it rest. Press Next when you have looked.', point: { sel: '#cards .card', has: 'Farm' } },
   { title: 'A grander hall', text: 'Click your town hall and upgrade it. A better hall widens your border. Keep the ground around it clear.', done: c => c.hall >= 1 },
-  { title: 'Other players, and your village', text: 'The Players button shows who else is in your world. You can trade, make treaties, or fight. Press {photo} for photo mode. Your village is saved in this browser. Back it up under Display settings. Have a good reign!', point: { sel: '#btn-mp' } },
+  { title: 'Other players, and your village', text: 'The Players button shows who else is in your world. You can trade, make treaties, or fight. Press {photo} for photo mode. Your village is saved in this browser. Back it up under Display settings. Have a good reign!', point: { sel: '#btn-mp' },
+    touch: 'The Players button shows who else is in your world. You can trade, make treaties, or fight. Your village is saved in this browser. Back it up under Settings. Have a good reign!' },
 ];
 
 const KEY = 'flanders:tutorial';
@@ -113,7 +124,7 @@ export class Tutorial {
     if (!this.box) { this.box = document.createElement('div'); this.box.id = 'tutorial'; this.box.setAttribute('role', 'dialog'); this.box.setAttribute('aria-label', 'Guide'); document.body.appendChild(this.box); }
     this.box.textContent = '';
     const h = document.createElement('h4'); h.textContent = s.title;
-    const p = document.createElement('p'); p.textContent = fillKeys(s.text, this.label);
+    const p = document.createElement('p'); p.textContent = stepText(s, document.body.classList.contains('mobile'), this.label);
     const tb = document.createElement('div'); tb.className = 'tb';
     if (!s.done) { const n = document.createElement('button'); n.textContent = this.step === STEPS.length - 1 ? 'Finish' : 'Next'; n.onclick = () => { this.step++; saveProgress(this.step >= STEPS.length ? 'done' : { step: this.step }); this.render(); if (this.lastCounts) this.update(this.lastCounts); }; tb.appendChild(n); }
     const skip = document.createElement('button'); skip.textContent = 'Skip guide'; skip.onclick = () => this.finish('skipped'); tb.appendChild(skip);
