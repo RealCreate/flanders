@@ -135,6 +135,10 @@ const NEAR_ENTER = 82;
 const NEAR_EXIT = 112;
 const FAR_ENTER = 300;
 const FAR_EXIT = 245;
+/** With `thin` on (the Software preset), only half the trees of a tile this far from the camera or further are drawn (audit 12c)... */
+const THIN_FROM = 120;
+/** ...and from this far the plain far trees (a few dozen triangles each) are drawn instead of the full ones. */
+const THIN_FAR = 70;
 const VIEW_MARGIN = 12;
 export const TREE_SHADOW_LAYER = 1;
 
@@ -148,7 +152,7 @@ type Mask = Bounds & { r: number; r2: number } & (
 type Tree = { x: number; y: number; z: number; type: number; s: number; rot: number; grows: boolean };
 type Sector = { x: number; z: number; local: THREE.Group; distant: THREE.Group; batches: Batch[]; merged: Map<number, TreeMesh>; bounds: THREE.Box3; dirty: boolean };
 type Tile = { x: number; z: number; sector: Sector; batches: Batch[]; masks: Set<Mask> };
-type Batch = { tile: Tile; type: number; ids: number[]; mesh: TreeMesh; shadow: TreeMesh; lod: number; sampleGround: boolean };
+type Batch = { tile: Tile; type: number; ids: number[]; mesh: TreeMesh; shadow: TreeMesh; lod: number; sampleGround: boolean; full?: number; half?: number };
 
 /** Instances are already in world coordinates. A box avoids drawing tall tiles or large sectors just outside the view. */
 class TreeMesh extends THREE.InstancedMesh {
@@ -330,6 +334,9 @@ export class Forest {
   /** Display settings. */
   drawDistance = 1300;
   detail = true;
+  /** Draw only half the trees of tiles beyond THIN_FROM (the Software preset). */
+  thin = false;
+  private lastThin = false;
   shadowVersion = 0;
 
   setLight(direction: THREE.Vector3, sun: THREE.DirectionalLight, sky: THREE.HemisphereLight) {
@@ -346,13 +353,13 @@ export class Forest {
     const moved = cam.distanceToSquared(this.camera) >= 4;
     const turned = view?.matrixWorldInverse.elements.some((e, i) => i < 12 && Math.abs(e - this.viewMatrix.elements[i]) > 0.018);
     const frustumChanged = !!view !== this.useFrustum || !!view && (turned || !view.projectionMatrix.equals(this.projection));
-    if (moved || frustumChanged || distanceChanged || this.detail !== this.lastDetail) {
+    if (moved || frustumChanged || distanceChanged || this.detail !== this.lastDetail || this.thin !== this.lastThin) {
       this.useFrustum = !!view;
       if (view) {
         this.viewMatrix.copy(view.matrixWorldInverse); this.projection.copy(view.projectionMatrix);
         this.viewFrustum.setFromProjectionMatrix(this.cameraProjection.multiplyMatrices(this.projection, this.viewMatrix));
       }
-      this.camera.copy(cam); this.lastDistance = this.drawDistance; this.lastDetail = this.detail;
+      this.camera.copy(cam); this.lastDistance = this.drawDistance; this.lastDetail = this.detail; this.lastThin = this.thin;
       for (const sector of this.sectors.values()) this.updateSector(sector);
     }
     if (focus && (focus.distanceToSquared(this.shadowFocus) >= 16 || shadowRange !== this.shadowRange || distanceChanged)) {
@@ -402,8 +409,9 @@ export class Forest {
     mesh.visible = mesh.count > 0 && flat < this.drawDistance ** 2;
     if (!mesh.visible) return;
     const dy = mesh.boundingSphere!.center.y - this.camera.y, distance = flat + dy * dy;
+    if (batch.full !== undefined) mesh.count = this.thin && flat >= THIN_FROM ** 2 ? batch.half! : batch.full;   // (the instances were written kept-half first: see refit)
     const near = this.detail && distance < (batch.lod === 0 ? NEAR_EXIT : NEAR_ENTER) ** 2;
-    const far = distance >= (batch.lod === 2 ? FAR_EXIT : FAR_ENTER) ** 2;
+    const far = distance >= (this.thin ? (batch.lod === 2 ? THIN_FAR - 10 : THIN_FAR) : batch.lod === 2 ? FAR_EXIT : FAR_ENTER) ** 2;   // (the Software preset: the plain far trees from much closer)
     const lod = near ? 0 : far ? 2 : 1;
     if (batch.lod !== lod) {
       batch.lod = lod; mesh.geometry = this.geos[type][lod];
@@ -567,7 +575,10 @@ export class Forest {
     const { mesh, shadow, tile, ids } = batch;
     let count = 0, low = Infinity, high = -Infinity;
     const box = mesh.boundingBox; box.makeEmpty();
-    for (const i of ids) {
+    // the half a thinned tile keeps goes first (a fixed half of the trees, picked by their turn), so that thinning is drawing fewer instances, nothing else
+    let half = 0;
+    const order = ids.filter(i => ((this.trees[i].rot * 5.1) % 1) < 0.5).concat(ids.filter(i => ((this.trees[i].rot * 5.1) % 1) >= 0.5));
+    for (const i of order) {
       const t = this.trees[i];
       if (batch.sampleGround) {
         const h = t.y = this.terrain.heightAt(t.x, t.z, true);
@@ -581,12 +592,13 @@ export class Forest {
       mesh.setMatrixAt(count, this.matrix.compose(this.pos, this.rotation, this.scale));
       const v = 0.88 + ((t.rot * 7.3) % 1) * 0.26, hue = (t.x * 0.13) % 0.12;
       mesh.setColorAt(count++, this.color.setRGB(v * (1 + hue * 0.6), v * (1 + hue * 0.2), v * (0.9 + hue)));
+      if (((t.rot * 5.1) % 1) < 0.5) half = count;
       low = Math.min(low, t.y - 0.1); high = Math.max(high, t.y + height * 7.2);
       const spread = width * 3.9;
       box.min.x = Math.min(box.min.x, t.x - spread); box.max.x = Math.max(box.max.x, t.x + spread);
       box.min.z = Math.min(box.min.z, t.z - spread); box.max.z = Math.max(box.max.z, t.z + spread);
     }
-    batch.sampleGround = false; mesh.count = shadow.count = count; tile.sector.dirty = true;
+    batch.sampleGround = false; mesh.count = shadow.count = count; batch.full = count; batch.half = half; tile.sector.dirty = true;
     if (count) {
       this.updateInstances(mesh);
       box.min.y = low; box.max.y = high;

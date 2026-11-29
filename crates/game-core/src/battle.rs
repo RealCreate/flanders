@@ -74,12 +74,66 @@ pub fn max_hp(kind: u8, tier: u8) -> f32 {
 
 /// How readily a building catches fire: thatch and timber burn, stone resists.
 pub fn flammability(kind: u8, tier: u8) -> f32 {
-    if is_edit(kind) { return 0.0; }
+    if is_edit(kind) || kind == ROAD { return 0.0; }   // a road is packed earth, gravel or paving: nothing on it burns (audit A1.6)
     let mat = [1.0, 0.7, 0.12, 0.06][tier.min(3) as usize];
     if kind == WALL && tier >= 2 { return 0.0; }       // stone does not burn
     if kind == GATE && tier >= 2 { return 0.04; }      // only its oak doors scorch
     if matches!(kind, WALL) && tier >= 1 { return mat * 0.6; }
     mat
+}
+
+/// Where the soldiers of one side stand, in square cells, to find the nearest foe without measuring every unit on the field: the search was all pairs, ~n² (audit 12a).
+/// It finds exactly the foe the full scan finds: the same distances, worked out the same way, and among equals the lowest index. Rings of cells are searched outwards
+/// until no cell further out can hold anyone nearer. Cells are looked up, never iterated in hash order.
+struct FoeGrid { side: u8, at: Vec<(i32, i32)>, bins: std::collections::HashMap<(i32, i32), Vec<u32>>, lo: (i32, i32), hi: (i32, i32) }
+const FOE_CELL: f32 = 8.0;
+/// In the tests every grid search is checked against the full scan (off only to time the grid on its own: bench_tests).
+#[cfg(test)] pub(crate) static CHECK_GRID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+impl FoeGrid {
+    fn key(x: f32, y: f32) -> (i32, i32) { ((x / FOE_CELL).floor() as i32, (y / FOE_CELL).floor() as i32) }
+    fn new(units: &[Unit], side: u8) -> FoeGrid {
+        let mut g = FoeGrid { side, at: vec![(i32::MIN, i32::MIN); units.len()], bins: Default::default(), lo: (i32::MAX, i32::MAX), hi: (i32::MIN, i32::MIN) };
+        for (j, u) in units.iter().enumerate() { if u.side == side && u.alive { g.put(j, Self::key(u.x, u.y)); } }
+        g
+    }
+    fn put(&mut self, j: usize, k: (i32, i32)) {
+        self.at[j] = k; self.bins.entry(k).or_default().push(j as u32);
+        self.lo = (self.lo.0.min(k.0), self.lo.1.min(k.1)); self.hi = (self.hi.0.max(k.0), self.hi.1.max(k.1));
+    }
+    /// Unit `j` (of this side) is now at (x, y).
+    fn moved(&mut self, j: usize, x: f32, y: f32) {
+        if j >= self.at.len() || self.at[j].0 == i32::MIN { return; }
+        let k = Self::key(x, y); if k == self.at[j] { return; }
+        if let Some(v) = self.bins.get_mut(&self.at[j]) { if let Some(p) = v.iter().position(|&q| q as usize == j) { v.remove(p); } }
+        self.put(j, k);
+    }
+    /// The nearest living unit of this side to `from` that `ok` accepts, and its squared distance; (usize::MAX, f32::MAX) when there is none.
+    fn nearest(&self, units: &[Unit], from: (f32, f32), ok: impl Fn(&Unit) -> bool) -> (usize, f32) {
+        let (mut best, mut bd) = (usize::MAX, f32::MAX);
+        if self.lo.0 > self.hi.0 { return (best, bd); }
+        let c = Self::key(from.0, from.1);
+        let reach = (c.0 - self.lo.0).abs().max((self.hi.0 - c.0).abs()).max((c.1 - self.lo.1).abs()).max((self.hi.1 - c.1).abs());
+        let mut look = |cell: (i32, i32), best: &mut usize, bd: &mut f32| {
+            let Some(v) = self.bins.get(&cell) else { return };
+            for &q in v {
+                let j = q as usize; let f = &units[j];
+                if !f.alive || f.side != self.side { continue; }
+                let d = (f.x - from.0).powi(2) + (f.y - from.1).powi(2);
+                if (d < *bd || (d == *bd && j < *best)) && ok(f) { *bd = d; *best = j; }
+            }
+        };
+        for k in 0..=reach {
+            if k == 0 { look(c, &mut best, &mut bd); }
+            else {
+                for x in (c.0 - k)..=(c.0 + k) { look((x, c.1 - k), &mut best, &mut bd); look((x, c.1 + k), &mut best, &mut bd); }
+                for y in (c.1 - k + 1)..=(c.1 + k - 1) { look((c.0 - k, y), &mut best, &mut bd); look((c.0 + k, y), &mut best, &mut bd); }
+            }
+            // anyone in ring k + 1 or further is at least k cells away (less a hair for rounding): done once that is farther than the best so far
+            let floor = (k as f32 * FOE_CELL - 0.01).max(0.0);
+            if best != usize::MAX && floor * floor > bd { break; }
+        }
+        (best, bd)
+    }
 }
 
 impl World {
@@ -247,11 +301,11 @@ impl World {
         }
     }
 
-    fn crater(&mut self, x: f32, y: f32, r: f32, depth: f32) {
-        if self.craters.len() >= 240 { self.craters.remove(0); }
+    pub(crate) fn crater(&mut self, x: f32, y: f32, r: f32, depth: f32) {
+        if self.craters.len() >= 240 { let old = self.craters.remove(0); self.terrain_local(old[0], old[1], old[2] * 1.5); }
         self.craters.push([x, y, r, depth]);
         if self.scorch.len() < 80 { self.scorch.push([x, y, r * 1.5]); }
-        self.terrain_ver += 1;
+        self.terrain_local(x, y, r * 1.5); self.terrain_bump_local();
     }
 
     pub(crate) fn ignite(&mut self, i: usize) {
@@ -262,11 +316,18 @@ impl World {
         self.push_event(EV_FIRE, self.buildings[i].kind as i32, 0);
     }
 
+    /// The ground changed only round (x, y), within r (a crater, scorch, a ruin): the box the client may refresh grows by it (see `take_terrain_box`).
+    pub(crate) fn terrain_local(&mut self, x: f32, y: f32, r: f32) {
+        let b = &mut self.terrain_box; b[0] = b[0].min(x - r); b[1] = b[1].min(y - r); b[2] = b[2].max(x + r); b[3] = b[3].max(y + r);
+    }
+    /// The terrain version moves on for a change `terrain_local` has boxed (any other move of it means the whole village: audit 12b).
+    pub(crate) fn terrain_bump_local(&mut self) { self.terrain_ver += 1; self.terrain_box_n += 1; }
+
     fn start_wildfire(&mut self, x: f32, y: f32) {
         if self.wildfires.len() >= 10 || self.scorch.len() >= 80 { return; }
         self.scorch.push([x, y, 1.5]);
         self.wildfires.push(Wildfire { x, y, r: 1.5, life: 50.0, scorch: self.scorch.len() - 1 });
-        self.terrain_ver += 1;
+        self.terrain_local(x, y, 1.5); self.terrain_bump_local();
     }
 
     /// One 0.25s step of burning buildings, spreading fire and forest fires.
@@ -333,8 +394,9 @@ impl World {
         }
         // flames never ignite instantly: thin the list by flammability
         for i in ig2 { let fl = flammability(self.buildings[i].kind, self.buildings[i].tier); if self.rf() < 0.25 * fl * dt * 4.0 { self.ignite(i); } }
+        let out: Vec<(f32, f32, f32)> = self.wildfires.iter().filter(|w| w.life <= 0.0).map(|w| (w.x, w.y, w.r)).collect();
         self.wildfires.retain(|w| w.life > 0.0);
-        if n != self.wildfires.len() { self.terrain_ver += 1; }
+        if !out.is_empty() { for (x, y, r) in out { self.terrain_local(x, y, r); } self.terrain_bump_local(); }   // (the scorch it leaves, as large as it grew)
         // buildings that burned down
         self.collect_destroyed();
     }
@@ -351,14 +413,16 @@ impl World {
             if self.buildings[i].hp <= 0.0 {
                 let b = self.buildings.remove(i);
                 self.ruins.push([b.x, b.y, DEFS[b.kind as usize].r, b.kind as f32, b.tier as f32, b.rot as f32]);
+                self.ruin_extra.push([b.aux, b.mode as i32, b.opts as i32, b.target as i32]);   // what the player set up, put back by a rebuild (audit A1.6)
                 if self.scorch.len() < 80 { self.scorch.push([b.x, b.y, DEFS[b.kind as usize].r * 1.2]); }
+                self.terrain_local(b.x, b.y, footprint(b.kind, b.tier).max(DEFS[b.kind as usize].r) * 1.6 + 4.0);   // the scorch, the ruin, and the ground its pad no longer holds level
                 if let Some(bt) = self.battle.as_mut() { bt.bld_lost += 1; }
                 self.push_event(EV_DESTROYED, b.kind as i32, 0);
                 any = true;
             }
         }
         if self.buildings[0].hp <= 0.0 { self.buildings[0].hp = 1.0; } // the town hall can burn but never vanishes
-        if any { self.terrain_ver += 1; self.after_change(); }
+        if any { self.terrain_bump_local(); self.after_change(); }
     }
 
     /// Advance the battle by one 0.25s step.
@@ -395,7 +459,9 @@ impl World {
         })).collect();
         for u in b.units.iter().filter(|u| u.side == 0 && u.alive) { for c in cr.iter().filter(|c| c.db >= 0 && c.on(u.x, u.y)) { want.push(c.db as u32); } }   // (a drawbridge with one of ours on it stays down, however busy he is)
         for si in 0..b.spots.len() { let busy = b.units.iter().any(|q| q.alive && q.climb > 0.0 && q.spot == si as i32); b.spots[si][3] = if busy { 1.0 } else { 0.0 }; }
+        let mut grids = [FoeGrid::new(&b.units[..n], 0), FoeGrid::new(&b.units[..n], 1)];
         for i in 0..n {
+            if i > 0 { let p = i - 1; grids[b.units[p].side as usize & 1].moved(p, b.units[p].x, b.units[p].y); }   // (only the unit whose turn it was has moved)
             if !b.units[i].alive { continue; }
             let u = b.units[i].clone();
             let tech = b.tactics.tech_for(&u);
@@ -501,17 +567,29 @@ impl World {
                 }
                 continue;
             }
-            let (mut best, mut bd, mut score) = (usize::MAX, f32::MAX, f32::MAX);
-            for j in 0..n {
-                if !b.units[j].alive || b.units[j].side == u.side { continue; }
-                let foe = &b.units[j];
-                let d = (foe.x - from_x).powi(2) + (foe.y - from_y).powi(2);
-                let near_order = if order.mode == 0 { 0.0 } else { (foe.x - ordered.0).powi(2) + (foe.y - ordered.1).powi(2) };
-                let priority = if matches!(order.mode, tactics::FOCUS | tactics::FLANK) { d + 1.8 * near_order } else { d };
-                if matches!(order.mode, tactics::FOCUS | tactics::FLANK) && near_order > (ud.range.max(8.0) + 8.0).powi(2) && d > 4.0f32.powi(2) { continue; }
-                if matches!(order.mode, tactics::HOLD | tactics::FALL_BACK) && near_order > (ud.range + 5.0).powi(2) { continue; }
-                if priority < score { bd = d; score = priority; best = j; }
-            }
+            let scan = |b: &Battle| {
+                let (mut best, mut bd, mut score) = (usize::MAX, f32::MAX, f32::MAX);
+                for j in 0..n {
+                    if !b.units[j].alive || b.units[j].side == u.side { continue; }
+                    let foe = &b.units[j];
+                    let d = (foe.x - from_x).powi(2) + (foe.y - from_y).powi(2);
+                    let near_order = if order.mode == 0 { 0.0 } else { (foe.x - ordered.0).powi(2) + (foe.y - ordered.1).powi(2) };
+                    let priority = if matches!(order.mode, tactics::FOCUS | tactics::FLANK) { d + 1.8 * near_order } else { d };
+                    if matches!(order.mode, tactics::FOCUS | tactics::FLANK) && near_order > (ud.range.max(8.0) + 8.0).powi(2) && d > 4.0f32.powi(2) { continue; }
+                    if matches!(order.mode, tactics::HOLD | tactics::FALL_BACK) && near_order > (ud.range + 5.0).powi(2) { continue; }
+                    if priority < score { bd = d; score = priority; best = j; }
+                }
+                (best, bd)
+            };
+            // the nearest foe from the grid (the same one the full scan finds: see FoeGrid); an order to focus or flank weighs the distance to the order's spot
+            // too, which a nearest-first search cannot follow, so those few look at everyone
+            let (best, bd) = if matches!(order.mode, tactics::FOCUS | tactics::FLANK) { scan(&b) } else {
+                let hold = matches!(order.mode, tactics::HOLD | tactics::FALL_BACK);
+                let limit = (ud.range + 5.0).powi(2);
+                let found = grids[1 - u.side as usize].nearest(&b.units, (from_x, from_y), |foe| !hold || (foe.x - ordered.0).powi(2) + (foe.y - ordered.1).powi(2) <= limit);
+                #[cfg(test)] if CHECK_GRID.load(std::sync::atomic::Ordering::Relaxed) { assert_eq!(found, scan(&b), "the grid found another foe than the full scan (unit {i})"); }
+                found
+            };
             let d_enemy = bd.sqrt();
             let siege = u.kind == 4;
             if u.held && u.pelev > 0.0 && !bars.iter().any(|q| (q.1 - u.hx).powi(2) + (q.2 - u.hy).powi(2) < 3.2 * 3.2) { b.units[i].pelev = 0.0; b.units[i].elev = 0.0; }   // the wall they stood on is gone
@@ -777,7 +855,7 @@ impl World {
     fn move_attacker(&mut self, b: &mut Battle, i: usize, (dx, dy): (f32, f32), step: f32, bars: &[(usize, f32, f32, f32, u8)], wet: &[(f32, f32, f32)]) -> Option<Block> {
         let before = self.felled.len();
         let soak = b.units[i].soak;
-        let blocked = Self::attacker_step(b, i, dx, dy, step, bars, wet, self.seed, &mut self.felled);
+        let blocked = Self::attacker_step_memo(b, i, dx, dy, step, bars, wet, self.seed, &mut self.felled, Some(&self.tree_memo));
         if self.felled.len() > before { self.map_ver += 1; }
         if blocked.is_none() {
             let (x, y) = (b.units[i].x, b.units[i].y);
@@ -842,6 +920,10 @@ impl World {
     /// Move an attacker one step. Walls, fences and gates stop it (it may only move away from them). A moat or river does not: raiders wade or float across on rafts and ladders laid
     /// over the water, but only at a crawl (see WADE_SPEED), unable to fight, and hit twice as hard. A bridge or lowered drawbridge is a dry way over. Returns what stopped it.
     pub(crate) fn attacker_step(b: &mut Battle, i: usize, mx: f32, my: f32, step: f32, bars: &[(usize, f32, f32, f32, u8)], wet: &[(f32, f32, f32)], seed: u64, felled: &mut Vec<[f32; 3]>) -> Option<Block> {
+        Self::attacker_step_memo(b, i, mx, my, step, bars, wet, seed, felled, None)
+    }
+    /// `attacker_step` with the trees taken from `memo` when there is one (the same trees: see terrain::trees_memo).
+    pub(crate) fn attacker_step_memo(b: &mut Battle, i: usize, mx: f32, my: f32, step: f32, bars: &[(usize, f32, f32, f32, u8)], wet: &[(f32, f32, f32)], seed: u64, felled: &mut Vec<[f32; 3]>, memo: Option<&std::cell::RefCell<terrain::TreeMemo>>) -> Option<Block> {
         let (ox, oy) = (b.units[i].x, b.units[i].y);
         let slow = if b.units[i].wading { if b.units[i].kind == 3 || b.units[i].kind == RAM { WADE_KNIGHT } else { WADE_SPEED } } else if b.units[i].soak > 0.0 { SOAK_SPEED } else { 1.0 };
         let (nx, ny) = (ox + mx * step * slow, oy + my * step * slow);
@@ -852,7 +934,8 @@ impl World {
         b.units[i].x = nx; b.units[i].y = ny; b.units[i].face = my.atan2(mx);
         // Raiders clear a broad corridor as they advance, rather than ghosting through an intact forest.
         if !b.units[i].wading && felled.len() < 4000 {
-            let ts = terrain::trees(seed, ox.min(nx) - 6.5, oy.min(ny) - 6.5, ox.max(nx) + 6.5, oy.max(ny) + 6.5);
+            let (bx0, by0, bx1, by1) = (ox.min(nx) - 6.5, oy.min(ny) - 6.5, ox.max(nx) + 6.5, oy.max(ny) + 6.5);
+            let ts = match memo { Some(m) => terrain::trees_memo(seed, &mut m.borrow_mut(), bx0, by0, bx1, by1), None => terrain::trees(seed, bx0, by0, bx1, by1) };
             let vx = nx - ox; let vy = ny - oy; let vv = (vx * vx + vy * vy).max(1e-4);
             for k in (0..ts.len()).step_by(5) {
                 let (tx, ty) = (ts[k], ts[k + 1]);
@@ -1098,6 +1181,12 @@ impl World {
             let alive = b.units.iter().filter(|u| u.side == 0 && u.kind == 1 && !u.from_army && u.alive && (u.hx - t.x).abs() < 0.01 && (u.hy - t.y).abs() < 0.01).count() as u8;
             t.garrison = t.garrison.min(alive);
         }
+        // the archers of a tower that fell in the fight and still stand go back to the barracks (they used to vanish: audit A1.7)
+        if !lair {
+            let homeless = b.units.iter().filter(|u| u.side == 0 && u.kind == 1 && !u.from_army && u.alive
+                && !self.buildings.iter().any(|t| matches!(t.kind, TOWER | KEEP) && (u.hx - t.x).abs() < 0.01 && (u.hy - t.y).abs() < 0.01)).count() as u32;
+            self.army[1] = self.army[1].saturating_add(homeless).min(ARMY_MAX);
+        }
         self.kill(b.militia_dead, DIED_WAR, 3);
         let mut surv = [0u32; NK];
         for u in b.units.iter().filter(|u| u.side == 1 && u.alive) { surv[u.kind as usize] += 1; }
@@ -1175,7 +1264,8 @@ impl World {
     /// Cost to rebuild a ruin: 60% of the base cost plus 40% of each upgrade it had.
     pub(crate) fn rebuild_cost(kind: u8, tier: u8) -> Vec<Amount> {
         let mut v: Vec<Amount> = Self::base_cost(kind).into_iter().map(|(r, n)| (r, ((n as f32) * 0.6).ceil() as i32)).collect();
-        for t in 1..=tier { for (r, n) in upgrade_cost(DEFS[kind as usize].weight, t) { let add = ((n as f32) * 0.4).ceil() as i32; if let Some(e) = v.iter_mut().find(|e| e.0 == r) { e.1 += add } else { v.push((r, add)) } } }
+        // (what each upgrade really cost: the Iron Mine's tools included, audit A1.10)
+        for t in 1..=tier { for (r, n) in upgrade_cost_for(kind, t) { let add = ((n as f32) * 0.4).ceil() as i32; if let Some(e) = v.iter_mut().find(|e| e.0 == r) { e.1 += add } else { v.push((r, add)) } } }
         v
     }
 
@@ -1214,11 +1304,14 @@ impl World {
         if !self.can_afford(&cost) { return -6; }
         self.pay(&cost);
         self.ruins.remove(ri);
+        let ex = if ri < self.ruin_extra.len() { self.ruin_extra.remove(ri) } else { RUIN_PLAIN };
         let fr = d.r * 0.8;
         let pad_h = if matches!(kind, WATERWHEEL | FISHING_HUT | DRAWBRIDGE) { self.placement_height(kind, x, y, rot) }
             else { [(0.0, 0.0), (fr, 0.0), (-fr, 0.0), (0.0, fr), (0.0, -fr)].iter().map(|(px, py)| self.height_at(x + px, y + py)).sum::<f32>() / 5.0 };
-        let aux = if d.req == 1 { self.nearest_deposit(x, y, d.req_arg, true).map_or(-1, |i| i as i32) } else { -1 };
-        self.buildings.push(Building { kind, tier, x, y, rot, pad_h, progress: 0, status: if d.cycle > 0 { 1 } else { 4 }, aux, staff: 0, residents: 0, hp: max_hp(kind, tier), burning: 0.0, garrison: 0, born: self.tick as u32, opts: 0, fert: FERT_MAX, mode: 0, target: -1, beff: 100 });
+        // a mine looks for its deposit again (the list may have changed); anything else gets back what it had: a bridge's span and heading, the options, the mode, the workers set
+        let aux = if d.req == 1 { self.nearest_deposit(x, y, d.req_arg, true).map_or(-1, |i| i as i32) } else { ex[0] };
+        let (mode, opts, target) = (ex[1].clamp(0, 255) as u8, ex[2].clamp(0, u16::MAX as i32) as u16, ex[3].clamp(-1, i16::MAX as i32) as i16);
+        self.buildings.push(Building { kind, tier, x, y, rot, pad_h, progress: 0, status: if d.cycle > 0 { 1 } else { 4 }, aux, staff: 0, residents: 0, hp: max_hp(kind, tier), burning: 0.0, garrison: 0, born: self.tick as u32, opts, fert: FERT_MAX, mode, target, beff: 100 });
         self.terrain_ver += 1;
         self.after_change();
         self.push_event(EV_REBUILT, kind as i32, 0);
@@ -1284,7 +1377,7 @@ impl World {
         let best_tier = self.buildings.iter().filter(|b| b.kind == BARRACKS).map(|b| b.tier as i32).max();
         let Some(bt) = best_tier else { return -11 }; // no barracks
         if (bt as u8) < u.tier { return -12; }          // barracks too basic
-        if self.population < n.saturating_add(3) { return -13; }
+        if self.population < n.saturating_add(3) || self.adults().saturating_sub(self.sick) < n.saturating_add(1) { return -13; }   // recruits are healthy adults, and one stays behind (children were taken: audit A1.8)
         for &(r, c) in u.cost { if (self.stock[r as usize] as i64) < c as i64 * n as i64 { return -6; } }
         for &(r, c) in u.cost { self.stock[r as usize] -= c * n as i32; }
         self.enlist(n);
@@ -1295,7 +1388,8 @@ impl World {
     /// Take recruits out of the queue: the cost comes back whole and the men return to the village.
     pub(crate) fn try_train_cancel(&mut self, kind: u8, n: u32) -> i32 {
         if kind as usize >= NK || n == 0 || n > self.queue[kind as usize] { return -1; }
-        for &(r, c) in UNITS[kind as usize].cost { self.stock[r as usize] += c * n as i32; }
+        let cap = self.storage_cap();   // (the refund fills the stores up to what they hold: audit A1.10)
+        for &(r, c) in UNITS[kind as usize].cost { self.stock[r as usize] = Self::add_capped(self.stock[r as usize], c * n as i32, cap); }
         self.queue[kind as usize] -= n;
         if self.queue[kind as usize] == 0 { self.train_acc[kind as usize] = 0; }
         let back = n.min(self.enlisted); self.enlisted -= back; self.population += back;

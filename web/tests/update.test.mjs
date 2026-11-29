@@ -34,3 +34,13 @@ test('the reload address keeps the world and adds a cache breaker', () => {
   const u = new URL(reloadUrl('https://x.test/flanders/?world=abc&player=2', 'v2-abc-1'));
   assert.equal(u.searchParams.get('world'), 'abc'); assert.equal(u.searchParams.get('player'), '2'); assert.equal(u.searchParams.get('_u'), 'v2-abc-1');
 });
+
+test('an update waits until the battle is over (audit B8)', async () => {
+  const { whenCalm } = await import('../src/update.ts');
+  let battle = true, went = 0, waits = 0; const queue = [];
+  whenCalm(() => battle, () => went++, () => waits++, 5000, f => queue.push(f));
+  assert.equal(went, 0); assert.equal(waits, 1);
+  queue.shift()(); assert.equal(went, 0); assert.equal(waits, 1, 'told once');
+  battle = false; queue.shift()(); assert.equal(went, 1);
+  whenCalm(() => false, () => went++, () => waits++, 5000, f => queue.push(f)); assert.equal(went, 2, 'at once when calm');
+});

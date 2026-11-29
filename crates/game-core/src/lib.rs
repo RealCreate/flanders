@@ -97,6 +97,7 @@ struct Building {
     beff: u32,      // derived in `staffing`: how fully this building is staffed, in percent (what its production speed follows)
 }
 fn auto_target() -> i16 { -1 }
+fn no_box() -> [f32; 4] { [f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY] }
 fn full_eff() -> u32 { 100 }
 
 pub(crate) const DB_UP: u8 = 5;
@@ -386,6 +387,9 @@ pub struct World {
     queue: [u32; NK],
     train_prog: u32,
     away: [u32; NK],
+    /// The soldiers in `away`, by the village they went to (its tag): one entry per village, so one army coming home settles only its own (audit A1.4).
+    /// Soldiers sent without a target (the computer's villages, older commands) are in `away` only.
+    #[serde(skip)] away_to: Vec<(i32, [u32; NK])>,   // (saved beside the world in snapshot layout G, part of the state hash)
     battle: Option<Battle>,
     raid_warning_ticks: u32,
     raid_warning_angle: f32,
@@ -396,6 +400,7 @@ pub struct World {
     craters: Vec<[f32; 4]>,
     scorch: Vec<[f32; 3]>,
     ruins: Vec<[f32; 6]>,   // [x, y, r, kind, tier, rot]
+    #[serde(skip)] ruin_extra: Vec<[i32; 4]>,   // beside each ruin: the building's [aux, mode, opts, target], put back by a rebuild (audit A1.6; snapshot layout G)
     shots: Vec<[f32; 7]>,
     terrain_ver: u32,
     report: Vec<i32>,
@@ -411,6 +416,9 @@ pub struct World {
     #[serde(skip)] ov_cache: std::cell::RefCell<Option<(u64, std::rc::Rc<march::Ov>)>>,   // the grid overlays (derived; rebuilt when the village changes)
     #[serde(skip)] march_heights: std::cell::RefCell<Option<(u64, std::rc::Rc<march::GroundSamples>)>>,
     #[serde(skip)] march_routes: std::cell::RefCell<march::RouteMemo>,
+    #[serde(skip)] tree_memo: std::cell::RefCell<terrain::TreeMemo>,
+    #[serde(skip, default = "no_box")] terrain_box: [f32; 4],   // where the ground changed by craters, scorch and ruins since the client last asked (derived: see `terrain_local`)
+    #[serde(skip)] terrain_box_n: u32,   // ...and how many such changes that box holds   // the trees of cells looked at so far (derived: see terrain::trees_memo)
     #[serde(skip)] ground_cache: std::cell::RefCell<Option<(u64, std::rc::Rc<Vec<f32>>)>>,   // the natural land heights under the path network's grid (derived)
     #[serde(skip)] height_cache: std::cell::RefCell<Option<(u64, std::rc::Rc<Vec<f32>>)>>,   // the ground heights under the path network's grid (derived)
     #[serde(skip)] net_base: std::cell::RefCell<Option<(u64, std::rc::Rc<pathnet::Net>)>>,   // the same without the road marks: what the roads themselves are routed over (derived)
@@ -433,6 +441,9 @@ pub struct World {
 }
 
 /// Start of every world snapshot: a name and the layout version. Bump the version when a field of the world is added, removed or changes type (a snapshot of another layout is refused).
+const AUDIT_SNAP_MAGIC: &[u8; 8] = b"FLWORLDG";   // + the armies away per target village (audit A1.4) and what each ruin was (A1.6)
+/// What a ruin from before A1.6 remembers: nothing (no aux, no mode, no options, automatic workers).
+pub(crate) const RUIN_PLAIN: [i32; 4] = [-1, 0, 0, -1];
 const REALM_SNAP_MAGIC: &[u8; 8] = b"FLWORLDF";
 const WILDS_SNAP_MAGIC: &[u8; 8] = b"FLWORLDE";
 const RALLY_SNAP_MAGIC: &[u8; 8] = b"FLWORLDD";
@@ -454,6 +465,7 @@ pub fn world_restore(bytes: &[u8]) -> Option<World> {
     let (magic, payload) = bytes.split_at_checked(8)?;
     if magic == LEGACY_SNAP_MAGIC {
         let mut w: World = bincode::deserialize(payload).ok()?;
+        w.ruin_extra = vec![RUIN_PLAIN; w.ruins.len()];
         w.wilds = wilds::Wilds::new(w.seed);
         w.ledger.ensure_kinds(DEFS.len());
         w.moat_water = w.compute_moat_water();
@@ -466,6 +478,15 @@ pub fn world_restore(bytes: &[u8]) -> Option<World> {
     let mut rally: [Option<(f32, f32)>; 2] = [None; 2];
     let mut wilds: Option<wilds::Wilds> = None;
     let mut realm: Option<realm::Realm> = None;
+    // layout G: a layout F body, then a block with the armies away per target village and what each ruin was (audit A1.4, A1.6), then the block's length
+    let mut away_to: Vec<(i32, [u32; NK])> = vec![];
+    let mut ruin_extra: Vec<[i32; 4]> = vec![];
+    let (magic, payload) = if magic == AUDIT_SNAP_MAGIC {
+        let (rest, len) = payload.split_at_checked(payload.len().checked_sub(4)?)?;
+        let (body, g) = rest.split_at_checked(rest.len().checked_sub(u32::from_le_bytes(len.try_into().ok()?) as usize)?)?;
+        (away_to, ruin_extra) = bincode::deserialize(g).ok()?;
+        (REALM_SNAP_MAGIC as &[u8], body)
+    } else { (magic, payload) };
     let (mut w, marches) = if magic == REALM_SNAP_MAGIC || magic == WILDS_SNAP_MAGIC || magic == RALLY_SNAP_MAGIC || magic == GUESTS_SNAP_MAGIC || magic == SNAP_MAGIC || magic == SIEGE_SNAP_MAGIC || magic == EXTRAS_SNAP_MAGIC || magic == VETS_SNAP_MAGIC || magic == TOOLS_SNAP_MAGIC || magic == ESTATE_SNAP_MAGIC || magic == OBJECTIVE_SNAP_MAGIC || magic == TACTICS_SNAP_MAGIC {
         type TacticalState = (World, Vec<march::SavedMarch>, u16, bool, Option<tactics::Tactics>);
         type ObjectiveState = (TacticalState, Option<raid_objective::RaidObjective>);
@@ -520,6 +541,12 @@ pub fn world_restore(bytes: &[u8]) -> Option<World> {
     if !allies.is_empty() { if allies.len() != w.dets.len() { return None; } for (det, a) in w.dets.iter_mut().zip(allies) { det.ally = a; } }
     match realm { Some(rl) => { if !rl.valid() { return None; } w.realm = rl; } None => w.realm = realm::Realm::default() }
     match wilds { Some(wl) => { if !wl.valid(w.seed) { return None; } w.wilds = wl; } None => w.wilds = wilds::Wilds::new(w.seed) }   // (a village saved before the wild places came to life starts them fresh)
+    // every contingent is part of what is away, and names a village (audit A1.4)
+    if away_to.iter().any(|c| c.0 == 0) || (0..NK).any(|k| away_to.iter().map(|c| c.1[k] as u64).sum::<u64>() > w.away[k] as u64) { return None; }
+    w.away_to = away_to;
+    if ruin_extra.len() > w.ruins.len() { return None; }
+    ruin_extra.resize(w.ruins.len(), RUIN_PLAIN);   // (ruins from before: they remember nothing)
+    w.ruin_extra = ruin_extra;
     w.ledger.ensure_kinds(DEFS.len());
     Some(w)
 }
@@ -646,13 +673,16 @@ fn demolition_refund(kind: u8) -> impl Iterator<Item = Amount> {
 impl World {
     /// The whole state of the village as bytes (the caches are not in it: they are rebuilt on demand). `world_restore` turns it back into the same world, to the last bit.
     pub fn snapshot(&self) -> Vec<u8> {
-        let mut v = REALM_SNAP_MAGIC.to_vec();
+        let mut v = AUDIT_SNAP_MAGIC.to_vec();
         let marches: Vec<_> = self.dets.iter().map(march::Det::save_march).collect();
         let battle = self.battle.as_ref();
         let tactical_state = (self, marches, self.military_tech, self.auto_bridge, battle.map(|b| &b.tactics));
         let objective_state = (tactical_state, battle.and_then(|b| b.objective));
         let allies: Vec<i32> = self.dets.iter().map(|d| d.ally).collect();   // (whose soldiers each field army is: 0 ours; see `host_guests`)
         v.extend(bincode::serialize(&(((((((((objective_state, self.estate), self.emergency_tools), &self.planted), (self.vets, self.train_acc)), (battle.map(|b| &b.siege), self.plague_camp)), allies), self.rally), &self.wilds), &self.realm)).expect("a world can be written"));
+        // layout G: a layout F body, then the armies away per village and what each ruin was (audit A1.4, A1.6), then that block's length
+        let g = bincode::serialize(&(&self.away_to, &self.ruin_extra)).expect("a world can be written");
+        v.extend(&g); v.extend((g.len() as u32).to_le_bytes());
         v
     }
 
@@ -662,7 +692,7 @@ impl World {
             seed, ox, oy, tick: 0, rng: Rng(seed ^ 0x9E3779B97F4A7C15 ^ ((ox as i64 as u64) << 20) ^ (oy as i64 as u64)),
             buildings: vec![], deposits: terrain::deposits(seed), stock: [0; N_RES], population: 10, sick: 0, children: 3, elders: 0, born: 0, arrived: 0, enlisted: 0, left: 0, died: [0; 5], unburied: 0, buried: 0, graves_used: 0, devotion: 0, relations: vec![], married: vec![], last_envoy: vec![], market_sold: [0; market::MARKET_GOODS.len()], style: 0, hero: None, defer_roads: false, neutral_done: vec![], explored: vec![0; (FOG_N * FOG_N) as usize], choice: None, mood: 0, mood_until: 0, quarantine_until: 0, plague_start: 0, plague_end: 0, plague_camp: None, share_until: 0, caravans: vec![], journeys: vec![], arrivals: vec![], awaiting: vec![], delivered: vec![], treaties: vec![], warm: true, cold_days: 0, eff: 100, eff_first: 100, eff_rest: 100, jobs: 0,
             events: vec![], sites: terrain::sites(seed), flow: [0; N_RES], meal_credit: 0, emergency_tools: [0; 2], estate: estate::Estate { active: true, ..Default::default() }, ledger: ledger::Ledger::new(DEFS.len()), levels: vec![], flats: vec![], roads: vec![], road_links: vec![], road_tier: vec![], road_conn: vec![], military_tech: 0, auto_bridge: false, rally: [None; 2], vets: [0; NK], train_acc: [0; NK], last_battle_frame: vec![], wilds: wilds::Wilds::default(), realm: realm::Realm::default(),
-            army: [0; NK], queue: [0; NK], train_prog: 0, away: [0; NK], battle: None, raid_warning_ticks: 0, raid_warning_angle: 0.0, raid_warning_rf: 0.0, raid_warning_boss: false, raid_warning_name: 0, wildfires: vec![], craters: vec![], scorch: vec![], ruins: vec![], shots: vec![], terrain_ver: 0, report: vec![], report_seq: 0, report_bought: false, greed: 0, dets: vec![], next_det: 0, felled: vec![], planted: vec![], groves: vec![], ov_cache: Default::default(), march_heights: Default::default(), march_routes: Default::default(), mem_cache: Default::default(), deposit_layout: Default::default(), links: vec![], moat_water: vec![], bridges: vec![], db_want: vec![], map_ver: 0, road_sig: 0, net_base: Default::default(), link_stamp: Default::default(), ground_cache: Default::default(), height_cache: Default::default(),
+            army: [0; NK], queue: [0; NK], train_prog: 0, away: [0; NK], away_to: vec![], battle: None, raid_warning_ticks: 0, raid_warning_angle: 0.0, raid_warning_rf: 0.0, raid_warning_boss: false, raid_warning_name: 0, wildfires: vec![], craters: vec![], scorch: vec![], ruins: vec![], ruin_extra: vec![], shots: vec![], terrain_ver: 0, report: vec![], report_seq: 0, report_bought: false, greed: 0, dets: vec![], next_det: 0, felled: vec![], planted: vec![], groves: vec![], ov_cache: Default::default(), march_heights: Default::default(), march_routes: Default::default(), mem_cache: Default::default(), deposit_layout: Default::default(), links: vec![], moat_water: vec![], bridges: vec![], db_want: vec![], map_ver: 0, road_sig: 0, net_base: Default::default(), link_stamp: Default::default(), ground_cache: Default::default(), tree_memo: Default::default(), terrain_box: no_box(), terrain_box_n: 0, height_cache: Default::default(),
         };
         w.stock[W as usize] = 160;
         w.stock[PL as usize] = 20;
@@ -1856,6 +1886,9 @@ impl World {
     pub fn upgrade(&mut self, idx: u32) -> i32 {
         let Some(b) = self.buildings.get(idx as usize) else { return -1 };
         if b.tier >= max_tier(b.kind) { return -10; }
+        if self.battle.is_some() { return -104; }   // an upgrade is no repair: never in the middle of a fight (audit A1.5)
+        if b.burning > 0.0 { return -14; }   // nor a fire brigade: Repair refuses a burning building too
+        let frac = (b.hp / battle::max_hp(b.kind, b.tier).max(1.0)).clamp(0.0, 1.0);   // a damaged building stays as damaged, in proportion
         if !self.upgrade_blockers(idx).is_empty() { return -3; }   // the bigger building would run into its neighbours: they must be demolished first
         if b.kind == HOUSE && !self.needs_met(b.tier + 1) { return -31; }   // a better house wants more of the village (see realm.rs)
         let cost = upgrade_cost_for(b.kind, b.tier + 1);
@@ -1863,8 +1896,7 @@ impl World {
         for &(r, n) in &cost { self.stock[r as usize] -= n; }
         self.buildings[idx as usize].tier += 1;
         let (k, t) = (self.buildings[idx as usize].kind, self.buildings[idx as usize].tier);
-        self.buildings[idx as usize].hp = battle::max_hp(k, t);
-        self.buildings[idx as usize].burning = 0.0;
+        self.buildings[idx as usize].hp = battle::max_hp(k, t) * frac;
         // a bigger building clears the trees that stand in the room it now takes (the felled ring is drawn as cleared ground and the woodcutters no longer count those trees)
         let (bx, by, fp) = (self.buildings[idx as usize].x, self.buildings[idx as usize].y, footprint(k, t));
         if fp > footprint(k, t - 1) { self.felled.push([bx, by, fp + 2.0]); self.map_ver += 1; if DEFS[k as usize].req != 1 { self.clear_deposits_within(bx, by, fp + 1.0); } }
@@ -1979,9 +2011,11 @@ impl World {
 
     /// Remove a building, refunding half of its base cost.
     pub fn demolish(&mut self, idx: u32) -> bool {
+        if self.battle.is_some() { return false; }   // not in the middle of a fight: a tower's archers would come home while they still shoot (audit A1.7), as `garrison_set` already refuses
         match self.buildings.get(idx as usize) {
             Some(b) if b.kind != TOWN_HALL => {
-                for (r, n) in demolition_refund(b.kind) { self.stock[r as usize] += n; }
+                let cap = self.storage_cap();   // (a refund fills the stores up to what they hold, like any income: audit A1.10)
+                for (r, n) in demolition_refund(b.kind) { self.stock[r as usize] = Self::add_capped(self.stock[r as usize], n, cap); }
                 let back = b.garrison as u32;
                 let was_edit = is_edit(b.kind);
                 self.army[1] += back;
@@ -2100,7 +2134,9 @@ impl World {
         if self.population > cap_pop { self.leave(1); }
 
         // tax
-        if self.tick % 10 == 0 { let n = ((self.population as i32 / 10).max(1) * (50 + self.happiness() as i32) / 100 * self.tax_pct() / 100).max(1); self.gain(ledger::EX_TAX, GD, n, cap); }
+        // (a tenth of a coin a head, by happiness and the tax rate, worked out exactly: the share of this payment is what the running total owes since the last one,
+        //  so nothing is rounded away. Before, everybody below 20 people paid 24 a day whatever the rate or the mood: audit A1.9)
+        if self.tick % 10 == 0 { let n = Self::tax_payment(self.population as i64 * (50 + self.happiness() as i64) * self.tax_pct() as i64, self.tick / 10); if n > 0 { self.gain(ledger::EX_TAX, GD, n, cap); } }
 
         // luxury: meat (smoked or fresh) is eaten for the mood, not to stay alive
         if self.tick % LUXURY_EVERY == 0 {
@@ -2202,6 +2238,7 @@ impl World {
     pub fn choose(&mut self, opt: u8) -> i32 {
         let Some((kind, _)) = self.choice else { return -1 };
         if opt as u32 >= self.choice_options() { return -1; }
+        if kind == CH_WINTER && opt == 0 && self.stock[W as usize] >= self.storage_cap() { return -8; }   // the woodpile is full: 60 coins would buy nothing (audit A1.10)
         let cost = self.choice_cost(opt); let mut i = 0;
         while i + 1 < cost.len() { if self.stock[cost[i] as usize] < cost[i + 1] { return -6; } i += 2; }
         i = 0; while i + 1 < cost.len() { self.stock[cost[i] as usize] -= cost[i + 1]; i += 2; }
@@ -2411,7 +2448,7 @@ impl World {
     fn caravan_step(&mut self) {
         let mut lost = vec![];
         for (i, c) in self.caravans.iter().enumerate() { if c.eta > self.tick && self.tick % 10 == 0 && self.rng.range(300 + 120 * c.escort) == 0 { lost.push(i); } }
-        for &i in lost.iter().rev() { let c = self.caravans.remove(i); self.push_event(EV_ROBBED, c.amount, (c.res & !GIFT_FLAG) as i32); }
+        for &i in lost.iter().rev() { let c = self.caravans.remove(i); self.army[0] = self.army[0].saturating_add(c.escort).min(ARMY_MAX); self.push_event(EV_ROBBED, c.amount, (c.res & !GIFT_FLAG) as i32); }   // the goods are lost, the escort comes home (audit A1.10)
         // arrivals: the escort comes home, and the goods wait for the other village to take them
         let now = self.tick; let mut rest = vec![];
         for c in std::mem::take(&mut self.caravans) {
@@ -2482,6 +2519,9 @@ impl World {
     }
     /// Where the resources came from and went to over the last day, flattened (see `ledger::Ledger::flat`). Derived display data: not part of the state.
     pub fn ledger_flat(&self) -> Vec<i32> { self.ledger.flat(self.tick) }
+    /// The coins of tax payment number `k` (one every ten ticks) for a village whose people x (50 + happiness) x tax% is `rate`: payment k is the whole coins the running total
+    /// rate x (k+1) / 100,000 has gained since payment k-1, so over any number of payments the total is the exact amount, rounded down once.
+    pub(crate) fn tax_payment(rate: i64, k: u64) -> i32 { let k = k as i64; let r = rate.max(0); (r * (k + 1) / 100_000 - r * k / 100_000) as i32 }
     fn add_capped(cur: i32, add: i32, cap: i32) -> i32 { if cur >= cap { cur } else { cur.saturating_add(add).min(cap) } }
 
     fn storage_cap(&self) -> i32 {
@@ -2504,15 +2544,17 @@ impl World {
             if b.opts == 0 || b.hp <= 0.0 { continue; }
             let o = |bit: u8| b.opts & (1 << bit) != 0;
             match b.kind {
-                HOUSE => { if o(0) { p.housing += 1; } if o(4) { p.housing += 3; } if o(1) { flower += 1; } if o(2) || o(7) { p.woodsheds += 1; } if o(3) { p.doves += 2; } if o(5) { p.doves += 3; } if o(6) { pride += 2; } }   // bits 4-7: loft room, kitchen garden, carved gable, cellar
+                HOUSE => { if o(0) { p.housing += 1; } if o(4) { p.housing += 3; } if o(1) { flower += 1; } if o(2) { p.woodsheds += 1; } if o(7) { p.woodsheds += 1; } if o(3) { p.doves += 2; } if o(5) { p.doves += 3; } if o(6) { pride += 2; } }   // bits 4-7: loft room, kitchen garden, carved gable, cellar
                 FARM => { if o(6) { pride += 1; } }   // the orchard (the field's other options are speed: see tier2_speed)
-                HOSPITAL | GRAVEYARD | RIVER | MOAT | RAISE | LOWER | FENCE | ROAD => {}
+                HOSPITAL => { if o(2) { pride += 1; } if o(3) { banners += 1; } }   // the chapel ward lifts spirits; a banner is a banner (the herb garden and the quarantine ward work in plague.rs)
+                GRAVEYARD => { if o(0) { pride += 1; } }   // the chapel of rest: funerals bring comfort
+                RIVER | MOAT | RAISE | LOWER | FENCE | ROAD => {}
                 WALL => { if o(1) { banners += 1; } }
                 TOWER => { if o(0) { banners += 1; } if o(2) { pride += 1; } if o(3) { militia += 2; } }
-                GATE => { if o(0) || o(2) { banners += 1; } if o(1) { pride += 1; } if o(3) { militia += 1; } }
+                GATE => { if o(0) { banners += 1; } if o(2) { banners += 1; } if o(1) { pride += 1; } if o(3) { militia += 1; } }
                 DRAWBRIDGE | WELL | BRIDGE => { for bit in 0..2 { if o(bit) { pride += 1; } } }
                 BARRACKS => { if o(0) { banners += 1; } if o(1) { p.train_pct += 25; } if o(2) { armoury += 4; } if o(4) { p.train_pct += 15; } if o(5) { armoury += 2; } if o(6) { militia += 2; } if o(7) { p.train_pct += 25; } }
-                KEEP => { if o(0) { banners += 1; } if o(2) || o(3) { militia += 2; } }
+                KEEP => { if o(0) { banners += 1; } if o(2) { militia += 2; } if o(3) { militia += 2; } }   // (two options, two effects: they counted once, audit A3)
                 TOWN_HALL => { if o(0) { banners += 1; } for bit in 1..4 { if o(bit) { pride += 1; } } }
                 CHAPEL => { for bit in [0u8, 1, 3, 4, 5] { if o(bit) { pride += 1; } } if o(6) { p.housing += 2; } if o(7) { pride += 2; } }
                 MARKET => { if o(0) { banners += 1; } for bit in [1u8, 5, 6] { if o(bit) { pride += 1; } } }
@@ -2741,15 +2783,50 @@ impl World {
     pub fn return_army(&mut self, survivors: &[u32], loot: &[i32]) {
         let sent = self.away;
         for k in 0..NK.min(survivors.len()) { self.army[k] = self.army[k].saturating_add(survivors[k].min(sent[k])).min(ARMY_MAX); }
-        self.away = [0; NK];
+        self.away = [0; NK]; self.away_to.clear();
         let cap = self.storage_cap(); let most = cap / 100 * 35;
         for r in 0..N_RES.min(loot.len()) { self.stock[r] = Self::add_capped(self.stock[r], loot[r].clamp(0, most), cap); }
+    }
+    /// Survivors of the army that went to village `tag` come home with loot: only that village's contingent leaves `away`, every other army stays out (audit A1.4).
+    /// `tag` 0 is an older command with no target: it settles everything, as before, so an old history replays as it did.
+    pub fn return_army_from(&mut self, tag: i32, survivors: &[u32], loot: &[i32]) {
+        if tag == 0 { return self.return_army(survivors, loot); }
+        let sent = self.take_contingent(tag, &[u32::MAX; NK]);
+        for k in 0..NK { self.away[k] -= sent[k]; self.army[k] = self.army[k].saturating_add(survivors.get(k).copied().unwrap_or(0).min(sent[k])).min(ARMY_MAX); }
+        let cap = self.storage_cap(); let most = cap / 100 * 35;
+        for r in 0..N_RES.min(loot.len()) { self.stock[r] = Self::add_capped(self.stock[r], loot[r].clamp(0, most), cap); }
+    }
+    /// A refused contingent sent to village `tag` comes home (0: an older command, see `return_refused_army`).
+    pub fn return_refused_army_from(&mut self, tag: i32, counts: &[u32]) {
+        if tag == 0 { return self.return_refused_army(counts); }
+        let mut want = [0u32; NK]; for k in 0..NK.min(counts.len()) { want[k] = counts[k]; }
+        let back = self.take_contingent(tag, &want);
+        for k in 0..NK { self.away[k] -= back[k]; self.army[k] = self.army[k].saturating_add(back[k]).min(ARMY_MAX); }
+    }
+    /// Take up to `want` soldiers out of the contingent sent to `tag` (never more than is away in all), dropping the entry once it is empty.
+    fn take_contingent(&mut self, tag: i32, want: &[u32; NK]) -> [u32; NK] {
+        let mut out = [0u32; NK];
+        if let Some(i) = self.away_to.iter().position(|c| c.0 == tag) {
+            let c = &mut self.away_to[i].1;
+            for k in 0..NK { out[k] = want[k].min(c[k]).min(self.away[k]); c[k] -= out[k]; }
+            if c.iter().all(|&n| n == 0) { self.away_to.remove(i); }
+        }
+        out
+    }
+    /// A field army leaves for village `tag` (an attack or aid): like `det_send`, and its soldiers are counted as that village's contingent.
+    pub fn det_send_to(&mut self, id: u32, tag: i32) -> Vec<u32> {
+        let Some(u) = self.det_send_inner(id) else { return vec![] };
+        if tag != 0 {
+            match self.away_to.iter_mut().find(|c| c.0 == tag) { Some(c) => for k in 0..NK { c.1[k] += u[k]; }, None => self.away_to.push((tag, u)) }
+        }
+        u.to_vec()
     }
     /// A refused attack never fought. Return only that contingent and leave other deployed soldiers in the field.
     pub fn return_refused_army(&mut self, counts: &[u32]) {
         for (k, &count) in counts.iter().take(NK).enumerate() {
             let returning = count.min(self.away[k]);
             self.away[k] -= returning;
+            for c in self.away_to.iter_mut() { c.1[k] = c.1[k].min(self.away[k]); }   // (an untargeted return: no contingent may claim more than is still away)
             self.army[k] = self.army[k].saturating_add(returning).min(ARMY_MAX);
         }
     }
@@ -2874,18 +2951,22 @@ impl World {
     pub fn take_delivered(&mut self) -> Vec<i32> { std::mem::take(&mut self.delivered).into_iter().flatten().collect() }
     /// Has a caravan of exactly this arrived for village `to` and not been settled? (A village checks this on its neighbour's copy before it accepts a delivery, so nobody can force goods on it.)
     pub fn is_awaiting(&self, res: u8, amount: i32, to: i32) -> bool { self.awaiting.iter().any(|a| a[0] == res as i32 && a[1] == amount && a[2] == to) }
-    /// The other village took the goods of one of our caravans: settle the account, paying coin at the usual price (10% more under a trade pact). It only pays for a caravan that really arrived
-    /// and has not been paid yet, so a forged message cannot print money. Returns the coins received.
-    pub fn settle(&mut self, res: u8, amount: i32, from: i32) -> i32 {
+    /// The other village took the goods of one of our caravans: settle the account. We are paid exactly what the buyer paid (`paid`: what its `receive_goods_from` returned,
+    /// which our own client reads off its copy of the buyer's village), never more than a buyer can ever pay for these goods. It only settles a caravan that really arrived
+    /// and has not been settled yet. Returns the coins received. (Before, the seller was paid the full price whatever the buyer paid, so selling to a village with no gold
+    /// printed money: audit A1.3.)
+    pub fn settle(&mut self, res: u8, amount: i32, from: i32, paid: i32) -> i32 {
         let Some(i) = self.awaiting.iter().position(|a| a[0] == res as i32 && a[1] == amount && a[2] == from) else { return 0 };
         self.awaiting.remove(i);
         if res & GIFT_FLAG != 0 { self.rel_add(from, Self::gift_warmth(res & !GIFT_FLAG, amount)); self.push_event(EV_DIPLO, 3, 0); return 0; }   // a gift is not paid for: it is remembered
-        let pact = self.has_treaty(from, TREATY_TRADE); let ally = self.has_treaty(from, TREATY_ALLIANCE);
+        if res as usize >= N_RES { return 0; }
         self.rel_add(from, 2);   // honest trade builds trust
-        let gold = amount * PRICE[res as usize] * if ally { 120 } else if pact { 110 } else { 100 } / 100;
+        let gold = paid.clamp(0, Self::most_paid(res, amount));
         let cap = self.storage_cap(); let before = self.stock[GD as usize];
         self.stock[GD as usize] = Self::add_capped(before, gold, cap); self.stock[GD as usize] - before
     }
+    /// The most a buyer can ever pay for a caravan: its own price at its scarcest (x1.8) with a trade pact (x1.1), rounded up to twice the base price.
+    fn most_paid(res: u8, amount: i32) -> i32 { amount.clamp(0, 500) * PRICE[res as usize] * 2 }
     /// How much a gift of this size warms the feelings of whoever gets it: a point for every ten coins' worth (nothing for a trifle, so it cannot be farmed with crumbs), at most 12.
     fn gift_warmth(res: u8, amount: i32) -> i32 { if res as usize >= N_RES { return 0; } (amount.clamp(0, 500) * PRICE[res as usize] / 10).min(12) }
     /// Would we let a caravan from this village in? Not when they loathe us, or we them (relation at or below `HOSTILE_REL`, as after a declaration of war).
@@ -2894,7 +2975,7 @@ impl World {
     /// costs nothing and warms our feelings towards them. Returns the coins paid, or -1 when refused.
     pub fn receive_goods_from(&mut self, res: u8, amount: i32, from: i32) -> i32 {
         if from == 0 || !self.caravan_welcome(from) { return -1; }
-        if res & GIFT_FLAG == 0 { return self.receive_goods(res, amount); }
+        if res & GIFT_FLAG == 0 { return self.receive_goods_inner(res, amount, from); }
         let base = res & !GIFT_FLAG;
         if res >= 2 * GIFT_FLAG || base as usize >= N_RES || amount <= 0 || amount > 500 { return 0; }
         let room = (self.storage_cap() - self.stock[base as usize]).max(0); let take = amount.min(room);
@@ -2909,10 +2990,12 @@ impl World {
         let cap = self.storage_cap(); self.stock[base] = Self::add_capped(self.stock[base], amount, cap); true
     }
     /// Goods arrive from another village's caravan: they go into the stores (up to what fits), and the sender is owed their worth, which we pay in coin at our own price when we can. Returns the coins paid.
-    pub fn receive_goods(&mut self, res: u8, amount: i32) -> i32 {
+    /// (The sender is unknown here, so there is no trade-pact bonus: see `receive_goods_from`.)
+    pub fn receive_goods(&mut self, res: u8, amount: i32) -> i32 { self.receive_goods_inner(res, amount, 0) }
+    fn receive_goods_inner(&mut self, res: u8, amount: i32, from: i32) -> i32 {
         if res as usize >= N_RES || amount <= 0 || amount > 500 { return 0; }   // (a caravan carries at most 500)
         let cap = self.storage_cap(); let room = (cap - self.stock[res as usize]).max(0); let take = amount.min(room);
-        let pact = self.treaties.iter().any(|t| t.kind == TREATY_TRADE && t.until > self.tick);   // (the sender's own village pays by `settle`)
+        let pact = from != 0 && self.has_treaty(from, TREATY_TRADE);   // a pact with the seller, not with anybody (audit A1.3); the seller is paid what we pay, by `settle`
         let worth = take * self.price_x100(res as usize) / 100 * if pact { 110 } else { 100 } / 100;
         let pay = worth.min(self.stock[GD as usize]);
         self.stock[res as usize] += take; self.stock[GD as usize] -= pay; pay
@@ -2983,6 +3066,13 @@ impl World {
     pub fn ruins_flat(&self) -> Vec<f32> { self.ruins.iter().flatten().copied().collect() }
     /// Increments whenever craters, scorch marks or ruins changed (the terrain mesh needs refreshing).
     pub fn terrain_version(&self) -> u32 { self.terrain_ver }
+    /// Where the ground changed by craters, scorch and ruins since the last call: [x0, y0, x1, y1, how many changes] in world coordinates, or empty when there was none.
+    /// When the terrain version moved by exactly that many, only this box needs refreshing; when it moved by more, something else changed it and all of it does.
+    pub fn take_terrain_box(&mut self) -> Vec<f32> {
+        let (b, n) = (self.terrain_box, self.terrain_box_n);
+        self.terrain_box = no_box(); self.terrain_box_n = 0;
+        if n == 0 { vec![] } else { vec![b[0], b[1], b[2], b[3], n as f32] }
+    }
     /// Building hit points [hp, maxhp, burning] per building (stride 3).
     pub fn building_health(&self) -> Vec<f32> { self.buildings.iter().flat_map(|b| [b.hp.max(0.0), battle::max_hp(b.kind, b.tier), b.burning]).collect() }
     /// Last battle report: [seq, won, tag, attackersLeft, defenderDead, buildingsLost, survivors x5, loot x12, attackersFled, defendersFled].
@@ -3020,7 +3110,7 @@ impl World {
             }
             8 => {   // reset the terrain: remove rivers, moats and earthworks, fill the craters and clear the scorch marks
                 self.buildings.retain(|b| !is_edit(b.kind));
-                self.craters.clear(); self.scorch.clear(); self.ruins.clear(); self.levels.clear(); self.flats.clear(); self.terrain_ver += 1; self.map_ver += 1;
+                self.craters.clear(); self.scorch.clear(); self.ruins.clear(); self.ruin_extra.clear(); self.levels.clear(); self.flats.clear(); self.terrain_ver += 1; self.map_ver += 1;
                 self.after_change(); true
             }
             _ => false,
@@ -3450,7 +3540,7 @@ impl World {
             }),
             part(&|mix| { for d in &self.deposits { mix(d.rem as i64 as u64); mix(d.max as i64 as u64); mix(d.asleep as u64); } }),
             part(&|mix| { for pl in &self.links { mix(pl.len() as u64); for p in pl { mix(p.0.to_bits() as u64); mix(p.1.to_bits() as u64); } } }),
-            part(&|mix| { for k in 0..NK { mix(self.army[k] as u64); mix(self.queue[k] as u64); mix(self.away[k] as u64); } mix(self.military_tech as u64); mix(self.auto_bridge as u64); for r in &self.rally { match r { Some((x, y)) => { mix(1); mix(x.to_bits() as u64); mix(y.to_bits() as u64); } None => mix(0) } } for k in 0..NK { mix(self.vets[k] as u64); mix(self.train_acc[k] as u64); } }),
+            part(&|mix| { for k in 0..NK { mix(self.army[k] as u64); mix(self.queue[k] as u64); mix(self.away[k] as u64); } mix(self.away_to.len() as u64); for (t, c) in &self.away_to { mix(*t as u64); for &n in c { mix(n as u64); } } mix(self.military_tech as u64); mix(self.auto_bridge as u64); for r in &self.rally { match r { Some((x, y)) => { mix(1); mix(x.to_bits() as u64); mix(y.to_bits() as u64); } None => mix(0) } } for k in 0..NK { mix(self.vets[k] as u64); mix(self.train_acc[k] as u64); } }),
             part(&|mix| { for d in &self.dets { mix(d.id as u64); mix(d.x.to_bits() as u64); mix(d.y.to_bits() as u64); mix(d.state as u64); mix(d.wi as u64); mix(d.defend as u64); mix(d.ally as i64 as u64); mix(d.file.dispatch.to_bits() as u64); for k in 0..NK { mix(d.units[k] as u64); } for g in &d.grp { mix(g.x.to_bits() as u64); mix(g.y.to_bits() as u64); mix(g.wi as u64); mix(g.file.dispatch.to_bits() as u64); } } }),
             part(&|mix| {   // trade and diplomacy
                 for r in &self.relations { mix(r.0 as i64 as u64); mix(r.1 as i64 as u64); } for m in &self.married { mix(*m as i64 as u64); }
@@ -3461,7 +3551,7 @@ impl World {
                 for p in &self.planted { mix(p.0.to_bits() as u64); mix(p.1.to_bits() as u64); mix(p.2); }
                 for b in &self.bridges { for v in b { mix(v.to_bits() as u64); } }
                 for l in &self.levels { for v in l { mix(v.to_bits() as u64); } } for l in &self.flats { for v in l { mix(v.to_bits() as u64); } } for c in &self.craters { mix(c[0].to_bits() as u64); mix(c[1].to_bits() as u64); }
-                mix(self.scorch.len() as u64); mix(self.ruins.len() as u64);
+                mix(self.scorch.len() as u64); mix(self.ruins.len() as u64); for e in &self.ruin_extra { for &v in e { mix(v as u32 as u64); } }
             }),
             part(&|mix| { if let Some(bt) = &self.battle { mix(1); for u in &bt.units { mix(u.x.to_bits() as u64); mix(u.y.to_bits() as u64); mix(u.hp.to_bits() as u64); mix(u.det as u64); mix(u.soak.to_bits() as u64); mix(u.maxhp.to_bits() as u64); mix(u.boss as u64 | (u.bname as u64) << 8 | (u.phase as u64) << 16); mix(u.t1.to_bits() as u64); mix(u.t2.to_bits() as u64); } mix(bt.boss as u64 | (bt.bname as u64) << 8 | (bt.bought as u64) << 16); mix(bt.bought_t.to_bits() as u64); bt.siege.hash(mix); mix(bt.lair as i64 as u64); bt.tactics.hash(mix); if let Some(o) = bt.objective { o.hash(mix); } } }),
         ]
@@ -4743,11 +4833,45 @@ mod trade_tests {
         let _ = gold_s;
         // the sender is paid once, and only for goods that really arrived
         assert!(sender.is_awaiting(IR, 40, 7) && !sender.is_awaiting(IR, 40, 8));
-        let sold = sender.settle(IR, 40, 7); assert!(sold > 0, "paid for the delivery");
-        assert_eq!(sender.settle(IR, 40, 7), 0, "never twice"); assert_eq!(sender.settle(IR, 41, 7), 0, "nor for goods that were never sent"); assert_eq!(sender.settle(IR, 40, 8), 0, "nor to the wrong village");
+        let sold = sender.settle(IR, 40, 7, paid); assert_eq!(sold, paid, "paid what the buyer paid for the delivery");
+        assert_eq!(sender.settle(IR, 40, 7, paid), 0, "never twice"); assert_eq!(sender.settle(IR, 41, 7, paid), 0, "nor for goods that were never sent"); assert_eq!(sender.settle(IR, 40, 8, paid), 0, "nor to the wrong village");
         // limits
         assert_eq!(sender.caravan_send(IR, 9999, 7, 10.0, 0), -1); assert_eq!(sender.caravan_send(IR, 40, 7, 10.0, 99), -3);
         sender.stock[IR as usize] = 5; assert_eq!(sender.caravan_send(IR, 40, 7, 10.0, 0), -2);
+    }
+
+    /// Audit A1.3: a caravan sold to a village with no gold printed money: the buyer paid 0 and the seller was paid the full price anyway.
+    #[test]
+    fn a_caravan_pays_the_seller_exactly_what_the_buyer_paid() {
+        let mut sender = rich(); let mut buyer = rich();
+        sender.stock[GD as usize] = 30; sender.stock[IR as usize] = 500; buyer.stock[GD as usize] = 0;
+        assert_eq!(sender.caravan_send(IR, 300, 7, 120.0, 0), 0);
+        for _ in 0..300 { sender.step(); sender.stock[GR as usize] = 300; }
+        let d = sender.take_delivered(); assert_eq!(d, vec![IR as i32, 300, 7]);
+        let paid = buyer.receive_goods_from(IR, 300, 5); assert_eq!(paid, 0, "the buyer has no gold");
+        let gold = sender.stock[GD as usize];
+        assert_eq!(sender.settle(IR, 300, 7, paid), 0, "so the seller gets nothing"); assert_eq!(sender.stock[GD as usize], gold, "no gold from nothing");
+        assert!(!sender.is_awaiting(IR, 300, 7), "and the account is closed");
+        // a buyer that can pay: the seller gets exactly that, never more than the goods could ever be worth
+        let mut buyer = rich(); buyer.stock[GD as usize] = 250;
+        assert_eq!(sender.caravan_send(IR, 100, 7, 120.0, 0), 0);
+        for _ in 0..300 { sender.step(); sender.stock[GR as usize] = 300; }
+        let paid = buyer.receive_goods_from(IR, 100, 5); assert!(paid > 0 && paid <= 250);
+        let gold = sender.stock[GD as usize]; assert_eq!(sender.settle(IR, 100, 7, paid), paid); assert_eq!(sender.stock[GD as usize], gold + paid);
+        assert_eq!(sender.caravan_send(IR, 10, 7, 120.0, 0), 0);
+        for _ in 0..300 { sender.step(); sender.stock[GR as usize] = 300; }
+        let worth = 10 * PRICE[IR as usize] * 2;
+        assert_eq!(sender.settle(IR, 10, 7, 1_000_000), worth, "a claim above any price is cut to the most a buyer can pay");
+    }
+
+    /// Audit A1.3: the buyer gave the trade-pact bonus for a pact with anybody, not only with the seller.
+    #[test]
+    fn the_pact_bonus_is_only_for_a_pact_with_the_seller() {
+        let mut w = rich(); w.stock[GD as usize] = 1000; let plain = w.receive_goods_from(IR, 20, 5);
+        let mut w = rich(); w.stock[GD as usize] = 1000; w.treaty_set(9, TREATY_TRADE, 5); let other = w.receive_goods_from(IR, 20, 5);
+        let mut w = rich(); w.stock[GD as usize] = 1000; w.treaty_set(5, TREATY_TRADE, 5); let pact = w.receive_goods_from(IR, 20, 5);
+        assert_eq!(other, plain, "a pact with someone else changes nothing");
+        assert!(pact > plain, "a pact with the seller pays more: {pact} > {plain}");
     }
 
     #[test]
@@ -4766,10 +4890,10 @@ mod trade_tests {
         assert_eq!(buyer.stock[IR as usize], iron_b + 40); assert_eq!(buyer.stock[GD as usize], gold_b, "no payment");
         assert!(buyer.relation(5) > rel_b);
         let (gold_s, rel_s) = (sender.stock[GD as usize], sender.relation(7));
-        assert_eq!(sender.settle(GIFT_FLAG + IR, 40, 7), 0); assert_eq!(sender.stock[GD as usize], gold_s, "nothing is paid for a gift");
+        assert_eq!(sender.settle(GIFT_FLAG + IR, 40, 7, 0), 0); assert_eq!(sender.stock[GD as usize], gold_s, "nothing is paid for a gift");
         assert!(sender.relation(7) > rel_s, "but it is remembered"); assert!(!sender.is_awaiting(GIFT_FLAG + IR, 40, 7));
-        assert_eq!(sender.settle(GIFT_FLAG + IR, 40, 7), 0); assert_eq!(sender.relation(7), rel_s + (sender.relation(7) - rel_s), "never twice");
-        let again = sender.relation(7); sender.settle(GIFT_FLAG + IR, 40, 7); assert_eq!(sender.relation(7), again);
+        assert_eq!(sender.settle(GIFT_FLAG + IR, 40, 7, 0), 0); assert_eq!(sender.relation(7), rel_s + (sender.relation(7) - rel_s), "never twice");
+        let again = sender.relation(7); sender.settle(GIFT_FLAG + IR, 40, 7, 0); assert_eq!(sender.relation(7), again);
     }
 
     #[test]
@@ -4898,7 +5022,7 @@ mod trade_tests {
         assert!(w.start_raid(0.5, &[3, 0, 0, 0, 0, 0], 8), "but not someone else's");
         assert!(!w.treaty_set(0, TREATY_PEACE, 10) && !w.treaty_set(9, 5, 10));
         let mut w = rich(); w.stock[GD as usize] = 1000; let plain = w.receive_goods(IR, 20);
-        let mut w = rich(); w.stock[GD as usize] = 1000; w.treaty_set(9, TREATY_TRADE, 5); let pact = w.receive_goods(IR, 20);
+        let mut w = rich(); w.stock[GD as usize] = 1000; w.treaty_set(9, TREATY_TRADE, 5); let pact = w.receive_goods_from(IR, 20, 9);
         assert!(pact > plain, "a trade pact pays more: {pact} > {plain}");
         w.tick += DAY * 6; w.step();
         assert!(!w.has_treaty(9, TREATY_TRADE), "treaties run out");
@@ -5642,7 +5766,7 @@ mod relation_tests {
     #[test]
     fn honest_trade_builds_trust() {
         let mut w = world(); w.caravan_send(IR, 20, 7, 40.0, 0); for _ in 0..200 { w.step(); w.stock[GR as usize] = 5000; }
-        w.stock[GD as usize] = 100; let r0 = w.relation(7); assert!(w.settle(IR, 20, 7) > 0); assert_eq!(w.relation(7), r0 + 2);
+        w.stock[GD as usize] = 100; let r0 = w.relation(7); assert!(w.settle(IR, 20, 7, 20) > 0); assert_eq!(w.relation(7), r0 + 2);
     }
 }
 
@@ -6364,6 +6488,10 @@ mod pathnet_tests {
 
 #[cfg(test)]
 mod combat_tests;
+#[cfg(test)]
+mod audit_tests;
+#[cfg(test)]
+mod bench_tests;
 #[cfg(test)]
 mod siege_tests;
 #[cfg(test)]

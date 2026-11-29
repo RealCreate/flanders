@@ -4,6 +4,8 @@
 // A backup file holds your PRIVATE signing key: whoever has it can play as you. The export says so. The import treats the file as untrusted: only known keys are
 // accepted, sizes are limited, the key must be a real Ed25519 key whose public half matches, and the saved history is re-checked command by command when the game loads it.
 
+import { saveStore } from './savestore.ts';
+
 const FORMAT = 'flanders-backup';
 const ALLOWED = /^flanders:(identity(:[A-Za-z0-9_-]{1,32})?|save:v\d{1,3}:[^:\s]{1,64}(:[A-Za-z0-9_-]{1,32})?|name|flag)$/;
 const MAX_TOTAL = 24 * 1024 * 1024;
@@ -11,10 +13,11 @@ const KEY = /^[A-Za-z0-9+/_=-]{20,100}$/;
 
 export interface BackupFile { format: typeof FORMAT; version: 1; created: string; items: Record<string, string> }
 
-/** Collect what a backup holds from local storage. */
-export function collectBackup(storage: Storage = localStorage, now = new Date()): BackupFile {
+/** Collect what a backup holds from local storage, plus `extra` (the saved villages, which live in IndexedDB now: see savestore.ts). */
+export function collectBackup(storage: Storage = localStorage, now = new Date(), extra: Record<string, string> = {}): BackupFile {
   const items: Record<string, string> = {};
-  for (let i = 0; i < storage.length; i++) { const k = storage.key(i)!; if (ALLOWED.test(k)) { const v = storage.getItem(k); if (v !== null) items[k] = v; } }
+  for (const [k, v] of Object.entries(extra)) if (ALLOWED.test(k)) items[k] = v;
+  for (let i = 0; i < storage.length; i++) { const k = storage.key(i)!; if (ALLOWED.test(k) && !k.endsWith(':pending') && !(k in items)) { const v = storage.getItem(k); if (v !== null) items[k] = v; } }
   return { format: FORMAT, version: 1, created: now.toISOString(), items };
 }
 
@@ -53,9 +56,12 @@ function checkSave(v: string) {
   if (typeof o.site !== 'number' || !Number.isInteger(o.site) || o.site < 0 || o.site > 4096 || typeof o.tick !== 'number' || !Number.isFinite(o.tick)) throw new Error('A saved village in the backup is not valid.');
 }
 
-/** Offer the backup as a file download. */
-export function downloadBackup() {
-  const file = collectBackup();
+/** Offer the backup as a file download. A saved village goes in as the same JSON an older build kept in localStorage, so a restore (which writes it there) is moved
+ *  back into IndexedDB on the next load, and an older build can still read the file. */
+export async function downloadBackup() {
+  const extra: Record<string, string> = {};
+  for (const k of await saveStore.keys()) { const d = await saveStore.load(k); if (d) extra[k] = JSON.stringify(d); }
+  const file = collectBackup(localStorage, new Date(), extra);
   const blob = new Blob([JSON.stringify(file)], { type: 'application/json' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `flanders-backup-${file.created.slice(0, 10)}.json`;
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);

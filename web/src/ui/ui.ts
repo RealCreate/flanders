@@ -429,7 +429,7 @@ export class UI {
       <section data-sec="about" hidden><h3>Release notes</h3><p class="muted tiny">${esc(versionLabel())}</p><div id="notes-body">${renderNotes()}</div></section>
       <section data-sec="tests" id="cheats" hidden>
         <h3>Testing tools</h3>
-    <p class="muted">For testing only. These actions are signed and sent to other players like any other command. They appear because you are running locally (or added <b>?cheats=1</b> to the address).</p>
+    <p class="muted">For testing only. They change your own village and are kept in your saved history, but other players never accept them: their copy of your village stops matching yours and shows that you used testing tools. They appear because you are running locally (or added <b>?cheats=1</b> to the address).</p>
     <div id="cheat-res" class="cheatgrid"></div>
     <div class="btnrow" style="flex-wrap:wrap">
       <button class="pbtn" data-ch="3,0,0">Fill every store</button><button class="pbtn" data-ch="1,10,0">+10 villagers</button><button class="pbtn" data-ch="6,0,0">Cure plague</button><button class="pbtn" data-ch="9,0,0">Start plague</button>
@@ -580,6 +580,8 @@ export class UI {
       $('pane-sel').onmouseover = up; $('pane-sel').onmouseleave = () => this.h.upgradeHover(false); }
     $('pane-sel').onclick = e => { const a = (e.target as HTMLElement).closest<HTMLElement>('[data-act]'); if (a && !(a as HTMLButtonElement).disabled) this.h.act(a.dataset.act!); };
     $('btn-map').onclick = () => this.toggleMap(); $('btn-full').onclick = () => toggleFullscreen();
+    // iPhone Safari has no element full screen: the button would do nothing there, so it goes, with its row in the settings (audit B7)
+    if (!document.fullscreenEnabled) { const row = $('btn-full').closest('.setrow') as HTMLElement | null; (row ?? $('btn-full')).hidden = true; }   // (toggleFullscreen uses the standard API)
     $('bigmap').onclick = e => { const r = $('bigmap').getBoundingClientRect(); this.h.minimapClick(((e.clientX - r.left) / r.width - 0.5) * HALF * 2, ((e.clientY - r.top) / r.height - 0.5) * HALF * 2); this.toggleMap(false); };
     // the browser's own context menu never shows: right-click belongs to the game
     addEventListener('contextmenu', e => e.preventDefault(), true);
@@ -850,6 +852,23 @@ export class UI {
     const release = () => clearTimeout(hold);
     document.addEventListener('pointerup', release, true); document.addEventListener('pointercancel', release, true); document.addEventListener('scroll', release, true);
     document.addEventListener('click', e => { if (swallow) { swallow = false; e.stopPropagation(); e.preventDefault(); } }, true);
+    // a finger has no hover for the pills either: on a touch screen the first tap on a pill shows its tooltip (and lights what makes and uses it), a second tap does
+    // what a click does (the flow sheet, the work overview), and a tap anywhere else puts the tooltip away (iOS never shows a `title`: audit L5)
+    let finger = false, tapped: HTMLElement | null = null;
+    document.addEventListener('pointerdown', e => { finger = e.pointerType === 'touch'; }, true);
+    const untap = () => { if (!tapped) return; tapped = null; this.hoverPill = -1; this.stockOff(); this.lastTip = ''; this.tip(null); $('tooltip').hidden = true; $('tooltip').dataset.from = ''; };
+    document.addEventListener('click', e => {
+      if (!finger || !document.body.classList.contains('mobile')) return;
+      const p = (e.target as HTMLElement).closest?.('.treasury .pill, .vitals .pill') as HTMLElement | null;
+      if (!p) { if (!(e.target as HTMLElement).closest?.('#tooltip')) untap(); return; }
+      if (tapped === p) { untap(); return; }   // the second tap: the pill's own action
+      e.stopPropagation(); e.preventDefault(); untap(); tapped = p;
+      const i = p.dataset.i === undefined ? -1 : Number(p.dataset.i);
+      if (i >= 0) { this.hoverPill = i; this.stockOn(i); this.tipFor(i); return; }
+      const text = p.dataset.tip || p.getAttribute('title'); if (!text) return;
+      if (p.title) { p.dataset.tip = p.title; p.removeAttribute('title'); }
+      const r = p.getBoundingClientRect(); this.tip(`<small style="color:#f3ead2">${esc(forTouch(text))}</small>`, Math.max(8, Math.min(innerWidth - 280, r.left)), r.bottom + 6); $('tooltip').dataset.from = 'title';
+    }, true);
     document.addEventListener('pointerdown', hide, true); document.addEventListener('wheel', hide, { passive: true });
   }
 
@@ -1332,8 +1351,8 @@ export class UI {
     }
     if (!text) return;
     const body = $('battle-text');
-    body.innerHTML = text;
-    b.classList.toggle('clickable', !!onClick); body.onclick = onClick ?? null; body.title = onClick ? 'Click to look at the attackers' : '';
+    body.innerHTML = forTouch(text);   // (it says "click to look at the attackers": a tap on a touch screen)
+    b.classList.toggle('clickable', !!onClick); body.onclick = onClick ?? null; body.title = onClick ? forTouch('Click to look at the attackers') : '';
   }
 
   private battleHas = false;

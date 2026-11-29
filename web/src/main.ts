@@ -71,7 +71,10 @@ import { loadFlag, packFlag, unpackFlag, randomFlag, hasSavedFlag, drawFlag, typ
 import { territoryOutline } from './render/border';
 import { showChoice } from './ui/choicebox';
 import { showPopulationInfo } from './ui/hudinfo';
-import { applyCmd, stepTo, validSavedLog } from './commands';
+import { applyCmd, attackUnits, stepTo, validSavedLog } from './commands';
+import { upgradeRefusal } from './upgradetext';
+import { initStack } from './ui/stack';
+import { saveStore, migrateSave, writePending, takePending, pendingKey, type SaveData } from './savestore';
 import { replayInSlices, warmNavigationInSlices, collectInSlices } from './loader';
 import { resumeFromCheckpoint, checksum, loadCheckpoint, saveCheckpoint, deleteCheckpoint, type Checkpoint } from './checkpoint';
 import type { ReplicaReplayReply, ReplicaReplayRequest } from './replica-replay.worker';
@@ -84,7 +87,7 @@ import { VillageWatch, stewardRisks, type StewardAction, type StewardMode } from
 import { Tutorial } from './tutorial';
 import { Replay } from './replay';
 import { ReplicaTrack, ResyncPolicy, SYNC_PROTOCOL, describe, sameBuild, isNewerBuild, type Verdict } from './net/sync';
-import { APP_ID, BUILD_TIME, deployedBuild, isOutdated, mayReload, reloadUrl } from './update';
+import { APP_ID, BUILD_TIME, deployedBuild, isOutdated, mayReload, reloadUrl, whenCalm } from './update';
 import { showReplayBar, type ReplayBar } from './replayui';
 import { runModelVillageIn } from './modelrunner';
 import { compassWord } from './ui/compass';
@@ -246,6 +249,10 @@ function perTick<T>(read: (w: World) => T) {
 const battleUnits = perTick(w => w.battle_units_flat());
 const depositsNow = perTick(w => ({ flat: w.deposits_flat(), asleep: w.deposits_asleep() }));
 const buildingsNow = perTick(w => w.buildings_flat());
+/** What the minimap last drew of each village (see mapV in the frame loop). */
+const mapCache = new WeakMap<Village, { f: Float32Array; color: string; name: string; entry: MapVillage }>();
+/** The explored map changes only as the world ticks (armies and the border reach new ground): read once a tick, not four times a second. */
+const exploredNow = (() => { const cache = new WeakMap<World, { tick: bigint; v: Uint8Array }>(); return (w: World) => { const t = w.tick(), c = cache.get(w); if (c && c.tick === t) return c.v; const v = w.explored_flat(); cache.set(w, { tick: t, v }); return v; }; })();
 const hallLabels = new Map<string, HTMLElement>();
 let pathLine!: PathLine;
 let selectedDet: number | null = null;
@@ -291,6 +298,7 @@ function checkpoint(force = false) {
 }
 // maps made by older generators are gone: their saved villages would not fit the new terrain, so they are removed
 try { for (const k of Object.keys(localStorage)) if (k.startsWith('flanders:save:') && !k.startsWith(`flanders:save:v${MAP_VERSION}:`)) localStorage.removeItem(k); } catch { /* storage blocked */ }
+void saveStore.keys().then(ks => { for (const k of ks) if (!k.startsWith(`flanders:save:v${MAP_VERSION}:`)) void saveStore.remove(k); });
 
 /** Record a command that was already applied to your own village: sign it, save it and tell everyone. */
 async function commit(cmd: Omit<Cmd, 'tick' | 'n'>) {
@@ -298,11 +306,11 @@ async function commit(cmd: Omit<Cmd, 'tick' | 'n'>) {
   const full: Cmd = { ...cmd, tick: Number(lv.world.tick()), n: cmdN++, ...(myEpoch > 0 ? { e: myEpoch } : {}) };
   if (isTool(cmd.op)) usedTools = true; else sharedCount++;
   const signing = identity.sign(full);
-  commitsInFlight++;
+  commitsInFlight++; unsigned.push(full);
   sendChain = sendChain.then(async () => {
     try {
       const s = await signing;
-      myLog.push(s);
+      myLog.push(s); unsigned.splice(unsigned.indexOf(full), 1);
       room?.broadcastCmd(s);
       save();
     } finally {
@@ -318,10 +326,31 @@ function save() {
   clearTimeout(saveTimer);
   saveTimer = window.setTimeout(writeSave, 400);
 }
+/** Applied to the village but not signed yet (see commit). A pagehide keeps them, with the signed commands not yet stored, for the next visit (savestore.ts). */
+const unsigned: Cmd[] = [];
+/** How many commands of myLog the save store is known to hold. */
+let storedN = 0, saveFailTold = 0;
+function saveFailed(why: string) {
+  console.warn(`Could not save your village: ${why}`);
+  const now = Date.now(); if (now - saveFailTold < 60_000) return; saveFailTold = now;
+  ui.toast('Your village could not be saved (the browser\'s storage is full or blocked). Download a backup from Settings and free some space.', 'bad');
+}
 function writeSave() {
   if (resetting || replay?.target === lv || commitsInFlight > 0) return;
-  try { localStorage.setItem(saveKey(), JSON.stringify({ site: mySite, name: myName, log: myLog, savedAt: Date.now(), tick: Number(lv.world.tick()), steward: watch.mode, paused: speed === 0, v: SYNC_PROTOCOL, rules: myRules, epoch: myEpoch, restartedAt: lastRestartAt })); } catch { /* storage full or blocked */ }
+  const d: SaveData = { site: mySite, name: myName, log: myLog.slice(), savedAt: Date.now(), tick: Number(lv.world.tick()), steward: watch.mode, paused: speed === 0, v: SYNC_PROTOCOL, rules: myRules, epoch: myEpoch, restartedAt: lastRestartAt };
+  if (saveStore.broken) {   // no IndexedDB here: the whole history in localStorage, as before
+    try { localStorage.setItem(saveKey(), JSON.stringify(d)); storedN = d.log.length; } catch (e) { saveFailed((e as Error)?.name || 'localStorage refused it'); }
+    return;
+  }
+  const key = saveKey();
+  void saveStore.write(key, d).then(ok => {
+    if (!ok) { saveFailed('IndexedDB refused the write'); return; }
+    storedN = d.log.length;
+    if (!document.hidden && storedN === myLog.length && !unsigned.length) { try { localStorage.removeItem(pendingKey(key)); } catch { /* blocked */ } }
+  });
 }
+/** The page is going away: what the store does not have yet is put where a pagehide can still write synchronously. */
+function savePending() { if (!resetting && replay?.target !== lv && lv) writePending(localStorage, saveKey(), Math.min(storedN, myLog.length), myLog, unsigned); }
 
 const siteOrigin = (i: number) => ({ x: Math.round(sites[i].x), z: Math.round(sites[i].z) });
 const claimedSites = () => new Set([...rivals.values()].map(r => r.site));
@@ -532,9 +561,13 @@ function giveWayToOtherTab(otherPeer: string) {
 
 let updating = false;
 /** A newer build exists (the site says so, or another player runs it): save, tell the player, and load it. A reload that did not help is not repeated (see update.ts). */
+/** A fight is on at home, or one of our armies is fighting at another village: a reload now would lose its course. */
+const inBattle = () => !!lv && (lv.world.battle_active() || awayFights.size > 0 || [...rivals.values()].some(r => r.village.world.battle_active() && r.village.world.battle_tag() === myTag()));
 async function updateNow(why: string) {
   if (updating) return;
   updating = true;
+  // never in the middle of a battle: the update waits until it is over (audit B8)
+  await new Promise<void>(res => whenCalm(inBattle, res, () => ui.toast(`${why} It will load when the battle is over.`, 'info')));
   const d = await deployedBuild(fetch);
   let allowed = false;
   try { allowed = !!d && isOutdated(APP_ID, d) && mayReload(sessionStorage, d.id, Date.now()); } catch { allowed = !!d && isOutdated(APP_ID, d); }
@@ -603,6 +636,7 @@ function connect() {
       if (c.op === 'restart') { onRivalRestart(r, c); return; }
       if (r.log.length < 60000) r.log.push(c);
       if (replay?.target === r.village || r.loading) return;   // (while a copy is being rebuilt the new command waits in the log: the rebuilt copy plays it last)
+      let sent: number[] | undefined;   // for a sendatk: the soldiers it really took out of the field on our copy
       try {
         if (c.op === 'return' && c.kind !== 1) {   // check an actual battle result against the defender's copy
           for (const o of rivals.values()) if (o !== r) o.village.advanceTo(c.tick);   // (your own village is live: it is already as far as it will get)
@@ -610,7 +644,7 @@ function connect() {
           if (v.lied) { r.liar = true; r.sync = 'claimed false loot'; console.warn(`${r.name} reported loot or survivors that the battle did not give; the real result was used.`); }
         }
         if (!r.village.advanceTo(c.tick)) { startResync(r, 'a command far ahead of the copy'); return; }   // (never apply a command at the wrong tick)
-        applyCmd(r.village.world, c); r.track.applied(c.op);
+        sent = applyCmd(r.village.world, c); r.track.applied(c.op);
         // the scene of their village is brought up to date at most a few times a second (flushRivals), not after every command: an autopilot sends many, and each
         // full refresh re-levels the whole village's ground and rebuilds its buildings and the forest. Every player paid that for every other village.
         r.dirty = true;
@@ -620,22 +654,22 @@ function connect() {
         if (c.op === 'battleorder') battleBanner();
       } catch (e) { quarantine(r, e); return; }
       judged(r, r.track.recheck(r.village.world, PART_NAMES, t => advanceReplica(r, t), performance.now()));   // a hash that was waiting for this command can be judged now
-      if ((c.op === 'attack' || c.op === 'sendatk') && c.to === identity.pub) defendAgainst(r, c);
+      if (c.op === 'sendatk' && c.to === identity.pub) defendAgainst(r, sent);
       else if (c.op === 'refuse' && c.to === identity.pub) {
-        if (returnRefusedArmy(c.units ?? [])) ui.toast('Your army returned. The village is away or already under attack.', 'info');
+        if (returnRefusedArmy(c.units ?? [], r.key)) ui.toast('Your army returned. The village is away or already under attack.', 'info');
       }
       if (c.op === 'retreat' && c.to === identity.pub && lv.world.battle_retreat(tagOf(r.key))) { commit({ op: 'retreat', from: r.key, tag: tagOf(r.key) }); ui.toast(`${r.name} calls off the attack: the raiders are running.`, 'good'); lv.afterTick(); }
       if (c.op === 'battleorder' && c.to === identity.pub) {
         const tag = tagOf(r.key);
         if (lv.world.battle_order(tag, c.idx!, c.kind!, c.x ?? 0, c.y ?? 0)) void commit({ op: 'battleorder', from: r.key, tag, idx: c.idx, kind: c.kind, x: c.x, y: c.y });
       }
-      if (c.op === 'sendaid' && c.to === identity.pub) void receiveAid(r, c);
+      if (c.op === 'sendaid' && c.to === identity.pub) void receiveAid(r, c, sent);
       else if (c.op === 'recallaid' && c.to === identity.pub) sendGuestsHome(r, true);
       else if (c.op === 'ask' && c.to === identity.pub) { ui.toast(`${r.name} asks you for help. Send soldiers to their village from the village list.`, 'info'); sound.alert(); }
       else if (c.op === 'host' && c.from === identity.pub) ui.toast(`${r.name} let your soldiers in. They fight beside the defenders there.`, 'good');
-      else if (c.op === 'unhost' && c.to === identity.pub) { if (returnRefusedArmy(c.units ?? [])) ui.toast(`Your soldiers are home from ${r.name}.`, 'good'); }
+      else if (c.op === 'unhost' && c.to === identity.pub) { if (returnRefusedArmy(c.units ?? [], r.key)) ui.toast(`Your soldiers are home from ${r.name}.`, 'good'); }
       if (c.op === 'raid') ui.toast(`${r.name}'s village is under attack!`, 'info');
-      if (c.to === identity.pub) onTrade(r, c);
+      if (c.to === identity.pub) onTrade(r, c, sent);
     },
     onHash: (peerId, msg) => {
       const r = rivals.get(byPeer.get(peerId) ?? ''); if (!r || r.broken || r.loading || replay?.target === r.village) return;
@@ -791,6 +825,8 @@ async function fullReset() {
   if (!(await ui.confirm('This deletes every saved village in this browser, in every world, and restarts from the empty map. Other players keep their own copies of your old village until they leave.', 'Delete everything', 'Reset the whole map?'))) return;
   resetting = true;
   try { for (const k of Object.keys(localStorage)) if (k.startsWith('flanders:save:')) localStorage.removeItem(k); } catch { /* blocked */ }
+  try { for (const k of Object.keys(localStorage)) if (k.startsWith('flanders:save:')) localStorage.removeItem(k); } catch { /* blocked */ }
+  for (const k of await saveStore.keys()) await saveStore.remove(k);
   await deleteCheckpoint(checkpointKey()); try { indexedDB.deleteDatabase('flanders'); } catch { /* blocked */ }
   location.reload();
 }
@@ -833,24 +869,29 @@ function doCheat(action: number, a: number, b: number) {
 // ---------- trade and treaties ----------
 const doDecide = (option: number) => {
   const code = lv.world.choose(option);
-  if (code === 0) { commit({ op: 'choose', kind: option }); sound.click(); afterLocalChange(); } else ui.toast(code === -6 ? 'You cannot afford that.' : 'Cannot do that.', 'bad');
+  if (code === 0) { commit({ op: 'choose', kind: option }); sound.click(); afterLocalChange(); } else ui.toast(code === -6 ? 'You cannot afford that.' : code === -8 ? 'The woodpile is already full: there is nowhere to put more firewood.' : 'Cannot do that.', 'bad');
 };
 
 /** Another village is dealing with us: take the goods they sent, settle a caravan we sent, or answer a treaty (agreeing to a pact or peace costs us nothing). */
-function onTrade(r: Rival, c: Cmd) {
+/** `res` is what applying `c` to our copy of their village returned (for an accept: [the coins they really paid]). For goods we take, returns the coins we paid. */
+function onTrade(r: Rival, c: Cmd, res?: number[]): number | undefined {
   const w = lv.world, their = tagOf(r.key);
   if (c.op === 'goods') {   // their caravan reached us (we check on their copy of their village that it really did, so nobody can push goods on us)
     if (!r.village.world.is_awaiting(c.kind ?? 0, c.x ?? 0, myTag())) return;
     const kind = c.kind ?? 0, name = RES[kind & ~GIFT]?.name.toLowerCase() ?? 'goods';
     const paid = w.receive_goods_from(kind, c.x ?? 0, their);
     if (paid < 0) { commit({ op: 'turnback', kind: c.kind, x: c.x, to: r.key }); ui.toast(`${r.name}'s caravan was turned back: we want nothing from a hostile village.`, 'info'); return; }
-    commit({ op: 'accept', kind: c.kind, x: c.x, idx: their, to: r.key });
+    commit({ op: 'accept', kind: c.kind, x: c.x, idx: their, to: r.key, y: paid });   // (y is what we paid: the seller reads the same off its copy of our village)
     ui.toast(kind & GIFT ? `${r.name} sends us a gift: ${c.x} ${name}.` : `${r.name}'s caravan arrived: ${c.x} ${name}${paid ? `, we paid ${paid} gold` : ''}.`, 'good'); afterLocalChange();
+    return paid;
   } else if (c.op === 'accept') {   // they took what our caravan carried
-    const kind = c.kind ?? 0, gift = (kind & GIFT) !== 0, was = gift && w.is_awaiting(kind, c.x ?? 0, their);
-    const got = w.settle(kind, c.x ?? 0, their);
-    if (was) { commit({ op: 'settle', kind: c.kind, x: c.x, idx: their }); ui.toast(`${r.name} accepted your gift.`, 'good'); updateHud(); }
-    else if (got > 0) { commit({ op: 'settle', kind: c.kind, x: c.x, idx: their }); ui.toast(`${r.name} paid ${got} gold for the goods.`, 'good'); updateHud(); }
+    const kind = c.kind ?? 0, gift = (kind & GIFT) !== 0, was = gift && w.is_awaiting(kind, c.x ?? 0, their), awaiting = w.is_awaiting(kind, c.x ?? 0, their);
+    // what they paid, from our own copy of their village: their signed y is only a claim (audit A1.3)
+    const paid = gift ? 0 : Math.max(0, res?.[0] ?? 0);
+    if (!gift && c.y !== undefined && c.y !== paid) console.warn(`${r.name} says they paid ${c.y} gold for our caravan; their village shows ${paid}. ${paid} was used.`);
+    const got = w.settle(kind, c.x ?? 0, their, paid);
+    if (was) { commit({ op: 'settle', kind: c.kind, x: c.x, idx: their, y: 0 }); ui.toast(`${r.name} accepted your gift.`, 'good'); updateHud(); }
+    else if (awaiting && !gift) { commit({ op: 'settle', kind: c.kind, x: c.x, idx: their, y: paid }); ui.toast(got > 0 ? `${r.name} paid ${got} gold for the goods.` : `${r.name} took the goods but had no gold to pay for them.`, got > 0 ? 'good' : 'bad'); updateHud(); }
   } else if (c.op === 'turnback') {   // they turned our caravan back: the goods come home
     if (w.caravan_returned(c.kind ?? 0, c.x ?? 0, their)) { commit({ op: 'carhome', kind: c.kind, x: c.x, idx: their }); ui.toast(`${r.name} turned your caravan back. The goods are home again.`, 'bad'); updateHud(); }
   } else if (c.op === 'treaty' && (c.y ?? 1) !== 0) {   // an offer: we agree, and tell them with our own signed copy (without `to`, so it is not answered again)
@@ -1138,8 +1179,10 @@ async function doAssistSelected(key: string) {
 }
 
 /** An ally's soldiers have reached our village: let them in (they fight beside our defenders until they are sent home) or send them back. */
-async function receiveAid(from: Rival, c: Cmd) {
-  const soldiers = c.units ?? [], tag = tagOf(from.key), n = soldiers.reduce((a, b) => a + b, 0);
+/** `sent`: what their sendaid really took out of the field on our copy of their village; the units in the command are only a claim (as for an attack, audit A1.2). */
+async function receiveAid(from: Rival, c: Cmd, sent: number[] | undefined) {
+  const soldiers = attackUnits(sent); if (!soldiers) return;
+  const tag = tagOf(from.key), n = soldiers.reduce((a, b) => a + b, 0);
   const refuse = () => { void commit({ op: 'refuse', to: from.key, units: soldiers }); };
   if (!isAlly(from.key) || watch.away || replay?.target === lv) { refuse(); return; }
   const names = soldiers.map((k, i) => k > 0 ? `${k} ${(units[i]?.name ?? 'soldiers').toLowerCase()}` : '').filter(Boolean).join(', ');
@@ -1489,10 +1532,10 @@ function checkArrivals() {
     const id = f[o], key = attackTargets.get(id), r = key ? rivals.get(key) : null;
     if (pendingArmyOrders.has(id) || visitOnArrival.has(id)) continue;
     if (!key || !r) { lv.world.det_halt(id); commit({ op: 'halt', idx: id }); attackTargets.delete(id); ui.toast('The village you marched on is no longer in this world.', 'info'); continue; }
-    const u = detUnits(id)!, sent = lv.world.det_send(id);
+    const u = detUnits(id)!, sent = lv.world.det_send_to(id, tagOf(key));   // (that village's contingent: see the `return` with its tag)
     if (sent.length && isAlly(key)) {   // an army that marched to an ally comes to help, not to attack: the ally decides whether to let it in (see receiveAid)
       attackTargets.delete(id);
-      if (!r.online || r.ai) { returnRefusedArmy(u); ui.toast(`${r.name} is away and cannot take your soldiers in. They come home.`, 'info'); continue; }
+      if (!r.online || r.ai) { returnRefusedArmy(u, key); ui.toast(`${r.name} is away and cannot take your soldiers in. They come home.`, 'info'); continue; }
       commit({ op: 'sendaid', idx: id, to: key, units: u }); ui.toast(`Your soldiers reach ${r.name} and wait to be let in.`, 'good');
     } else if (sent.length) {
       attackTargets.delete(id); commit({ op: 'sendatk', idx: id, to: key, units: u });
@@ -1505,10 +1548,12 @@ function checkArrivals() {
 /** Villages whose owner has left but whose village stays in the world are fought over here, on our copy of it: the fight is against their towers, walls and soldiers as they stood
  *  when they left. The battle runs a tick at a time (see `stepLocal`), and the report that ends it brings our survivors home with the loot, as with an online defender. */
 const awayFights = new Set<string>();
-function returnRefusedArmy(units: number[]) {
+/** `key`: the village they went to, so only that contingent comes home (audit A1.4). */
+function returnRefusedArmy(units: number[], key: string) {
   if (units.length > 6 || units.some(n => n < 0) || !units.some(n => n > 0)) return false;
-  lv.world.return_refused_army(Uint32Array.from(units));
-  void commit({ op: 'return', kind: 1, units });
+  const tag = tagOf(key);
+  lv.world.return_refused_army_from(tag, Uint32Array.from(units));
+  void commit({ op: 'return', kind: 1, units, tag });
   updateHud();
   return true;
 }
@@ -1518,12 +1563,15 @@ function attackAway(r: Rival, u: number[]) {
   const tech = lv.world.military_tech();
   if (r.village.world.start_raid_equipped(angle, Uint32Array.from(u), myTag(), tech)) { if (!r.ai) { awayFights.add(r.key); r.forked = true; r.sync = 'under your attack'; } r.village.afterTick(); ui.toast(r.ai ? `Your army attacks ${r.name}'s village and its defences!` : `${r.name} is away. Your army attacks their village and its defences!`, 'good'); }
   else if (r.village.world.battle_active() && r.village.world.battle_tag() === myTag() && r.village.world.battle_reinforce_equipped(myTag(), Uint32Array.from(u), tech)) { if (!r.ai) { awayFights.add(r.key); r.forked = true; r.sync = 'under your attack'; } r.village.afterTick(); ui.toast(`More of your soldiers join the fight at ${r.name}'s village.`, 'good'); }
-  else { returnRefusedArmy(u); ui.toast(`${r.name}'s village cannot be attacked just now. Your army comes home.`, 'info'); }
+  else { returnRefusedArmy(u, r.key); ui.toast(`${r.name}'s village cannot be attacked just now. Your army comes home.`, 'info'); }
 }
 
 /** A rival sent soldiers against us: start the fight in our own (authoritative) village. */
-function defendAgainst(att: Rival, c: Cmd): 'raid' | 'reinforce' | 'refuse' {
-  const u = c.units ?? [], angle = Math.atan2(att.village.oz - lv.oz, att.village.ox - lv.ox), tag = tagOf(att.key), tech = att.village.world.military_tech();
+/** `sent` is what their sendatk took out of the field on our copy of their village: the units written into the command are only a claim (audit A1.2). */
+function defendAgainst(att: Rival, sent: number[] | undefined): 'raid' | 'reinforce' | 'refuse' | 'none' {
+  const u = attackUnits(sent);
+  if (!u) { console.warn(`${att.name} sent an attack with no army behind it (on our copy of their village); it was ignored.`); return 'none'; }
+  const angle = Math.atan2(att.village.oz - lv.oz, att.village.ox - lv.ox), tag = tagOf(att.key), tech = att.village.world.military_tech();
   watch.observe(performance.now(), document.hidden);
   if (!watch.away && lv.world.start_raid_equipped(angle, Uint32Array.from(u), tag, tech)) { commit({ op: 'raid', from: att.key, units: u, angle, tag, tech }); ui.toast(`${att.name} attacks your village!`, 'bad'); lv.afterTick(); return 'raid'; }
   else if (lv.world.battle_active() && lv.world.battle_tag() === tag && lv.world.battle_reinforce_equipped(tag, Uint32Array.from(u), tech)) { commit({ op: 'reinforce', from: att.key, units: u, tag, tech }); ui.toast(`${att.name} sends more soldiers into the fight!`, 'bad'); lv.afterTick(); return 'reinforce'; }
@@ -1538,8 +1586,9 @@ function onRivalReport(key: string, rep: number[]) {
   void won; void left;
   if (tag !== myTag()) return;
   const surv = rep.slice(6, 12), loot = rep.slice(12, 12 + RES.length), r = rivals.get(key);
-  lv.world.return_army(Uint32Array.from(surv), Int32Array.from(loot));
-  commit({ op: 'return', units: surv, loot });
+  const from = tagOf(key);   // only the army that went there comes home (audit A1.4)
+  lv.world.return_army_from(from, Uint32Array.from(surv), Int32Array.from(loot));
+  commit({ op: 'return', units: surv, loot, tag: from });
   const gold = loot[8];
   ui.toast(rep[1] ? `Your army was destroyed at ${r?.name ?? 'the enemy village'}.` : `Victory! Your army returns from ${r?.name ?? 'battle'} with ${gold} gold and other spoils.`, rep[1] ? 'bad' : 'good');
   updateHud();
@@ -1688,7 +1737,7 @@ async function startGame(name: string, username: string, pve = false) {
   // no real graphics card (the browser draws on the CPU): start on the low preset, without antialiasing, unless the player has chosen settings of their own
   const gpuName = rendererName(), softwareGpu = isSoftwareRenderer(gpuName); softwareRendering = softwareGpu;
   const autoLow = softwareGpu && !playerChoseSettings();
-  if (autoLow) setSettings({ quality: 'low', antialias: false }, false);   // for this visit only: not saved as the player's choice
+  if (autoLow) setSettings({ quality: 'software', antialias: false }, false);   // for this visit only: not saved as the player's choice (the Software preset: audit 12c)
   // graphics built into the processor start on Medium (shorter tree distance, smaller shadows, no rich near trees), also for this visit only
   else if (isIntegratedGpu(gpuName) && !playerChoseSettings()) setSettings({ quality: 'medium' }, false);
   // a phone or tablet: fewer pixels, no multisampling, a frame rate limit (see device.ts); the player's own settings still win
@@ -1743,6 +1792,7 @@ async function startGame(name: string, username: string, pve = false) {
   shared = {
     scene, terrain, wildlife, fx, radii, forest,
     terrainChanged: v => { refreshTerrain(v.world); },
+    terrainBox: (v, box) => { refreshTerrain(v.world, box); },
     forestDirty: () => { forestDirtyFlag = true; },
     crowdShadows: limits.crowdShadows,
   };
@@ -1754,8 +1804,16 @@ async function startGame(name: string, username: string, pve = false) {
   await warmNavigationInSlices(warm_navigation_step, seedBig, { onProgress: f => ui.progress(50 + Math.round(f * 9), 'Mapping the roads…') });
   ui.progress(60, 'Gathering your villagers…'); await nextFrame();
   // your village: restore from the last visit, or found a new one
-  let saved: { site: number; name: string; log: Signed[]; savedAt: number; tick: number; steward?: StewardMode; paused?: boolean; v?: number; rules?: string; epoch?: number; restartedAt?: number | null } | null = null;
-  try { saved = JSON.parse(localStorage.getItem(saveKey()) ?? 'null'); } catch { /* ignore */ }
+  type SavedFile = { site: number; name: string; log: Signed[]; savedAt: number; tick: number; steward?: StewardMode; paused?: boolean; v?: number; rules?: string; epoch?: number; restartedAt?: number | null };
+  let saved: SavedFile | null = null;
+  try { saved = await migrateSave(saveStore, localStorage, saveKey()) as SavedFile | null; } catch { /* ignore */ }
+  try { void navigator.storage?.persist?.(); } catch { /* not offered: the browser may clear the village under storage pressure */ }
+  let storedAtLoad = 0;
+  if (saved && Array.isArray(saved.log)) {   // commands a pagehide left unsaved, or unsigned, last time
+    const n0 = storedAtLoad = saved.log.length;
+    saved.log = await takePending<Cmd>(localStorage, saveKey(), saved.log, c => identity.sign(c));
+    if (saved.log.length > n0) console.info(`${saved.log.length - n0} commands that were not saved when the page closed were added to your history.`);
+  }
   mySite = saved && saved.site < sites.length ? saved.site : 0;
   try { myRules = rules_fingerprint(seedBig); ui.setRules(myRules); } catch { /* without a fingerprint other players cannot tell our build */ }
   const o = siteOrigin(mySite);
@@ -1763,6 +1821,7 @@ async function startGame(name: string, username: string, pve = false) {
   if (saved) {
     const entries = validSavedLog(saved.log);
     for (const s of entries) { myLog.push(s.signed); cmdN = Math.max(cmdN, s.cmd.n + 1); }
+    storedN = Math.min(storedAtLoad, myLog.length); if (myLog.length > storedN) save();   // (what a pagehide left pending goes into the store now)
     myEpoch = entries.length ? entries[0].cmd.e ?? 0 : 0; lastRestartAt = typeof saved.restartedAt === 'number' ? saved.restartedAt : null;
     sharedCount = countShared(entries);
     // Reproduce the village at its last saved tick. Wall-clock time is never owed to the simulation.
@@ -1826,7 +1885,7 @@ async function startGame(name: string, username: string, pve = false) {
   if (!saved && isInstalledApp()) ui.toast('Playing from the Home Screen keeps its own save. To bring a village over from the browser, save a backup there and restore it here (Settings → Data & network).', 'info');
   if (hasSavedFlag() || !lv.world.style()) applyFlag(loadFlag());
   ui.enterGame();                       // everything is ready: reveal the game
-  initMobileUi();
+  initMobileUi(); initStack();
   if (watch.review && !document.hidden) ui.openSteward();
   renderWatch();
   battleBanner();
@@ -2444,8 +2503,8 @@ function tickAi(r: Rival, live = true) {
 /** The computer's army stands at our border: it attacks the way a player's army does (the same path as another player's `sendatk`). */
 function aiRaid(r: Rival, units: number[]) {
   if (replay?.target === lv) { r.ai!.refused(r.village.world, Uint32Array.from(units)); return; }
-  const outcome = defendAgainst(r, { op: 'sendatk', tick: Number(lv.world.tick()), n: 0, units, to: identity.pub });
-  if (outcome === 'refuse') r.ai!.refused(r.village.world, Uint32Array.from(units));
+  const outcome = defendAgainst(r, units);   // (these come from our own copy of the computer's village: what its army really holds)
+  if (outcome === 'refuse' || outcome === 'none') r.ai!.refused(r.village.world, Uint32Array.from(units));
 }
 
 /** A battle at our village ended: if the attackers were a computer village's army, its survivors go home with the loot. */
@@ -2472,7 +2531,7 @@ function stepAis() {
       else ui.toast(arrivedText(kind, r.name, 'you', false), kind === JK.WAR ? 'bad' : 'good');
     }
     const delivered = w.take_delivered();
-    for (let i = 0; i + 2 < delivered.length; i += 3) if (delivered[i + 2] === tag) { onTrade(r, { op: 'goods', kind: delivered[i], x: delivered[i + 1], tick: now, n: 0 }); if (lv.world.caravan_welcome(tagOf(r.key))) w.settle(delivered[i], delivered[i + 1], tag); else w.caravan_returned(delivered[i], delivered[i + 1], tag); }   // (its own copy settles the sale or gift; a hostile us turns it back)
+    for (let i = 0; i + 2 < delivered.length; i += 3) if (delivered[i + 2] === tag) { const paid = onTrade(r, { op: 'goods', kind: delivered[i], x: delivered[i + 1], tick: now, n: 0 }) ?? 0; if (lv.world.caravan_welcome(tagOf(r.key))) w.settle(delivered[i], delivered[i + 1], tag, paid); else w.caravan_returned(delivered[i], delivered[i + 1], tag); }   // (its own copy settles the sale or gift; a hostile us turns it back)
     if (w.battle_active() || aiFrame % 3 === 0) r.village.afterTick();
   }
 }
@@ -2480,14 +2539,15 @@ function stepAis() {
 /** Our caravan reached a computer village: it pays for the goods (or takes them as a gift when it cannot) and we collect what it paid. */
 function aiTakesGoods(r: Rival, res: number, amount: number) {
   const their = tagOf(r.key), gift = (res & GIFT) !== 0;
-  if (r.village.world.receive_goods_from(res, amount, myTag()) < 0) {   // it will not have goods from somebody it loathes: they come home
+  const paid = r.village.world.receive_goods_from(res, amount, myTag());   // (the computer's village is ours to run: what it pays is what we get)
+  if (paid < 0) {   // it will not have goods from somebody it loathes: they come home
     if (lv.world.caravan_returned(res, amount, their)) { void commit({ op: 'carhome', kind: res, x: amount, idx: their }); ui.toast(`${r.name} turned your caravan back. The goods are home again.`, 'bad'); updateHud(); }
     return;
   }
-  const was = gift && lv.world.is_awaiting(res, amount, their);
-  const got = lv.world.settle(res, amount, their);
-  if (was) { void commit({ op: 'settle', kind: res, x: amount, idx: their }); ui.toast(`${r.name} accepted your gift.`, 'good'); updateHud(); }
-  else if (got > 0) { void commit({ op: 'settle', kind: res, x: amount, idx: tagOf(r.key) }); ui.toast(`${r.name} paid ${got} gold for the goods.`, 'good'); updateHud(); }
+  const was = gift && lv.world.is_awaiting(res, amount, their), awaiting = lv.world.is_awaiting(res, amount, their);
+  const got = lv.world.settle(res, amount, their, gift ? 0 : paid);
+  if (was) { void commit({ op: 'settle', kind: res, x: amount, idx: their, y: 0 }); ui.toast(`${r.name} accepted your gift.`, 'good'); updateHud(); }
+  else if (awaiting && !gift) { void commit({ op: 'settle', kind: res, x: amount, idx: their, y: paid }); ui.toast(got > 0 ? `${r.name} paid ${got} gold for the goods.` : `${r.name} took the goods but had no gold to pay for them.`, got > 0 ? 'good' : 'bad'); updateHud(); }
 }
 
 /** An errand of ours reached a computer village: it answers an offer, welcomes an envoy, takes our wedding party or our declaration of war. */
@@ -2603,12 +2663,14 @@ function startVillageWatch() {
   for (const type of ['pointerdown', 'pointermove', 'keydown', 'wheel']) {
     addEventListener(type, playerPresent, { passive: true, capture: true });
   }
-  const persist = () => { clearTimeout(saveTimer); writeSave(); checkpoint(true); for (const r of rivals.values()) saveRivalCopy(r); };
+  const persist = () => { clearTimeout(saveTimer); writeSave(); savePending(); checkpoint(true); for (const r of rivals.values()) saveRivalCopy(r); };
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { watch.observe(performance.now(), true); persist(); }
     else playerPresent();
   });
   addEventListener('pagehide', () => { watch.observe(performance.now(), true); persist(); });
+  addEventListener('flanders:persist', () => persist());   // the graphics were taken away (boot.ts): save before anything else can go wrong
+  addEventListener('flanders:graphics', () => { if (lv) { refreshAll(); lv.afterTick(); } });   // ...and given back: every mesh is uploaded again
   addEventListener('pageshow', e => { if (e.persisted) playerPresent(); });
 }
 
@@ -2948,14 +3010,14 @@ function multiPane() {
 /** Upgrade every selected building that can be: one ordinary upgrade command each (the same ones a single click records), in index order, so replays agree. */
 function multiUpgrade() {
   const w = lv.world, plan = planUpgrade(multiSel, w.buildings_flat(), k => defs[k].maxTier, upgrade_cost_flat, Array.from(w.stocks()));
-  let done = 0, room = 0, poor = plan.poor.length; const fxAt: number[] = [];
+  let done = 0, room = 0, busy = 0, poor = plan.poor.length; const fxAt: number[] = [];
   const codes = w.upgrade_batch(Uint32Array.from(plan.go));   // (the roads are rebuilt once, not after every building)
   for (const [n, i] of plan.go.entries()) {
     const code = codes[n] ?? -1;
-    if (code === 0) { done++; commit({ op: 'upgrade', idx: i }); fxAt.push(i); } else if (code === -3) room++; else poor++;
+    if (code === 0) { done++; commit({ op: 'upgrade', idx: i }); fxAt.push(i); } else if (code === -3) room++; else if (code === -104 || code === -14) busy++; else poor++;
   }
   const f = w.buildings_flat(); for (const i of fxAt.slice(0, 6)) placedFx(f[i * STRIDE], f[i * STRIDE + 2], f[i * STRIDE + 3], true);
-  const skipped = [plan.full.length ? `${plan.full.length} already at the top` : '', room ? `${room} without room to grow` : '', poor ? `${poor} unaffordable` : ''].filter(Boolean);
+  const skipped = [plan.full.length ? `${plan.full.length} already at the top` : '', room ? `${room} without room to grow` : '', busy ? `${busy} ${lv.world.battle_active() ? 'during the battle' : 'on fire'}` : '', poor ? `${poor} unaffordable` : ''].filter(Boolean);
   if (done) { sound.upgrade(); ui.toast(skipped.length ? `${done} of ${multiSel.length} upgraded; skipped: ${skipped.join(', ')}.` : `${done} buildings upgraded.`, skipped.length ? 'info' : 'good'); }
   else { sound.error(); ui.toast(`Nothing was upgraded (${skipped.join(', ') || 'nothing selected'}).`, 'bad'); }
   afterLocalChange(); updateSelection();
@@ -3427,11 +3489,11 @@ function onAct(a: string) {
   if (a === 'upgrade') {
     const road = w.buildings_flat()[selectedIdx * 10] === 37, code = road ? w.upgrade_road(selectedIdx) : w.upgrade(selectedIdx);
     if (code === 0) { const f = w.buildings_flat(), o = selectedIdx * 10; commit(road ? { op: 'upgrade', idx: selectedIdx, kind: 1 } : { op: 'upgrade', idx: selectedIdx }); ui.toast('Building upgraded.', 'good'); sound.upgrade(); placedFx(f[o], f[o + 2], f[o + 3], true); }
-    else if (code === -3) { ui.toast('Not enough room to grow: demolish the buildings in the way (hover Upgrade to see them).', 'bad'); sound.error(); }
-    else if (code === -31) { ui.toast(PLACE_ERRORS[-31], 'bad'); sound.error(); }
+    else { ui.toast(upgradeRefusal(code, PLACE_ERRORS), 'bad'); sound.error(); }   // (every refusal says why: -6 and -10 used to be silent, audit A1.10)
     afterLocalChange(selectedIdx ?? undefined);
   } else if (a === 'demolish') {
     if (w.demolish(selectedIdx)) { const f = w.buildings_flat(); void f; commit({ op: 'demolish', idx: selectedIdx }); sound.demolish(); selectedIdx = null; afterLocalChange(); rig.shake(0.25); }
+    else if (w.battle_active()) { ui.toast(`${PLACE_ERRORS[-104]}: nothing is pulled down while the fighting goes on.`, 'bad'); sound.error(); }
   }
 }
 
@@ -3886,7 +3948,8 @@ function buildAtPointer(e: { clientX: number; clientY: number }) {
     const t = gateTarget(hit.x, hit.z); if (!t) { ui.hint('Click a wall piece to put the gate in', true); sound.error(); return; }
     const gx = Math.round(t.x - lv.ox), gy = Math.round(t.z - lv.oz), st = Array.from(lv.world.stocks());
     if (!defs[22].cost.every(([r, n]) => st[r] >= n)) { ui.hint(PLACE_ERRORS[-6], true); sound.error(); return; }
-    lv.world.demolish(t.idx); commit({ op: 'demolish', idx: t.idx });
+    if (!lv.world.demolish(t.idx)) { ui.hint(PLACE_ERRORS[-104], true); sound.error(); return; }   // (no demolishing during a battle)
+    commit({ op: 'demolish', idx: t.idx });
     const gres = lv.world.place(22, gx, gy, t.rot);
     if (gres >= 0) { commit({ op: 'place', kind: 22, x: gx, y: gy, rot: t.rot }); autoBridge(gx, gy); } else if (lv.world.place(2, gx, gy, t.rot) >= 0) commit({ op: 'place', kind: 2, x: gx, y: gy, rot: t.rot });
     ghostCode = 99; previewKey = ''; afterLocalChange(); if (gres >= 0) { touchPlacement = null; hidePlacementGhost(); placedFx(22, lv.ox + gx, lv.oz + gy); } else ui.hint(PLACE_ERRORS[gres] ?? 'Cannot build a gate here', true);
@@ -4261,7 +4324,7 @@ function applySettings(s: Settings) {
   renderer.setPixelRatio(pixelRatio(devicePixelRatio, resScale));
   atmo.setShadows(s.shadows);
   post.configure({ ambientOcclusion: s.ambientOcclusion, glow: s.glow });
-  forest.drawDistance = s.drawDistance; forest.detail = s.treeDetail; forest.group.visible = s.trees && !showroom;
+  forest.drawDistance = s.drawDistance; forest.detail = s.treeDetail; forest.thin = s.thinTrees; terrain.coarse = s.thinTrees; forest.group.visible = s.trees && !showroom;
   atmo.invalidateShadows();
   for (const wm of [terrain.water.material as THREE.MeshPhysicalMaterial, terrain.riverMaterial]) { const gloss = s.waterFx ? 1 : 0; if (wm.clearcoat !== gloss) { wm.clearcoat = gloss; wm.envMapIntensity = s.waterFx ? 1.8 : 0.6; wm.needsUpdate = true; } }
   fx.group.visible = effects.group.visible = s.particles;
@@ -4492,11 +4555,19 @@ function frame(now: number) {
     miniT = now;
     const corners = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([u, v]) => { ndc.set(u * 2 - 1, -(v * 2 - 1)); ray.setFromCamera(ndc, rig.cam); const p = terrain.pick(ray.ray); return p ? { x: p.x, z: p.z } : null; });
     const view = corners.every(c => c) ? (corners as { x: number; z: number }[]) : null;
-    const mapV = (v: Village, color: string, name: string): MapVillage => { const f = buildingsNow(v.world), b: MapVillage['buildings'] = []; for (let i = 0; i < f.length; i += 10) b.push({ x: f[i + 2], z: f[i + 3], r: shared.radii[f[i]], kind: f[i] }); return { x: v.ox, z: v.oz, r: v.radius, color, name, buildings: b }; };
+    const mapV = (v: Village, color: string, name: string): MapVillage => {
+      // rebuilt only when the buildings changed: it made an object for every building of every village four times a second (audit 12d)
+      const f = buildingsNow(v.world), c = mapCache.get(v);
+      let same = !!c && c.color === color && c.name === name && c.f.length === f.length;
+      if (same) for (let i = 0; i < f.length; i++) if (c!.f[i] !== f[i]) { same = false; break; }   // (a plain loop: `every` with a closure cost more than the objects it saved)
+      if (same) { c!.entry.x = v.ox; c!.entry.z = v.oz; c!.entry.r = v.radius; return c!.entry; }
+      const b: MapVillage['buildings'] = []; for (let i = 0; i < f.length; i += 10) b.push({ x: f[i + 2], z: f[i + 3], r: shared.radii[f[i]], kind: f[i] });
+      const entry: MapVillage = { x: v.ox, z: v.oz, r: v.radius, color, name, buildings: b }; mapCache.set(v, { f, color, name, entry }); return entry;
+    };
     const villages = [mapV(lv, '#5f8fe0', myName), ...[...rivals.values()].map(r => mapV(r.village, '#e05f5f', r.name))];
     const armies = [lv, ...[...rivals.values()].map(r => r.village)].flatMap((v, k) => v.field.ids().map(id => ({ ...v.field.position(id)!, color: k ? '#ff8a7a' : '#8fb8ff' })));
     for (const v of allVillages()) { if (!v.world.battle_active() || v.world.battle_lair().length) continue; const c = foeCentroid(battleUnits(v.world)); if (c) armies.push({ x: c.x, z: c.z, color: '#ff2d1a' }); }   // the raiders, wherever they are
-    const mo = { fog: lv.world.explored_flat(), neutrals: lv.world.neutrals_flat(), villages, armies, deposits: depositsNow(lv.world).flat, showDeposits, view, target: { x: rig.target.x, z: rig.target.z } };
+    const mo = { fog: exploredNow(lv.world), neutrals: lv.world.neutrals_flat(), villages, armies, deposits: depositsNow(lv.world).flat, showDeposits, view, target: { x: rig.target.x, z: rig.target.z } };
     minimap.draw(mo); if (ui.mapOpen()) bigMap.draw(mo);
   }
   perf.stop('labels + minimap');

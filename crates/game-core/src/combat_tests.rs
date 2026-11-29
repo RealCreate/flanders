@@ -473,3 +473,82 @@ fn guests_survive_a_snapshot() {
     let back = world_restore(&w.snapshot()).expect("a snapshot restores");
     assert_eq!(back.det_ally_flat(), vec![7]); assert_eq!(back.state_hash_parts(), w.state_hash_parts());
 }
+
+/// Audit A1.4: two armies out at once. The first coming home set `away` to nothing, so the second came home to an empty roll and its soldiers were lost.
+#[test]
+fn one_army_coming_home_leaves_the_others_away() {
+    let mut w = World::new(1337, 0, 0); w.army[0] = 40;
+    let a = w.det_form(&[20, 0, 0, 0, 0, 0]); let b = w.det_form(&[20, 0, 0, 0, 0, 0]);
+    assert!(a != 0 && b != 0);
+    assert_eq!(w.det_send_to(a, 7), vec![20, 0, 0, 0, 0, 0]); assert_eq!(w.det_send_to(b, 8), vec![20, 0, 0, 0, 0, 0]);
+    assert_eq!(w.away[0], 40);
+    w.return_army_from(7, &[15, 0, 0, 0, 0, 0], &[0; N_RES]);   // the first lost 5
+    assert_eq!(w.army[0], 15); assert_eq!(w.away[0], 20, "the second army is still away");
+    w.return_army_from(8, &[20, 0, 0, 0, 0, 0], &[0; N_RES]);
+    assert_eq!(w.army[0], 35, "the second army came home too");
+    assert_eq!(w.away, [0; NK]);
+    // a return can never bring home more than went to that village
+    let c = w.det_form(&[10, 0, 0, 0, 0, 0]); w.det_send_to(c, 9);
+    w.return_army_from(9, &[30, 0, 0, 0, 0, 0], &[0; N_RES]); assert_eq!(w.army[0], 35, "10 went, 10 came back");
+    // two armies to the same village fight together and come back together
+    let d = w.det_form(&[10, 0, 0, 0, 0, 0]); let e = w.det_form(&[10, 0, 0, 0, 0, 0]); w.det_send_to(d, 9); w.det_send_to(e, 9);
+    w.return_army_from(9, &[18, 0, 0, 0, 0, 0], &[0; N_RES]); assert_eq!(w.army[0], 33); assert_eq!(w.away, [0; NK]);
+    // a refused contingent comes back without touching another
+    let f = w.det_form(&[10, 0, 0, 0, 0, 0]); let g = w.det_form(&[10, 0, 0, 0, 0, 0]); w.det_send_to(f, 7); w.det_send_to(g, 8);
+    w.return_refused_army_from(7, &[10, 0, 0, 0, 0, 0]); assert_eq!(w.away[0], 10);
+    w.return_army_from(8, &[10, 0, 0, 0, 0, 0], &[0; N_RES]); assert_eq!(w.army[0], 33); assert_eq!(w.away, [0; NK]);
+}
+
+/// Audit A1.5: an upgrade healed a building to full and put its fire out, even in the middle of a raid (Repair refuses a burning building).
+#[test]
+fn an_upgrade_is_no_repair_and_no_fire_brigade() {
+    let mut w = World::new(1337, 0, 0); w.stock = [30000; N_RES]; w.cheat(3, 0, 0); w.stock = [30000; N_RES];
+    put_t(&mut w, HOUSE, 0, 14.0, 4.0); let i = w.buildings.len() - 1;
+    let max0 = battle::max_hp(HOUSE, 0);
+    w.buildings[i].hp = max0 * 0.25; w.buildings[i].burning = 45.0;
+    assert!(w.cheat(4, 0, 500), "a raid begins");
+    assert_eq!(w.upgrade(i as u32), -104, "not during a battle");
+    w.battle = None;
+    assert_eq!(w.upgrade(i as u32), -14, "not while it burns");
+    assert!(w.buildings[i].burning > 0.0 && w.buildings[i].tier == 0);
+    w.buildings[i].burning = 0.0;
+    assert_eq!(w.upgrade(i as u32), 0);
+    let max1 = battle::max_hp(HOUSE, 1);
+    assert!((w.buildings[i].hp - max1 * 0.25).abs() < 0.01, "a quarter of its strength before, a quarter after: {} of {max1}", w.buildings[i].hp);
+}
+
+/// Audit A1.6: a dirt road caught fire like thatch and left a ruin.
+#[test]
+fn roads_do_not_burn() {
+    for t in 0..4 { assert_eq!(battle::flammability(ROAD, t), 0.0, "tier {t}"); }
+    let mut w = World::new(1337, 0, 0); w.stock = [30000; N_RES];
+    put_t(&mut w, ROAD, 0, 14.0, 4.0); let i = w.buildings.len() - 1;
+    let n = w.buildings.len();
+    w.ignite(i);
+    for _ in 0..200 { w.step(); }
+    assert_eq!(w.buildings.len(), n, "the road is still there"); assert!(w.ruins.is_empty());
+}
+
+/// Audit A1.6 / A3: a ruin forgot the bridge's geometry (aux: rebuilt bridges had no length), the options, the mode and the workers the player had set.
+#[test]
+fn a_rebuilt_building_is_the_building_that_stood_there() {
+    let mut w = World::new(1337, 0, 0); w.stock = [30000; N_RES];
+    put_t(&mut w, BRIDGE, 1, 30.0, 30.0); let b = w.buildings.len() - 1;
+    w.buildings[b].aux = 45 + 360 * 120; w.buildings[b].opts = 0b101; w.buildings[b].mode = 2; w.buildings[b].target = 3;
+    w.buildings[b].hp = 0.0; w.collect_destroyed();
+    assert_eq!(w.ruins.len(), 1); assert_eq!(w.ruins_flat().len(), 6, "the ruins seen by the client keep their layout");
+    let r = w.ruins.len() - 1;
+    assert_eq!(w.do_rebuild(r), 0);
+    let nb = w.buildings.last().unwrap();
+    assert_eq!((nb.kind, nb.tier, nb.aux, nb.opts, nb.mode, nb.target), (BRIDGE, 1, 45 + 360 * 120, 0b101, 2, 3));
+    let (_, _, len) = World::bridge_dir(nb); assert!((len - 12.0).abs() < 0.01, "the bridge keeps its 12 m span");
+}
+
+/// Audit A1.4: the armies away per village are part of a saved village, and an older snapshot (without them) still restores.
+#[test]
+fn the_armies_away_per_village_survive_a_snapshot() {
+    let mut w = World::new(1337, 0, 0); w.army[0] = 40;
+    let a = w.det_form(&[20, 0, 0, 0, 0, 0]); w.det_send_to(a, 7);
+    let r = world_restore(&w.snapshot()).expect("restores");
+    assert_eq!(r.away_to, w.away_to); assert_eq!(r.state_hash(), w.state_hash());
+}

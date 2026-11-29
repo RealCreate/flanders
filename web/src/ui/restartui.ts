@@ -15,7 +15,7 @@ export interface RestartHooks {
   /** Bring the archived village back. Resolves to null when done, or to what went wrong. */
   restore(): Promise<string | null>;
   /** Download the backup file; resolves to the number of items it holds. */
-  backup(): number;
+  backup(): Promise<number>;
   toast(text: string, tone?: string): void;
 }
 
@@ -51,8 +51,8 @@ export function mountRestart(overlay: HTMLElement, h: RestartHooks) {
     const refresh = () => { yes.disabled = !flow.canConfirm(Date.now()); };
     type.oninput = () => { flow.type(type.value); refresh(); };
     sheet.querySelector<HTMLElement>('#rs-no')!.onclick = close;
-    sheet.querySelector<HTMLElement>('#rs-backup')!.onclick = () => {
-      try { const n = h.backup(); flow.backedUp = true; sheet.querySelector<HTMLElement>('#rs-backup-msg')!.textContent = `Backup file saved (${n} items). Keep it safe: it holds your private key.`; }
+    sheet.querySelector<HTMLElement>('#rs-backup')!.onclick = async () => {
+      try { const n = await h.backup(); flow.backedUp = true; sheet.querySelector<HTMLElement>('#rs-backup-msg')!.textContent = `Backup file saved (${n} items). Keep it safe: it holds your private key.`; }
       catch (e) { sheet.querySelector<HTMLElement>('#rs-backup-msg')!.textContent = `Could not save the backup: ${(e as Error).message}`; }
     };
     yes.onclick = async () => {

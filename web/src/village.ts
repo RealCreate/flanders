@@ -35,6 +35,8 @@ export interface Shared {
   scene: THREE.Scene; terrain: Terrain; wildlife: Wildlife; fx: Effects2; radii: number[]; forest: import('./render/trees').Forest;
   /** Ground shape changed (new pads, craters, scorch): refresh the mesh around this village. */
   terrainChanged(v: Village): void;
+  /** Only this box of the ground changed (craters, scorch, ruins: [x0, z0, x1, z1] in world coordinates): refresh just it (audit 12b). */
+  terrainBox(v: Village, box: [number, number, number, number]): void;
   /** Trees need to be recounted (a building, ruin or burn scar appeared). */
   forestDirty(): void;
   /** False on phones and tablets: villagers do not cast shadows there (see device.ts `touchLimits`). */
@@ -192,6 +194,14 @@ export class Village {
     const fighting = w.battle_active();
     this.view.raised = fighting;
     const f = w.buildings_flat(), hp = w.building_health();
+    // the ground changed only where craters, scorch and ruins are (the core says where): that box alone is re-levelled, and with no building gone or added
+    // the buildings need no full sync either. It used to re-level the whole village (16-30k height samples) and rebuild every building for each catapult hit.
+    if (w.terrain_version() !== this.version && this.version >= 0) {
+      const box = w.take_terrain_box();
+      if (box.length === 5 && w.terrain_version() - this.version === box[4]) {
+        this.sh.terrainBox(this, [box[0], box[1], box[2], box[3]]); this.version = w.terrain_version(); this.sh.forestDirty();
+      }
+    }
     if (w.building_count() !== this.count || w.terrain_version() !== this.version) {
       if (w.terrain_version() !== this.version) this.sh.terrainChanged(this);
       this.syncFull();
@@ -206,19 +216,21 @@ export class Village {
     { const t = Number(w.tick()); if (!settings().showPaths) this.nets.update(null); else if (t - this.lastNet >= 8 || t < this.lastNet) { this.lastNet = t; this.nets.update(w.net_flat()); } }
     this.planted.refresh(Number(w.tick()));
     this.fireData = w.fires_flat(); this.people.setFires(this.fireData); this.paths.setTick(Number(w.tick()));
-    { // work for builders: damaged buildings (not burning) and ruins
-      const jobs: { x: number; z: number; r: number }[] = [];
-      for (let i = 0; i < f.length / 10; i++) if (hp[i * 3 + 1] > 0 && hp[i * 3] / hp[i * 3 + 1] < 0.95 && hp[i * 3 + 2] <= 0) jobs.push({ x: f[i * 10 + 2], z: f[i * 10 + 3], r: this.sh.radii[f[i * 10]] });
-      const ru = w.ruins_flat(); for (let i = 0; i < ru.length; i += 6) jobs.push({ x: ru[i], z: ru[i + 1], r: ru[i + 2] });
+    { // work for builders: damaged buildings (not burning) and ruins. The job objects are kept and refilled: this runs every tick (audit 12d)
+      const jobs = this.jobs; let n = 0;
+      const job = (x: number, z: number, r: number) => { const j = jobs[n] ??= { x: 0, z: 0, r: 0 }; j.x = x; j.z = z; j.r = r; n++; };
+      for (let i = 0; i < f.length / 10; i++) if (hp[i * 3 + 1] > 0 && hp[i * 3] / hp[i * 3 + 1] < 0.95 && hp[i * 3 + 2] <= 0) job(f[i * 10 + 2], f[i * 10 + 3], this.sh.radii[f[i * 10]]);
+      const ru = w.ruins_flat(); for (let i = 0; i < ru.length; i += 6) job(ru[i], ru[i + 1], ru[i + 2]);
       // roads being paved: builders work at the paving front
       const rf = w.roads_flat(), born = w.birth_flat(), tick = Number(w.tick());
       for (let i = 0; i < rf.length; i += 6) {
         const p = (tick - Math.max(born[rf[i + 4]] ?? 0, born[rf[i + 5]] ?? 0) - 360) / 900;
-        if (p > 0 && p < 1) jobs.push({ x: rf[i + 2] + (rf[i] - rf[i + 2]) * p, z: rf[i + 3] + (rf[i + 1] - rf[i + 3]) * p, r: 0.6 });
+        if (p > 0 && p < 1) job(rf[i + 2] + (rf[i] - rf[i + 2]) * p, rf[i + 3] + (rf[i + 1] - rf[i + 3]) * p, 0.6);
       }
+      jobs.length = n;
       this.people.setJobs(jobs);
     }
-    this.syncField();
+    this.syncField(f);
     if (fighting) this.army.foe = pickFoe(this.army.friend, this.foeColor(w.battle_tag()) ?? 0x4a3a2a);
     if (!fighting) { const last = w.take_last_battle_frame(); if (this.army.battle && last.length) this.army.syncBattle(last); }
     this.army.syncBattle(fighting ? w.battle_units_flat() : new Float32Array(0), fighting ? w.battle_detachment_ids() : undefined);
@@ -252,16 +264,17 @@ export class Village {
     return w.tick() >= BigInt(tick);
   }
 
-  /** Field armies, bridges and the soldiers' progress. */
-  syncField() {
+  private jobs: { x: number; z: number; r: number }[] = [];
+  /** Field armies, bridges and the soldiers' progress. `buildings`: buildings_flat when the caller already has it (each call copies it out of the core). */
+  syncField(buildings?: Float32Array) {
     const w = this.world, flat = w.det_flat();
     this.field.sync(flat, id => w.det_path(id), w.det_files_flat(), w.det_approaches_flat());
-    const br = Array.from(w.bridges_flat()), bf = w.buildings_flat();
+    const bridges = w.bridges_flat(), br = Array.from(bridges), bf = buildings ?? w.buildings_flat();
     for (let i = 0; i < bf.length; i += 10) if (bf[i] === 23) { const a = bf[i + 4] * Math.PI / 4, sx = Math.sin(a) * 6.4, sz = Math.cos(a) * 6.4; br.push(bf[i + 2] - sx, bf[i + 3] - sz, bf[i + 2] + sx, bf[i + 3] + sz); }   // drawbridges carry soldiers too
     const partial: number[][] = [];
     for (let o = 0; o < flat.length; o += 17) if (flat[o + 8] === 3) { const p = w.det_path(flat[o]); if (p.length >= 6) partial.push([p[0], p[1], p[3], p[4], flat[o + 11]]); }
     // soldiers' bridges are laid like the player's: same design, bank to bank at deck height (not as planks on the bed of the moat)
-    const sf = soldierSpansFlat(Array.from(w.bridges_flat()), partial, (x, z) => this.sh.terrain.heightAt(x, z));
+    const sf = soldierSpansFlat(Array.from(bridges), partial, (x, z) => this.sh.terrain.heightAt(x, z));
     if (sf.length !== this.soldierFlat.length || sf.some((q, i) => Math.abs(q - this.soldierFlat[i]) > 0.01)) { this.soldierFlat = sf; this.spans.update(this.allSpans(w)); this.updateDecks(w, bf); }
     this.bridges.update([], []);
   }

@@ -294,9 +294,12 @@ export class Terrain {
   }
 
   /** Far ground is drawn from coarser index buffers (every second or fourth cell): the triangles of a distant chunk are too small to see. Near the camera nothing changes. */
+  /** The Software preset: the coarser buffers from much nearer (a third of the distances), since triangles are what a processor drawing the scene drowns in (audit 12c). */
+  coarse = false;
   setLod(x: number, z: number) {
+    const k = this.coarse ? 1 / 3 : 1;
     for (const c of this.chunks) {
-      const d = Math.hypot(c.cx - x, c.cz - z), want = d < 380 ? 0 : d < 800 ? 1 : 2;
+      const d = Math.hypot(c.cx - x, c.cz - z) / k, want = d < 380 ? 0 : d < 800 ? 1 : 2;
       if (want !== c.lod && (want > c.lod || d < (c.lod === 2 ? 760 : 350))) { c.lod = want; c.mesh.geometry.setIndex(c.lods[want]); }
     }
   }

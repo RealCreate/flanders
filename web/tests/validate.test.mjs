@@ -48,13 +48,13 @@ test('unknown ops, wrong types and non-objects are refused', () => {
   for (const bad of [null, 5, 'x', [], { op: 'drop_tables', tick: 1, n: 1 }, { tick: 1, n: 1 }, { op: 'place', tick: '1', n: 1 }, { op: 'place', tick: 1.5, n: 1 }, { op: 'place', tick: -1, n: 1 }, { op: 'place', tick: 1, n: -1 }])
     assert.equal(sanitizeCmd(bad), null, JSON.stringify(bad));
 });
-test('ticks beyond the limit are refused', () => { assert.equal(ok({ op: 'hero', tick: LIMITS.maxTick + 1 }), null); assert.ok(ok({ op: 'hero', tick: LIMITS.maxTick })); });
+test('ticks must be whole and not negative, but have no fixed ceiling', () => { assert.equal(ok({ op: 'hero', tick: -1 }), null); assert.equal(ok({ op: 'hero', tick: 1.5 }), null); assert.ok(ok({ op: 'hero', tick: 1_000_000 })); });
 test('numbers must be finite and sane', () => {
   for (const f of [{ x: NaN }, { x: Infinity }, { y: 1e12 }, { angle: -Infinity }, { ax: 'a' }, { kind: 1.5 }, { idx: 2 ** 40 }, { rot: null }])
     assert.equal(ok({ op: 'march', ...f }), null, JSON.stringify(f));
   assert.ok(ok({ op: 'march', x: 12.5, y: -300.25, idx: 3, to: KEY, ax: 5.5, ay: 6 }));
 });
-test('keys must look like keys', () => { assert.equal(ok({ op: 'attack', to: '<img src=x>' }), null); assert.equal(ok({ op: 'attack', to: 5 }), null); assert.ok(ok({ op: 'attack', to: KEY })); });
+test('keys must look like keys', () => { assert.equal(ok({ op: 'sendatk', to: '<img src=x>' }), null); assert.equal(ok({ op: 'sendatk', to: 5 }), null); assert.ok(ok({ op: 'sendatk', to: KEY })); });
 test('arrays are bounded and must hold whole numbers', () => {
   assert.equal(ok({ op: 'batch', units: new Array(LIMITS.maxNumbers + 1).fill(1) }), null);
   assert.equal(ok({ op: 'batch', units: [1, 2, 'x'] }), null);

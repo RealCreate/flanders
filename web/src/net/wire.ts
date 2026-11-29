@@ -4,7 +4,7 @@ import type { PeerOp, WireHash } from './validate.ts';
 
 export interface Cmd {
   /** `cheat` and `flatten` are testing tools: they can be signed into your own history but other players never accept them. */
-  op: PeerOp | 'cheat' | 'flatten' | 'demo';
+  op: PeerOp | 'cheat' | 'flatten' | 'demo' | 'attack';   // ('attack' only in an old saved history of your own: see LEGACY in validate.ts)
   tick: number; n: number;
   e?: number;             // epoch of the history (absent = 0): see restart.ts
   kind?: number; x?: number; y?: number; rot?: number; idx?: number;

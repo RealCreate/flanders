@@ -256,7 +256,7 @@ export class Game {
       case 'defend': { if (!isInt(idx)) return fail('bad arguments'); const c = w.det_defend(idx); return c === 0 ? logged({ ok: true }, ['defend', idx]) : fail(c === -10 ? 'there is no fight to join' : c === -1 ? 'no such army' : 'it cannot get there (code ' + c + ')'); }
       case 'visit': { if (!isInt(idx)) return fail('bad arguments'); const c = w.visit_neutral(idx); return c >= 0 ? logged({ ok: true, kind: c }, ['visit', idx]) : fail(c === -1 ? 'no such army' : c === -2 ? 'not close enough to a place' : c === -4 ? 'a fight is already on' : 'already visited'); }
       case 'bribe': { const c = w.bribe(); return c === 0 ? logged({ ok: true }, ['bribe']) : fail(c === -6 ? 'not enough gold: ' + w.bribe_price() + ' wanted' : 'they cannot be bought off now (no bandit raid, it has begun, or the boss refuses)'); }
-      case 'decide': { if (!isInt(idx) || idx < 0 || idx > 2) return fail('bad arguments'); const c = w.choose(idx); return c === 0 ? logged({ ok: true }, ['decide', idx]) : fail('no decision waiting'); }
+      case 'decide': { const ch = Array.from(w.choice_flat()); if (!ch.length) return fail('no decision waiting'); if (!isInt(idx) || idx < 0 || idx >= ch[1]) return fail(`options are 0 to ${ch[1] - 1}`); const c = w.choose(idx); return c === 0 ? logged({ ok: true }, ['decide', idx]) : fail(c === -6 ? 'cannot afford that option' : c === -8 ? 'the woodpile is already full' : 'cannot choose that'); }   // (a focus has up to five options: audit A2)
       default: return fail('unknown action ' + String(op));
     }
   }

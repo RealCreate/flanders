@@ -8,7 +8,7 @@
     "flanders-mcp": "server.mjs"
   },
   "scripts": {
-    "wasm": "wasm-pack build ../crates/game-core --target nodejs --release --out-dir ../../mcp/wasm && node -e \"require('fs').writeFileSync('wasm/package.json','{\\\"type\\\":\\\"commonjs\\\"}')\"",
+    "wasm": "wasm-pack build ../crates/game-core --target nodejs --release --no-opt --out-dir ../../mcp/wasm && node -e \"require('fs').writeFileSync('wasm/package.json','{\\\"type\\\":\\\"commonjs\\\"}')\"",
     "start": "node server.mjs",
     "test": "node test/guardrails.test.mjs && node --test test/engine.test.mjs test/server.test.mjs"
   },

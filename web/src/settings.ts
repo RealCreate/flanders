@@ -1,5 +1,5 @@
 /** Display settings: what the player can switch on and off to trade looks for speed. Saved in this browser. */
-export type Quality = 'low' | 'medium' | 'high' | 'ultra' | 'custom';
+export type Quality = 'software' | 'low' | 'medium' | 'high' | 'ultra' | 'custom';
 export interface Settings {
   quality: Quality;
   shadows: 0 | 1024 | 2048 | 4096;   // shadow map size, 0 = off
@@ -9,6 +9,7 @@ export interface Settings {
   pixelCap: number;                  // highest pixel ratio on high-density screens
   drawDistance: number;              // forests further away than this are not drawn
   treeDetail: boolean;               // rich trees near the camera
+  thinTrees: boolean;                // only every other tree beyond THIN_FROM: for a computer that draws on its processor (the Software preset)
   trees: boolean;
   waterFx: boolean;                  // glossy water with reflections
   ambientOcclusion: boolean;         // soft contact shadow where things meet (an image effect, see render/post.ts)
@@ -27,10 +28,13 @@ export interface Settings {
 
 type Preset = Omit<Settings, 'quality' | 'antialias' | 'fpsCap' | 'showFps' | 'showPaths' | 'cameraSpeed' | 'uiScale' | 'jumpToRaiders' | 'pauseForRaids' | 'adaptive' | 'resolution' | 'googlyEyes'>;
 export const PRESETS: Record<Exclude<Quality, 'custom'>, Preset> = {
-  low:    { shadows: 0,    pixelCap: 1,    drawDistance: 450,  treeDetail: false, trees: true, waterFx: false, ambientOcclusion: false, glow: false, particles: true, crowds: true },
-  medium: { shadows: 1024, pixelCap: 1.25, drawDistance: 750,  treeDetail: false, trees: true, waterFx: true,  ambientOcclusion: false, glow: false, particles: true, crowds: true },
-  high:   { shadows: 2048, pixelCap: 1.5,  drawDistance: 1300, treeDetail: true,  trees: true, waterFx: true,  ambientOcclusion: true,  glow: true,  particles: true, crowds: true },
-  ultra:  { shadows: 4096, pixelCap: 2,    drawDistance: 2600, treeDetail: true,  trees: true, waterFx: true,  ambientOcclusion: true,  glow: true,  particles: true, crowds: true },
+  // no usable graphics card (the browser draws on the processor): the forest's triangles are what it drowns in, so the trees stop at 200 m and only half of those
+  // beyond 120 m are drawn (audit 12c). Chosen by itself when gpucheck.ts finds a software renderer.
+  software: { shadows: 0,  pixelCap: 1,    drawDistance: 200,  treeDetail: false, thinTrees: true,  trees: true, waterFx: false, ambientOcclusion: false, glow: false, particles: true, crowds: true },
+  low:    { shadows: 0,    pixelCap: 1,    drawDistance: 450,  treeDetail: false, thinTrees: false, trees: true, waterFx: false, ambientOcclusion: false, glow: false, particles: true, crowds: true },
+  medium: { shadows: 1024, pixelCap: 1.25, drawDistance: 750,  treeDetail: false, thinTrees: false, trees: true, waterFx: true,  ambientOcclusion: false, glow: false, particles: true, crowds: true },
+  high:   { shadows: 2048, pixelCap: 1.5,  drawDistance: 1300, treeDetail: true,  thinTrees: false, trees: true, waterFx: true,  ambientOcclusion: true,  glow: true,  particles: true, crowds: true },
+  ultra:  { shadows: 4096, pixelCap: 2,    drawDistance: 2600, treeDetail: true,  thinTrees: false, trees: true, waterFx: true,  ambientOcclusion: true,  glow: true,  particles: true, crowds: true },
 };
 export const DEFAULTS: Settings = { quality: 'high', antialias: true, resolution: 1, adaptive: true, fpsCap: 0, showFps: false, showPaths: false, cameraSpeed: 1, uiScale: 1, jumpToRaiders: false, pauseForRaids: true, googlyEyes: false, ...PRESETS.high };
 

@@ -59,3 +59,12 @@ test('the tutorial village script is ordered and its world name survives cleanin
   for (let i = 1; i < TUTORIAL_SCRIPT.length; i++) assert.ok(TUTORIAL_SCRIPT[i].at > TUTORIAL_SCRIPT[i - 1].at);
   for (const a of TUTORIAL_SCRIPT) if (a.op === 'place') assert.ok(Math.hypot(a.dx, a.dy) >= 20 || a.kind === 6, 'keep the hall\'s surroundings clear');
 });
+
+test('on a touch screen the first step explains the gestures, not the keyboard and the mouse wheel (audit L3)', async () => {
+  const { stepText } = await import('../src/tutorial.ts');
+  const touch = stepText(STEPS[0], true);
+  assert.doesNotMatch(touch, /\{|\bW\b|wheel|mouse/i);
+  assert.match(touch, /drag/i); assert.match(touch, /pinch/i); assert.match(touch, /two fingers/i);
+  assert.match(stepText(STEPS[0], false), /W A S D.*wheel/, 'the keyboard text stays for a mouse');
+  for (const s of STEPS) assert.doesNotMatch(stepText(s, true), /\bclick/i, `${s.title}: no clicking on a touch screen`);
+});

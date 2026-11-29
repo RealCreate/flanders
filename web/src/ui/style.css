@@ -678,3 +678,7 @@ body.cmd-mode #cs-sel { display: none; }
 body.uiscaled :is(#topbar, #ledger, #ledger-open, #goals, #follow-stop, #minimap-card, #tool-dock, #ctxmenu, #toasts, .overlay > .sheet, #choicebox) { zoom: var(--ui-scale, 1); }
 body.uiscaled .overlay > .sheet { max-width: calc(100vw / var(--ui-scale, 1) - 16px); max-height: calc(100dvh / var(--ui-scale, 1) - 16px); }
 body.uiscaled #ledger { height: auto; bottom: calc(14px / var(--ui-scale, 1)); }
+
+/* the guide card stands above the minimap, the toasts above the guide (stack.ts keeps --mm-h and --guide-h; mobile.css does the same for touch screens) */
+body:not(.mobile) #tutorial { bottom: calc(14px + var(--mm-h, 0px) + 10px); }
+body:not(.mobile).guide-up #toasts { bottom: calc(14px + var(--mm-h, 0px) + 20px + var(--guide-h, 0px)); }

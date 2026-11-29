@@ -177,10 +177,11 @@ impl World {
             if self.stock[GD as usize] >= pay { self.stock[GD as usize] -= pay; }
             else {
                 self.stock[GD as usize] = 0;
-                // one deserter: from the barracks first, then a field army, then a mineshaft
-                if let Some(k) = (0..NK).rev().find(|&k| self.army[k] > 0) { self.army[k] -= 1; self.vets[k] = self.vets[k].min(self.army[k]); }
-                else if let Some(d) = self.dets.iter_mut().filter(|d| d.ally == 0 && d.state != march::S_FIGHT).find(|d| d.units.iter().sum::<u32>() > 1) { if let Some(k) = (0..NK).rev().find(|&k| d.units[k] > 0) { d.units[k] -= 1; d.grp.clear(); } }
-                else if let Some(s) = self.wilds.shafts.iter_mut().find(|s| s.garrison.iter().sum::<u32>() > 1) { if let Some(k) = (0..NK).rev().find(|&k| s.garrison[k] > 0) { s.garrison[k] -= 1; } }
+                // one deserter, the cheapest soldier first (spearmen before archers ... before engines; it used to be the rams and catapults first: audit A1.10),
+                // from the barracks first, then a field army, then a mineshaft
+                if let Some(k) = (0..NK).find(|&k| self.army[k] > 0) { self.army[k] -= 1; self.vets[k] = self.vets[k].min(self.army[k]); }
+                else if let Some(d) = self.dets.iter_mut().filter(|d| d.ally == 0 && d.state != march::S_FIGHT).find(|d| d.units.iter().sum::<u32>() > 1) { if let Some(k) = (0..NK).find(|&k| d.units[k] > 0) { d.units[k] -= 1; d.grp.clear(); } }
+                else if let Some(s) = self.wilds.shafts.iter_mut().find(|s| s.garrison.iter().sum::<u32>() > 1) { if let Some(k) = (0..NK).find(|&k| s.garrison[k] > 0) { s.garrison[k] -= 1; } }
                 self.push_event(EV_REALM, R_DESERTED, pay);
             }
         }

@@ -174,7 +174,7 @@ export function startAgentBridge(host: AgentHost, port: number, token: string) {
     defend_army(a) { const id = int(a.army_id, 1, 100000, 'army_id'), code = w().det_defend(id); if (code === 0) { host.commit({ op: 'defend', idx: id }); host.afterChange(); } return { ok: code === 0, code, reason: code === 0 ? 'the army marches out to join the fight' : code === -10 ? 'there is no fight to join' : `code ${code}` }; },
     prices() { return Object.fromEntries(RES.map((r, i) => [r.key, w().prices()[i] / 100])); },
     choice() { const c = Array.from(w().choice_flat()); return c.length ? { waiting: true, kind: c[0], options: c[1], days_left: c[2] } : { waiting: false }; },
-    decide(a) { const opt = int(a.option, 0, 2, 'option'), code = w().choose(opt); if (code === 0) { host.commit({ op: 'choose', kind: opt }); host.afterChange(); } return { ok: code === 0, code }; },
+    decide(a) { const opt = int(a.option, 0, 7, 'option'), code = w().choose(opt); if (code === 0) { host.commit({ op: 'choose', kind: opt }); host.afterChange(); } return { ok: code === 0, code }; },   // (a focus has up to five options; the core refuses one it does not have: audit A2)
     bribe() { const world = w(), price = world.bribe_price(), code = world.bribe(); if (code === 0) { host.commit({ op: 'bribe' }); host.afterChange(); } return { ok: code === 0, code, price }; },
     rivals() { const h = hall(); return host.rivals().map(r => ({ key: r.key, name: r.name, online: r.online, dx: Math.round(r.x - h.x), dy: Math.round(r.z - h.z) })); },
     relations() { return host.relations(); },
