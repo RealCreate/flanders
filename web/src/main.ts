@@ -249,6 +249,10 @@ function perTick<T>(read: (w: World) => T) {
 const battleUnits = perTick(w => w.battle_units_flat());
 const depositsNow = perTick(w => ({ flat: w.deposits_flat(), asleep: w.deposits_asleep() }));
 const buildingsNow = perTick(w => w.buildings_flat());
+/** What the minimap last drew of each village (see mapV in the frame loop). */
+const mapCache = new WeakMap<Village, { f: Float32Array; color: string; name: string; entry: MapVillage }>();
+/** The explored map changes only as the world ticks (armies and the border reach new ground): read once a tick, not four times a second. */
+const exploredNow = (() => { const cache = new WeakMap<World, { tick: bigint; v: Uint8Array }>(); return (w: World) => { const t = w.tick(), c = cache.get(w); if (c && c.tick === t) return c.v; const v = w.explored_flat(); cache.set(w, { tick: t, v }); return v; }; })();
 const hallLabels = new Map<string, HTMLElement>();
 let pathLine!: PathLine;
 let selectedDet: number | null = null;
@@ -4551,11 +4555,19 @@ function frame(now: number) {
     miniT = now;
     const corners = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([u, v]) => { ndc.set(u * 2 - 1, -(v * 2 - 1)); ray.setFromCamera(ndc, rig.cam); const p = terrain.pick(ray.ray); return p ? { x: p.x, z: p.z } : null; });
     const view = corners.every(c => c) ? (corners as { x: number; z: number }[]) : null;
-    const mapV = (v: Village, color: string, name: string): MapVillage => { const f = buildingsNow(v.world), b: MapVillage['buildings'] = []; for (let i = 0; i < f.length; i += 10) b.push({ x: f[i + 2], z: f[i + 3], r: shared.radii[f[i]], kind: f[i] }); return { x: v.ox, z: v.oz, r: v.radius, color, name, buildings: b }; };
+    const mapV = (v: Village, color: string, name: string): MapVillage => {
+      // rebuilt only when the buildings changed: it made an object for every building of every village four times a second (audit 12d)
+      const f = buildingsNow(v.world), c = mapCache.get(v);
+      let same = !!c && c.color === color && c.name === name && c.f.length === f.length;
+      if (same) for (let i = 0; i < f.length; i++) if (c!.f[i] !== f[i]) { same = false; break; }   // (a plain loop: `every` with a closure cost more than the objects it saved)
+      if (same) { c!.entry.x = v.ox; c!.entry.z = v.oz; c!.entry.r = v.radius; return c!.entry; }
+      const b: MapVillage['buildings'] = []; for (let i = 0; i < f.length; i += 10) b.push({ x: f[i + 2], z: f[i + 3], r: shared.radii[f[i]], kind: f[i] });
+      const entry: MapVillage = { x: v.ox, z: v.oz, r: v.radius, color, name, buildings: b }; mapCache.set(v, { f, color, name, entry }); return entry;
+    };
     const villages = [mapV(lv, '#5f8fe0', myName), ...[...rivals.values()].map(r => mapV(r.village, '#e05f5f', r.name))];
     const armies = [lv, ...[...rivals.values()].map(r => r.village)].flatMap((v, k) => v.field.ids().map(id => ({ ...v.field.position(id)!, color: k ? '#ff8a7a' : '#8fb8ff' })));
     for (const v of allVillages()) { if (!v.world.battle_active() || v.world.battle_lair().length) continue; const c = foeCentroid(battleUnits(v.world)); if (c) armies.push({ x: c.x, z: c.z, color: '#ff2d1a' }); }   // the raiders, wherever they are
-    const mo = { fog: lv.world.explored_flat(), neutrals: lv.world.neutrals_flat(), villages, armies, deposits: depositsNow(lv.world).flat, showDeposits, view, target: { x: rig.target.x, z: rig.target.z } };
+    const mo = { fog: exploredNow(lv.world), neutrals: lv.world.neutrals_flat(), villages, armies, deposits: depositsNow(lv.world).flat, showDeposits, view, target: { x: rig.target.x, z: rig.target.z } };
     minimap.draw(mo); if (ui.mapOpen()) bigMap.draw(mo);
   }
   perf.stop('labels + minimap');
