@@ -295,8 +295,8 @@ export class UI {
       <form id="reserve-form" aria-label="Stock reserves">
         <p class="muted">Workplaces, ports and automatic repairs spend only the surplus. Villagers can still eat the grain and burn the wood for heat. You can spend either with a direct order.</p>
         <div class="reserve-fields">
-          <label>${icon('grain', 18)} Grain<input id="reserve-grain" type="number" min="0" max="${RESERVE_MAX}" step="1" required></label>
-          <label>${icon('wood', 18)} Firewood<input id="reserve-wood" type="number" min="0" max="${RESERVE_MAX}" step="1" required></label>
+          <label>${icon('grain', 18)} Grain<input id="reserve-grain" type="number" inputmode="numeric" enterkeyhint="done" min="0" max="${RESERVE_MAX}" step="1" required></label>
+          <label>${icon('wood', 18)} Firewood<input id="reserve-wood" type="number" inputmode="numeric" enterkeyhint="done" min="0" max="${RESERVE_MAX}" step="1" required></label>
         </div>
         <p class="muted" id="reserve-stock"></p>
         <div class="btnrow"><button id="reserve-save" class="pbtn primary">Save reserves</button></div>
@@ -381,7 +381,7 @@ export class UI {
     <h1>Flanders</h1>
     <div class="tag">One shared medieval world. Found a village, raise a castle, defend it — or march on your neighbours.</div>
     <hr>
-    <div class="userfield"><div><label for="username">Your name</label><input id="username" value="${esc(name)}" maxlength="20" spellcheck="false" autocomplete="off"></div><div><label for="world">World</label><select id="world">${worldOptions(world)}</select><input id="world-custom" placeholder="Name your world" maxlength="30" spellcheck="false" autocomplete="off" hidden></div></div>
+    <div class="userfield"><div><label for="username">Your name</label><input id="username" value="${esc(name)}" maxlength="20" spellcheck="false" autocomplete="off" autocapitalize="words" enterkeyhint="done"></div><div><label for="world">World</label><select id="world">${worldOptions(world)}</select><input id="world-custom" placeholder="Name your world" maxlength="30" spellcheck="false" autocomplete="off" hidden></div></div>
     <p class="muted">Everyone who enters the same world shares the same lands. Other players see your name over your town hall.</p>
     <div class="flagrow"><button type="button" class="flagmini" id="flag-mini" title="Design your flag"><canvas width="60" height="40"></canvas></button><div><b>Your flag</b><div class="muted">Click it to design your own.</div></div></div>
     <div class="btnrow"><button class="pbtn primary" id="found" title="Join the shared world: other players can arrive and meet you. Two computer villages are there too, but only you see them.">Multiplayer</button><button class="pbtn" id="found-pve" title="A game of your own, with nobody else: only the two computer villages grow beside yours, trade with you and raid you, under the same rules as a player.">Single player</button></div>
@@ -438,7 +438,7 @@ export class UI {
     </div>
     <h3>Soldiers</h3><div class="btnrow" style="flex-wrap:wrap" id="cheat-army"></div>
     <h3>Village</h3><div class="btnrow"><button class="pbtn primary" data-ch="100,0,0">${bi('house')} Build a model village</button><button class="pbtn" data-ch="104,0,0" title="A square wall with round bastions, ramparts with crossbows and guns, gun towers, and one of every building">${bi('house')} Build a showcase village</button><button class="pbtn" data-ch="103,0,0" title="Every building at every tier, plus the design options">${bi('townhall')} Test hall: all buildings</button></div>
-    <h3>Ground</h3><div class="btnrow" style="flex-wrap:wrap"><label class="muted" for="flat-height">Target height</label><input id="flat-height" type="number" min="0" max="24" step="0.5" value="5" style="width:76px"><button class="pbtn" data-flat-radius="30">${bi('pen-rect')} Level 30</button><button class="pbtn" data-flat-radius="50">${bi('pen-rect')} Level 50</button><button class="pbtn" data-flat-radius="72">${bi('pen-rect')} Level 72</button></div><small class="muted">Levels the ground around your town hall to this height. No materials required.</small>
+    <h3>Ground</h3><div class="btnrow" style="flex-wrap:wrap"><label class="muted" for="flat-height">Target height</label><input id="flat-height" type="number" inputmode="decimal" enterkeyhint="done" min="0" max="24" step="0.5" value="5" style="width:76px"><button class="pbtn" data-flat-radius="30">${bi('pen-rect')} Level 30</button><button class="pbtn" data-flat-radius="50">${bi('pen-rect')} Level 50</button><button class="pbtn" data-flat-radius="72">${bi('pen-rect')} Level 72</button></div><small class="muted">Levels the ground around your town hall to this height. No materials required.</small>
     <h3>Repair</h3><div class="btnrow" style="flex-wrap:wrap"><button class="pbtn" data-ch="7,0,0">${bi('water')} Extinguish all fires</button><button class="pbtn" data-ch="8,0,0">${bi('raiseground')} Reset terrain</button><button class="pbtn danger" data-ch="101,0,0">${bi('reset')} Full reset (all villages)</button></div>
     <h3>Trouble</h3>
     <div class="btnrow" style="flex-wrap:wrap"><button class="pbtn danger" data-ch="4,90,200">Small raid</button><button class="pbtn danger" data-ch="4,200,700">Big raid</button><button class="pbtn danger" data-ch="5,-1,0">Burn selected building</button></div>
@@ -676,7 +676,7 @@ export class UI {
   // ---- field armies ----
   private buildMuster() {
     $('muster-row').innerHTML = units.slice(0, 6).map(u => `<div class="mrow"><span class="mi">${unitIcon(u.id, 24)}</span><span class="mn">${u.name}<small id="mav-${u.id}"></small></span>
-      <span class="step"><button type="button" data-step="-5" data-u="${u.id}" title="Five fewer">−5</button><button type="button" data-step="-1" data-u="${u.id}">−</button><input type="number" min="0" value="0" id="mus-${u.id}" aria-label="${u.name}"><button type="button" data-step="1" data-u="${u.id}">+</button><button type="button" data-step="5" data-u="${u.id}" title="Five more">+5</button></span></div>`).join('');
+      <span class="step"><button type="button" data-step="-5" data-u="${u.id}" title="Five fewer">−5</button><button type="button" data-step="-1" data-u="${u.id}">−</button><input type="number" inputmode="numeric" enterkeyhint="done" min="0" value="0" id="mus-${u.id}" aria-label="${u.name}"><button type="button" data-step="1" data-u="${u.id}">+</button><button type="button" data-step="5" data-u="${u.id}" title="Five more">+5</button></span></div>`).join('');
     $('muster-row').onclick = e => {
       const b = (e.target as HTMLElement).closest<HTMLElement>('[data-step]'); if (!b) return;
       const input = $(`mus-${b.dataset.u}`) as HTMLInputElement, max = Number(input.max) || 0, v = Math.max(0, Math.min(max, (Number(input.value) || 0) + Number(b.dataset.step)));
@@ -1117,8 +1117,8 @@ export class UI {
     this.splitDone = done;
     $('split-rows').innerHTML = have.map((n, i) => n > 0
       ? `<div class="mrow"><span class="mi">${unitIcon(i, 24)}</span><span class="mn">${units[i].name}<small>${n} in the army</small></span>
-        <input type="number" min="0" max="${n}" step="1" value="${Math.floor(n / 2)}" data-have="${n}" aria-label="${units[i].name} to split off"></div>`
-      : `<input type="number" value="0" data-have="0" hidden>`).join('');
+        <input type="number" inputmode="numeric" enterkeyhint="done" min="0" max="${n}" step="1" value="${Math.floor(n / 2)}" data-have="${n}" aria-label="${units[i].name} to split off"></div>`
+      : `<input type="number" inputmode="numeric" enterkeyhint="done" value="0" data-have="0" hidden>`).join('');
     this.splitSum(); this.modal('split', true);
     if (!document.body.classList.contains('mobile')) $('split-rows').querySelector<HTMLInputElement>('input:not([hidden])')?.focus();   // on touch the keyboard would pop up over the card before it is read (touch audit T12): modal.ts focuses the heading instead
   }
@@ -1294,7 +1294,7 @@ export class UI {
            <button class="pbtn" id="aid-sel" hidden></button>
            <p class="muted" id="atk-hint"></p>
            <h4>Trade</h4><p class="muted">Everything travels the road between the two cities and works when it arrives.</p>
-           <div class="trade-row"><select id="trd-res" aria-label="Goods">${RES.map((r, i) => `<option value="${i}">${r.name}</option>`).join('')}</select><label class="tfield" title="Amount"><span>#</span><input type="number" min="1" max="500" value="50" id="trd-amt"></label><label class="tfield" title="Spearmen as escort"><span>${bi('shield', 14)}</span><input type="number" min="0" value="0" id="trd-esc"></label></div>
+           <div class="trade-row"><select id="trd-res" aria-label="Goods">${RES.map((r, i) => `<option value="${i}">${r.name}</option>`).join('')}</select><label class="tfield" title="Amount"><span>#</span><input type="number" inputmode="numeric" enterkeyhint="done" min="1" max="500" value="50" id="trd-amt"></label><label class="tfield" title="Spearmen as escort"><span>${bi('shield', 14)}</span><input type="number" inputmode="numeric" enterkeyhint="done" min="0" value="0" id="trd-esc"></label></div>
            <div class="btnrow"><button class="pbtn" id="trd-send">${bi('caravan')} Send caravan</button><button class="pbtn" id="trd-gift" title="Send the goods as a gift: nothing is paid, but relations improve. A village that loathes you turns it back">${bi('caravan')} Send as gift</button><button class="pbtn" id="trd-pact">${bi('pact')} Trade pact</button><button class="pbtn" id="trd-peace">${bi('peace')} Peace</button></div>
            <h4>Diplomacy</h4><p class="muted" id="dip-rel"></p>
            <div class="btnrow"><button class="pbtn" id="dip-envoy" title="Send an envoy with gifts (20 gold, once every 3 days): relations improve when he arrives">${bi('envoy')} Envoy</button><button class="pbtn" id="dip-ally" title="An alliance needs a trade pact and warm relations">${bi('alliance')} Alliance</button><button class="pbtn" id="dip-marry" title="Marry into their house: 150 gold, needs good relations. The wedding party takes the road and the marriage binds on arrival">${bi('marriage')} Marriage</button><button class="pbtn danger" id="dip-war" title="A herald rides to them; when he arrives treaties end and relations collapse">${bi('war')} Declare war</button></div>`

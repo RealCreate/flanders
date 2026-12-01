@@ -44,7 +44,7 @@ export function mountRestart(overlay: HTMLElement, h: RestartHooks) {
       <div class="btnrow"><button class="pbtn" id="rs-backup">${icon('copy', 16, { mono: true })} Download a backup of this village first</button></div>
       <p class="muted" id="rs-backup-msg" role="status">${flow.backedUp ? 'Backup file saved. Keep it safe: it holds your private key.' : 'Optional. The game also keeps this village once, so you can bring it back from this menu.'}</p>
       <label for="rs-type">To go on, type <b>${esc(info.name)}</b> (your village's name) or <b>${CONFIRM_WORD}</b></label>
-      <input id="rs-type" type="text" autocomplete="off" spellcheck="false" maxlength="40" value="${esc(flow.typed)}">
+      <input id="rs-type" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" maxlength="40" value="${esc(flow.typed)}">
       <p class="muted" id="rs-err" role="alert" style="color:var(--bad)">${esc(flow.error)}</p>
       <div class="btnrow"><button class="pbtn" id="rs-no">Keep my village</button><button class="pbtn danger" id="rs-yes" disabled>Pull it all down</button></div>`;
     const type = sheet.querySelector<HTMLInputElement>('#rs-type')!, yes = sheet.querySelector<HTMLButtonElement>('#rs-yes')!;

@@ -3863,7 +3863,7 @@ function drawLevelBar() {
     bar.innerHTML = `<div id="level-sizes" style="display:flex;gap:4px"></div>
       <div id="level-height" style="display:flex;flex-direction:column;gap:3px;justify-content:center;min-width:230px;border-left:1px solid #6d5a38;padding-left:10px">
         <div style="display:flex;gap:6px;align-items:center"><b>Target height</b><span id="lh-val" style="color:#ffe08a"></span><button id="lh-auto" title="Level to the land just outside the patch" style="${btn};margin-left:auto;padding:2px 8px">Auto</button></div>
-        <div style="display:flex;gap:6px;align-items:center"><input id="lh-range" aria-label="Target height" type="range" min="${LEVEL_HEIGHT.min}" max="${LEVEL_HEIGHT.max}" step="${LEVEL_HEIGHT_STEP}" style="flex:1"><input id="lh-num" aria-label="Target height in units" type="number" min="${LEVEL_HEIGHT.min}" max="${LEVEL_HEIGHT.max}" step="${LEVEL_HEIGHT_STEP}" style="width:56px"></div>
+        <div style="display:flex;gap:6px;align-items:center"><input id="lh-range" aria-label="Target height" type="range" min="${LEVEL_HEIGHT.min}" max="${LEVEL_HEIGHT.max}" step="${LEVEL_HEIGHT_STEP}" style="flex:1"><input id="lh-num" aria-label="Target height in units" type="number" inputmode="decimal" enterkeyhint="done" min="${LEVEL_HEIGHT.min}" max="${LEVEL_HEIGHT.max}" step="${LEVEL_HEIGHT_STEP}" style="width:56px"></div>
         <div id="lh-ground" style="opacity:.8"></div></div>`;
     bar.onclick = e => {
       const t = e.target as HTMLElement; const b = t.closest<HTMLElement>('[data-r]'); if (b) { setLevelRadius(Number(b.dataset.r)); return; }
