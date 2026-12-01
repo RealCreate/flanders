@@ -61,8 +61,17 @@ function sync(el: HTMLElement) { if (el.hidden) closed(el); else opened(el); }
 function watch(el: HTMLElement) {
   if (watched.has(el) || !isPopup(el)) return; watched.add(el);
   new MutationObserver(() => sync(el)).observe(el, { attributes: true, attributeFilter: ['hidden'] });
-  // a click on the dimmed backdrop (outside the sheet) closes the page
-  el.addEventListener('pointerdown', e => { if (e.target === el) modals.close(el.id); });
+  // a clean tap on the dimmed backdrop (outside the sheet) closes the page. Not on finger-down (touch audit T5): on a phone the backdrop is also what scrolls,
+  // so a finger landing beside the card to scroll it closed the page and lost what was typed. The press has to start and end on the backdrop and move less than 10 px.
+  let down: { id: number; x: number; y: number } | null = null;
+  el.addEventListener('pointerdown', e => { down = e.target === el && e.isPrimary ? { id: e.pointerId, x: e.clientX, y: e.clientY } : null; });
+  el.addEventListener('pointercancel', () => { down = null; });   // (the browser took the touch for a scroll)
+  el.addEventListener('click', e => {
+    const d = down; down = null;
+    if (!d || e.target !== el) return;
+    if (Math.hypot(e.clientX - d.x, e.clientY - d.y) >= 10) return;
+    modals.close(el.id);
+  });
   if (!el.hidden) opened(el);
 }
 
