@@ -315,3 +315,6 @@ body.mobile #selected-details .eyebrow:first-child, body.mobile #selected-detail
   body.mobile .tools { flex-wrap: wrap; justify-content: flex-end; row-gap: 4px; }
   body.mobile .tools .speed { margin-right: auto; }
 }
+
+/* a dialog's heading takes the focus on touch instead of its first field (touch audit T12, modal.ts): it needs no focus ring */
+body.mobile .overlay :is(h1, h2, h3)[tabindex="-1"]:focus { outline: none; }

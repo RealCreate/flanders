@@ -1120,7 +1120,7 @@ export class UI {
         <input type="number" min="0" max="${n}" step="1" value="${Math.floor(n / 2)}" data-have="${n}" aria-label="${units[i].name} to split off"></div>`
       : `<input type="number" value="0" data-have="0" hidden>`).join('');
     this.splitSum(); this.modal('split', true);
-    $('split-rows').querySelector<HTMLInputElement>('input:not([hidden])')?.focus();
+    if (!document.body.classList.contains('mobile')) $('split-rows').querySelector<HTMLInputElement>('input:not([hidden])')?.focus();   // on touch the keyboard would pop up over the card before it is read (touch audit T12): modal.ts focuses the heading instead
   }
   private splitSum() {
     const ins = [...document.querySelectorAll<HTMLInputElement>('#split-rows input')];
