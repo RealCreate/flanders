@@ -306,3 +306,12 @@ body.mobile:has(#touch-tools:not([hidden])) #tutorial :is(p, .tb) { display: non
    Now a 44 px target, at least 8 px below the tab bar. */
 body.mobile #pane-sel .paneclose { top: 8px; width: var(--tap); height: var(--tap); }
 body.mobile #selected-details .eyebrow:first-child, body.mobile #selected-details > div:first-child { padding-right: 52px; }
+
+/* ---- the top bar's buttons on a narrow screen (touch audit T8) ----
+   The row is nowrap: when the battle bell shows, Settings ran off a 360-375 px phone (right edge 378 px), and in iPad Split View / Slide Over at 320 px it
+   overflowed even without the bell. Below 380 px the row may wrap: the speed group stays left, and whatever does not fit goes to a second row on the right.
+   (--top-h follows the bar's real height, so the panels below move down with it.) */
+@media (max-width: 379px) {
+  body.mobile .tools { flex-wrap: wrap; justify-content: flex-end; row-gap: 4px; }
+  body.mobile .tools .speed { margin-right: auto; }
+}
