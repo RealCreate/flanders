@@ -332,3 +332,7 @@ body.mobile .dd-list li { min-height: var(--tap); display: flex; align-items: ce
 /* the "Allow automatic bridge shortcuts" checkbox was 12 × 12 px on a tablet on a 24 px line: a bigger box, and the whole label row takes the tap (T17) */
 body.mobile label:has(> #army-bridging) { display: flex; align-items: center; gap: 10px; min-height: var(--tap); }
 body.mobile #army-bridging { width: 26px; height: 26px; flex: none; margin: 0; }
+
+/* the start screen: the name field was 36 px tall, the world dropdown 33 px and the Release notes link 13 px (T19) */
+body.mobile .userfield input, body.mobile .userfield .dd-btn { min-height: var(--tap); }
+body.mobile .verline a { display: inline-flex; align-items: center; min-height: var(--tap); padding: 0 6px; }
