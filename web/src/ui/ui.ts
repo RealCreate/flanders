@@ -332,7 +332,7 @@ export class UI {
 <button id="ledger-open" hidden title="Show the panel (H)">◂</button>
 <div class="overlay clear" id="worldmap" hidden><div class="mapwrap"><div class="maphead"><b>The Realm</b><span class="muted">Click anywhere to travel there · Esc to close</span><button class="btn" data-close="worldmap">${bi('close', 14)}</button></div><canvas id="bigmap" width="900" height="900"></canvas></div></div>
 <div id="ctxmenu" hidden></div><div id="selbox" hidden></div>
-<div id="toasts"></div>
+<div id="toasts" aria-live="polite"></div>
 <div id="tool-dock">
   <div id="hint" hidden></div>
   <div id="touch-tools" class="tool-row" aria-label="Touch building controls" hidden>
