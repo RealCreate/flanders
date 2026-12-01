@@ -23,6 +23,9 @@ const MAX_DOTS = 600;
 const PLATE_FAR = 230;
 
 /** Quick selection by troop type (-1: every company of ours). */
+/** A touch screen (device.ts sets body.mobile): the bar's texts say tap instead of click, and how to form a line with a finger (touch audit T14). */
+const onTouch = () => typeof document !== 'undefined' && !!document.body?.classList.contains('mobile');
+
 const PICKS = [{ kind: -1, label: 'All', title: 'Select every company of yours' }, { kind: 0, label: 'Spearmen', title: 'Select your spearmen' }, { kind: 2, label: 'Swordsmen', title: 'Select your swordsmen' },
   { kind: 1, label: 'Archers', title: 'Select your archers' }, { kind: 3, label: 'Knights', title: 'Select your knights' }];
 
@@ -137,6 +140,8 @@ export class CompanyControl {
     this.showDots(pts);
   }
   /** The right button let go: a drawn line becomes the companies' orders. True when it was a line (not a click). */
+  /** A line being drawn is dropped without giving any order (a second finger came down, or the touch was cancelled). */
+  dropLine() { this.line = null; this.showDots([]); }
   rightUp(): boolean {
     const b = this.battle(), l = this.line; this.line = null; this.showDots([]);
     if (!b || !l?.drawn) return false;
@@ -301,13 +306,14 @@ export class CompanyControl {
 
   private drawBar(b: CoBattle) {
     const sel = this.chosen(b);
-    const text = selectionText(sel) + (this.pending === CO_FOCUS ? ' · click where to attack' : this.pending === CO_FALL_BACK ? ' · click where to fall back to' : '');
+    const touch = onTouch(), tap = touch ? 'tap' : 'click';
+    const text = selectionText(sel) + (this.pending === CO_FOCUS ? ` · ${tap} where to attack` : this.pending === CO_FALL_BACK ? ` · ${tap} where to fall back to` : touch && sel.length ? ' · hold the ground to march, hold then drag to form a line' : '');
     const kinds = new Set(this.companies(b).filter(c => c.side === b.side).map(c => c.kind));
     const sig = `${text}|${sel.map(c => `${c.flags}${c.stance}${c.kind}`).join()}|${this.pending}|${[...kinds].join()}`;
     if (sig === this.barSig) return;
     this.barSig = sig;
     this.bar.hidden = false;   // (in a fight we may order, the bar stays: with nothing selected it offers the quick selection)
-    (this.bar.firstElementChild as HTMLElement).textContent = text || 'No company selected: click a soldier or a plate, drag a box, or pick a kind';
+    (this.bar.firstElementChild as HTMLElement).textContent = text || (touch ? 'No company selected: tap a soldier or a plate, or pick a kind' : 'No company selected: click a soldier or a plate, drag a box, or pick a kind');
     (this.bar.querySelector('.co-btns') as HTMLElement).hidden = !sel.length;
     this.bar.querySelectorAll<HTMLButtonElement>('[data-pick]').forEach(btn => { const k = Number(btn.dataset.pick); btn.hidden = k >= 0 && !kinds.has(k); });
     const all = (f: (c: Company) => boolean) => sel.length > 0 && sel.every(f);

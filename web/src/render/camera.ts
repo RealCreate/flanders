@@ -36,6 +36,8 @@ export class CameraRig {
   touchConsumed = false;
   /** Does a right-drag starting here draw something (a battle line) instead of turning the camera? */
   rightDraws: (e: PointerEvent) => boolean = () => false;
+  /** Set by the game when a held finger starts drawing (a battle line after a long-press, touch audit T14): until that finger lifts it no longer pans the map. */
+  touchHold = false;
   private shakeAmt = 0;
   private glide = new Glide();
   /** A short rumble, e.g. when a heavy building lands. */
@@ -70,6 +72,7 @@ export class CameraRig {
         if (!touches.size) {
           touchStart = e;
           this.touchConsumed = false;
+          this.touchHold = false;
           touchDrawingStroke = touchDrawing(e);
           this.glide.stop();   // a finger on the glass catches a gliding map
         }
@@ -97,7 +100,7 @@ export class CameraRig {
         const before = touchFrame(fingers(), frameBefore);
         touches.set(e.pointerId, e);
         const after = touchFrame(fingers(), frameAfter);
-        if (!this.touchConsumed && !touchDrawingStroke
+        if (!this.touchConsumed && !touchDrawingStroke && !this.touchHold
           && Math.hypot(e.clientX - touchStart.clientX, e.clientY - touchStart.clientY) > TOUCH_DRAG_PIXELS) {
           this.touchConsumed = true;
           startTouchPan(touchStart);

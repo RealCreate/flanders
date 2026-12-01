@@ -4057,7 +4057,7 @@ let touchMulti = false;
 function setTouchMulti(on: boolean) { touchMulti = on; document.getElementById('touch-multi')!.setAttribute('aria-pressed', String(on)); }
 function showTouchTools() {
   document.getElementById('touch-tools')!.hidden = selectedKind === null;
-  const somethingSelected = selectedIdx !== null || multiSel.length > 0 || selectedDet !== null;
+  const somethingSelected = selectedIdx !== null || multiSel.length > 0 || selectedDet !== null || (coCtl?.selected.length ?? 0) > 0;
   document.getElementById('touch-select')!.hidden = !touchInput || selectedKind !== null || (!somethingSelected && !touchMulti);
   if (selectedKind !== null && touchMulti) setTouchMulti(false);
   document.getElementById('touch-tools')!.classList.toggle('touch-active', touchInput);
@@ -4179,8 +4179,18 @@ function bindInput() {
       cancelPress();
       if (!ok) return;
       try { navigator.vibrate?.(12); } catch { /* no vibration (iPhone, iPad) */ }
-      dropStroke(); contextAction(e);
+      dropStroke();
+      // in a battle with companies selected (touch audit T14): the held finger may now drag a line for them to form up along, as a right-drag does with a mouse.
+      // The map stops panning under it; lifting without dragging does what a long-press always did (march there, or the menu).
+      if (coCtl.wantsRight() && !pendingBattleOrder) { touchLine = e.pointerId; rig.touchHold = true; coCtl.rightDown(terrain.pick(pointerRay(e).ray), e.clientX, e.clientY); return; }
+      contextAction(e);
     }, 500) };
+  };
+  let touchLine: number | null = null;
+  const endTouchLine = (e: PointerEvent, give: boolean) => {
+    touchLine = null; rig.touchHold = false;
+    if (!give) { coCtl.dropLine(); return; }
+    if (!coCtl.rightUp()) contextAction(e);   // held still: the long-press's usual action
   };
   document.getElementById('touch-multi')!.onclick = () => { setTouchMulti(!touchMulti); showTouchTools(); };
   let movingTouchPreview = false;
@@ -4205,7 +4215,7 @@ function bindInput() {
   document.getElementById('touch-undo')!.onclick = undoStroke;
   document.getElementById('touch-cancel')!.onclick = () => selectKind(null);
   const dropStroke = () => { down = null; penStart = null; if (penShape !== 'path') penPreview.clear(); ui.selBox(null); };
-  const cancelPointer = (e: PointerEvent) => { if (press?.id === e.pointerId) cancelPress(); if (down?.id === e.pointerId) dropStroke(); };
+  const cancelPointer = (e: PointerEvent) => { if (press?.id === e.pointerId) cancelPress(); if (down?.id === e.pointerId) dropStroke(); if (touchLine === e.pointerId) endTouchLine(e, false); };
   cv.addEventListener('pointercancel', cancelPointer); cv.addEventListener('lostpointercapture', cancelPointer);
   cv.addEventListener('pointerleave', cancelMarchPreview);
   cv.addEventListener('pointerdown', e => {
@@ -4221,6 +4231,10 @@ function bindInput() {
     if (!e.shiftKey && selectedKind !== null && PEN_SPACING[selectedKind] && penShape !== 'path') { const h = terrain.pick(pointerRay(e).ray); penStart = h ? { x: h.x, z: h.z } : null; }
   });
   cv.addEventListener('pointermove', e => {
+    if (touchLine !== null) {
+      if (rig.touchConsumed) endTouchLine(e, false);   // a second finger: the map gesture wins
+      else if (e.pointerId === touchLine) { coCtl.rightMove(terrain.pick(pointerRay(e).ray), e.clientX, e.clientY); return; }
+    }
     if (press && (e.pointerId !== press.id || rig.touchConsumed || Math.hypot(e.clientX - press.x, e.clientY - press.y) > TOUCH_DRAG_PIXELS)) cancelPress();
     if (fingerLike(e) && rig.touchConsumed) { if (down) dropStroke(); return; }
     if (movingTouchPreview && down && fingerLike(e)) { previewTouchPlacement(e); return; }
@@ -4256,6 +4270,7 @@ function bindInput() {
   });
   cv.addEventListener('pointerleave', () => { ui.tip(null); covHover(null); });
   cv.addEventListener('pointerup', e => {
+    if (touchLine === e.pointerId) { endTouchLine(e, true); dropStroke(); return; }
     if (press?.id === e.pointerId) cancelPress();
     if (e.button !== 0 || down?.id !== e.pointerId) return;
     const touch = fingerLike(e);
@@ -4287,7 +4302,7 @@ function bindInput() {
       if (touch) { previewTouchPlacement(e); return; }
       buildAtPointer(e);
     } else {
-      if (coCtl.tap(terrain.pick(pointerRay(e).ray), e.shiftKey || e.ctrlKey)) return;   // in a battle: a company (or where a waiting company order goes)
+      if (coCtl.tap(terrain.pick(pointerRay(e).ray), e.shiftKey || e.ctrlKey || (touch && touchMulti))) { if (touch) showTouchTools(); return; }   // (Select more adds companies on touch too: T14)   // in a battle: a company (or where a waiting company order goes)
       const det = pickArmy(e);
       if (det !== null) {
         const now = performance.now();
