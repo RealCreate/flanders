@@ -3718,7 +3718,7 @@ function openContext(e: PointerEvent) {
   // the world may change while the menu is open (a fire, a raid): then the building indices have moved, so do nothing rather than act on the wrong one
   const cnt = lv.world.building_count();
   for (const it of items) if (it !== '-' && it.run) { const run = it.run; it.run = () => { if (lv.world.building_count() !== cnt) { ui.toast('Things changed while the menu was open — try again.', 'info'); return; } run(); }; }
-  ui.ctxMenu(e.clientX, e.clientY, title, items);
+  ui.ctxMenu(e.clientX, e.clientY, title, items, fingerLike(e));
 }
 
 /** The building under the pointer. A hand-drawn road piece has no model to hit, so it is found by the ground under the pointer: that way it can be selected and taken away again. */

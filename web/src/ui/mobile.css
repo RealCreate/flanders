@@ -342,3 +342,6 @@ body.mobile .verline a { display: inline-flex; align-items: center; min-height: 
 body.mobile { --ink-soft: #604d38; }
 body.mobile .mrow .mn small, body.mobile .stats.five .stat span, body.mobile .card .key, body.mobile .lbl span,
 body.mobile #battle-controls #battle small, body.mobile #battle-controls .raid-greed { font-size: 12px; }
+
+/* the long-press menu: never taller than the screen inside its safe area; a long one scrolls (T24, ui.ts places it above the finger) */
+body.mobile #ctxmenu { max-height: calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); overflow: auto; overscroll-behavior: contain; }
