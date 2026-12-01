@@ -318,3 +318,6 @@ body.mobile #selected-details .eyebrow:first-child, body.mobile #selected-detail
 
 /* a dialog's heading takes the focus on touch instead of its first field (touch audit T12, modal.ts): it needs no focus ring */
 body.mobile .overlay :is(h1, h2, h3)[tabindex="-1"]:focus { outline: none; }
+
+/* collapsible section headers (Stock reserves, Winter, Workers, Villagers, Muster…) were 18-21 px tall: a finger-sized row (touch audit T15) */
+body.mobile .sect > summary { min-height: var(--tap); display: flex; align-items: center; }
