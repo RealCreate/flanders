@@ -48,7 +48,7 @@ body.mobile .tools > .btn #mp-count { display: none; }
 body.mobile .speed .btn { min-width: var(--tap); width: var(--tap); height: var(--tap); padding: 0; }   /* 44 px, the smallest a finger hits reliably (they were 36 x 40: audit B3) */
 body.mobile { -webkit-touch-callout: none; }
 /* text that names keys is for a keyboard; the touch version stands beside it (ui.ts: kbd-only, touch-only) */
-body.mobile .kbd-only { display: none; }
+body.mobile:not(.has-keyboard) .kbd-only { display: none; }   /* (shown again once a hardware keyboard is used: mobile.ts, touch audit T30) */
 body:not(.mobile) .touch-only { display: none; }   /* a long press on an icon, an image or a link must not open the iOS callout (audit B8) */
 body.mobile .pill, body.mobile .vitals .pill { min-height: 44px; }   /* a finger-sized target (they were 22 and 34 px: audit L4) */
 body.mobile .build-search { min-height: 44px; }
@@ -188,7 +188,7 @@ body.mobile #bigmap { width: min(calc(100dvh - 90px), calc(100vw - 32px)); heigh
 body.mobile .maphead .muted { display: none; }
 body.mobile .userfield { flex-direction: column; align-items: stretch; }
 body.mobile #intro .btnrow, body.mobile .sheet .btnrow { flex-wrap: wrap; }
-body.mobile .keytable, body.mobile #set-keys { display: none; }   /* a keyboard editor is no use on a touch screen */
+body.mobile:not(.has-keyboard) .keytable, body.mobile:not(.has-keyboard) #set-keys { display: none; }   /* a keyboard editor is no use on a touch screen, unless a keyboard is attached (T30) */
 body.phone .flagdes { flex-direction: column; }
 body.phone .flagctl { min-width: 0; width: 100%; }
 body.phone .swatches button { width: 30px; height: 30px; }

@@ -18,6 +18,13 @@ export function seedMobilePrefs(phone: boolean) {
 
 export function initMobileUi() {
   if (!document.body.classList.contains('mobile')) return;
+  // an iPad (or an Android tablet) with a hardware keyboard: a key pressed while no text field has the focus cannot come from the on-screen keyboard, so the key
+  // hints and the key-binding editor come back (touch audit T30)
+  addEventListener('keydown', e => {
+    const t = e.target as HTMLElement | null;
+    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+    document.body.classList.add('has-keyboard');
+  }, { capture: true });
   touchTree(document.body);   // the fixed text of the panels and captions ("click to travel", "click the ground") in touch words
   // a pinch on a panel (not on the map, which handles its own) zoomed the whole page in Safari: `touch-action: manipulation` still allows pinch-zoom, and iOS ignores
   // `user-scalable=no`. Safari's own gesture events are the one way to stop it.
