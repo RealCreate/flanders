@@ -1,5 +1,6 @@
 import type * as THREE from 'three';
 import { icon } from './ui/icons';
+import { viewportInfo } from './viewport';
 
 interface Layer { name: string; set(on: boolean): void }
 interface Result { name: string; ms: number }
@@ -60,7 +61,7 @@ export class Perf {
     const avg = n ? f.reduce((a, b) => a + b, 0) / n : 0;
     return {
       format: 'flanders-perf-1', at: new Date().toISOString(),
-      device: { userAgent: navigator.userAgent, cores: navigator.hardwareConcurrency, memoryGB: (navigator as unknown as { deviceMemory?: number }).deviceMemory ?? null, dpr: devicePixelRatio, screen: `${screen.width}x${screen.height}`, window: `${innerWidth}x${innerHeight}`, touch: navigator.maxTouchPoints > 0 },
+      device: { userAgent: navigator.userAgent, cores: navigator.hardwareConcurrency, memoryGB: (navigator as unknown as { deviceMemory?: number }).deviceMemory ?? null, dpr: devicePixelRatio, screen: `${screen.width}x${screen.height}`, window: `${innerWidth}x${innerHeight}`, touch: navigator.maxTouchPoints > 0, viewport: viewportInfo() },
       game: this.context(),
       frames: { count: n, avgMs: +avg.toFixed(1), fps: avg ? +(1000 / avg).toFixed(1) : 0, p50: q(0.5), p95: q(0.95), p99: q(0.99), over16: n ? +(f.filter(v => v > 16.7).length / n).toFixed(2) : 0, over33: n ? +(f.filter(v => v > 33.3).length / n).toFixed(2) : 0 },
       cpuSectionsMs: Object.fromEntries([...this.sections].map(([k, v]) => [k, +v.toFixed(2)])),
