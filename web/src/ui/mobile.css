@@ -328,3 +328,7 @@ body.mobile .sect > summary { min-height: var(--tap); display: flex; align-items
    They stay themed rather than going back to the system picker, so they keep matching the rest of the interface. */
 body.mobile .dd-btn { min-height: var(--tap); }
 body.mobile .dd-list li { min-height: var(--tap); display: flex; align-items: center; }
+
+/* the "Allow automatic bridge shortcuts" checkbox was 12 × 12 px on a tablet on a 24 px line: a bigger box, and the whole label row takes the tap (T17) */
+body.mobile label:has(> #army-bridging) { display: flex; align-items: center; gap: 10px; min-height: var(--tap); }
+body.mobile #army-bridging { width: 26px; height: 26px; flex: none; margin: 0; }
