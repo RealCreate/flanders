@@ -25,6 +25,22 @@ export function initMobileUi() {
     if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
     document.body.classList.add('has-keyboard');
   }, { capture: true });
+  // a slider inside a scrolling pane (touch audit T32): on Android a finger landing on a worker slider's track jumped its value, so a scroll that began there could
+  // reassign workers. Sliders now let a vertical move scroll (touch-action in mobile.css), and when the browser takes the touch for a scroll (pointercancel) the
+  // value goes back to where it was and the `change` that would have applied it is dropped.
+  let slide: { el: HTMLInputElement; value: string; until: number } | null = null;
+  addEventListener('pointerdown', e => {
+    const t = e.target as HTMLElement;
+    slide = e.pointerType === 'touch' && t instanceof HTMLInputElement && t.type === 'range' ? { el: t, value: t.value, until: 0 } : null;
+  }, true);
+  addEventListener('pointercancel', e => {
+    if (!slide || e.target !== slide.el) return;
+    if (slide.el.value !== slide.value) { slide.el.value = slide.value; slide.el.dispatchEvent(new Event('input', { bubbles: true })); }
+    slide.until = performance.now() + 600;   // drop the change for this touch, if the browser still sends one
+  }, true);
+  addEventListener('change', e => {
+    if (slide && e.target === slide.el && performance.now() < slide.until) { e.stopImmediatePropagation(); slide = null; }
+  }, true);
   touchTree(document.body);   // the fixed text of the panels and captions ("click to travel", "click the ground") in touch words
   // a pinch on a panel (not on the map, which handles its own) zoomed the whole page in Safari: `touch-action: manipulation` still allows pinch-zoom, and iOS ignores
   // `user-scalable=no`. Safari's own gesture events are the one way to stop it.
