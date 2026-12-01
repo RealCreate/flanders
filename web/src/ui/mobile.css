@@ -301,3 +301,8 @@ body.mobile:has(#touch-tools:not([hidden])) #tutorial :is(p, .tb) { display: non
   body.phone #penbar, body.phone #levelbar { flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; max-width: 100%; scrollbar-width: none; touch-action: pan-x; }
   body.phone #penbar button, body.phone #levelbar button { flex: none; }
 }
+
+/* ---- the Selected panel's deselect × (touch audit T10): it was 28 × 28 px and 1 px from the sheet's fold arrow, so a slight miss folded the sheet.
+   Now a 44 px target, at least 8 px below the tab bar. */
+body.mobile #pane-sel .paneclose { top: 8px; width: var(--tap); height: var(--tap); }
+body.mobile #selected-details .eyebrow:first-child, body.mobile #selected-details > div:first-child { padding-right: 52px; }

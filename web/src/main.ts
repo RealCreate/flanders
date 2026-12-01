@@ -3669,8 +3669,13 @@ function onAct(a: string) {
     else { ui.toast(upgradeRefusal(code, PLACE_ERRORS), 'bad'); sound.error(); }   // (every refusal says why: -6 and -10 used to be silent, audit A1.10)
     afterLocalChange(selectedIdx ?? undefined);
   } else if (a === 'demolish') {
-    if (w.demolish(selectedIdx)) { const f = w.buildings_flat(); void f; commit({ op: 'demolish', idx: selectedIdx }); sound.demolish(); selectedIdx = null; afterLocalChange(); rig.shake(0.25); }
-    else if (w.battle_active()) { ui.toast(`${PLACE_ERRORS[-104]}: nothing is pulled down while the fighting goes on.`, 'bad'); sound.error(); }
+    // ask first (touch audit T3): one tap on Demolish, in the Selected panel or the long-press menu, pulled the building down at once, and on a moving bottom sheet that is an easy mis-tap
+    const idx = selectedIdx, kind = w.buildings_flat()[idx * 10], tier = w.buildings_flat()[idx * 10 + 1];
+    void ui.confirm(`${demolitionTip(w, idx)} This cannot be undone.`, 'Demolish', `Demolish the ${tierName(kind, tier)}?`).then(yes => {
+      if (!yes || lv.world !== w || selectedIdx !== idx || w.buildings_flat()[idx * 10] !== kind) return;   // (the village or the selection changed while the question was open)
+      if (w.demolish(idx)) { commit({ op: 'demolish', idx }); sound.demolish(); selectedIdx = null; afterLocalChange(); rig.shake(0.25); }
+      else if (w.battle_active()) { ui.toast(`${PLACE_ERRORS[-104]}: nothing is pulled down while the fighting goes on.`, 'bad'); sound.error(); }
+    });
   }
 }
 
