@@ -336,3 +336,9 @@ body.mobile #army-bridging { width: 26px; height: 26px; flex: none; margin: 0; }
 /* the start screen: the name field was 36 px tall, the world dropdown 33 px and the Release notes link 13 px (T19) */
 body.mobile .userfield input, body.mobile .userfield .dd-btn { min-height: var(--tap); }
 body.mobile .verline a { display: inline-flex; align-items: center; min-height: var(--tap); padding: 0 6px; }
+
+/* small text and contrast on touch screens, read at arm's length and often outdoors (T33): nothing under 12 px for unit stats, the five-stat rows, the card
+   hotkey and the label above a building, and the soft ink one step darker (4.5:1 on the darker parchment before, 5.5:1 now) */
+body.mobile { --ink-soft: #604d38; }
+body.mobile .mrow .mn small, body.mobile .stats.five .stat span, body.mobile .card .key, body.mobile .lbl span,
+body.mobile #battle-controls #battle small, body.mobile #battle-controls .raid-greed { font-size: 12px; }
