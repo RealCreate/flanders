@@ -139,7 +139,7 @@ body.mobile .speed .btn { display: flex; align-items: center; justify-content: c
 }
 
 /* ---- both: touch-sized controls ---- */
-body.mobile .btn, body.mobile .pbtn, body.mobile .chip, body.mobile .tool-action { min-height: 40px; }
+body.mobile .btn, body.mobile .pbtn, body.mobile .chip, body.mobile .tool-action { min-height: var(--tap); }   /* (44 px, was 40: touch audit T18; .small buttons and the stepper rows stay at 40 where rows are dense) */
 body.mobile .chip { padding: 6px 12px; font-size: 15px; }
 body.mobile .btn.small, body.mobile .pbtn.small { min-height: 40px; padding: 6px 12px; }
 body.mobile #minimap-card .btn.small { font-size: 0; gap: 0; min-width: var(--tap); height: var(--tap); padding: 0; display: grid; place-items: center; background: #2a2017ee; box-shadow: 0 4px 14px #0008; }
@@ -168,7 +168,7 @@ body.mobile #penbar button, body.mobile #levelbar button { min-height: 48px; }
 
 /* ---- goals, battle notice, follow button, perf badge ---- */
 body.mobile #goals { left: max(8px, env(safe-area-inset-left)); width: min(262px, calc(100vw - 16px)); top: calc(var(--top-h, 62px) + 4px); }
-body.mobile #goals .gh { min-height: 40px; align-items: center; }
+body.mobile #goals .gh { min-height: var(--tap); align-items: center; }
 body.mobile #goals li small { display: none; }
 body.mobile #follow-stop { left: max(8px, env(safe-area-inset-left)); top: calc(var(--top-h, 62px) + 52px); }
 body.mobile #battle { top: calc(var(--top-h, 62px) + 4px); transform: translateX(-50%); width: calc(100vw - 16px); max-width: 460px; padding: 6px 12px; font-size: 15px; }
@@ -182,7 +182,7 @@ body.mobile .overlay { align-items: start; overflow-y: auto; padding: max(8px, e
 body.mobile .sheet, body.mobile .sheet.wide { width: min(640px, 100%); max-height: calc(100dvh - 16px); padding: 18px 16px 16px; margin-inline: auto; }
 body.phone .sheet h1 { font-size: 34px; }
 body.mobile .settabs { flex: none; }   /* a column of tabs that may shrink is cut off at the bottom */
-body.mobile .settabs button { min-height: 42px; }
+body.mobile .settabs button { min-height: var(--tap); }
 body.mobile .mapwrap { max-width: 100%; max-height: calc(100dvh - 16px); padding: 8px; }
 body.mobile #bigmap { width: min(calc(100dvh - 90px), calc(100vw - 32px)); height: min(calc(100dvh - 90px), calc(100vw - 32px)); touch-action: none; }
 body.mobile .maphead .muted { display: none; }
@@ -197,7 +197,7 @@ body.phone .stats.five .stat b { font-size: 17px; }
 /* the guide card: smaller on a phone, so it leaves room for the village */
 body.phone #tutorial { font-size: 13px; padding: 10px 12px; }
 body.phone #tutorial h4 { font-size: 15px; }
-body.mobile #tutorial .tb button { min-height: 40px; }
+body.mobile #tutorial .tb button { min-height: var(--tap); }
 
 /* ---- a tablet has the room for Apple's 44-point targets everywhere (a phone keeps the tighter 40 px rows above, where the height is not there) ---- */
 body.tablet .btn, body.tablet .pbtn, body.tablet .chip, body.tablet .tool-action, body.tablet .btn.small, body.tablet .pbtn.small { min-height: var(--tap); }
