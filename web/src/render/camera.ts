@@ -3,6 +3,7 @@ import type { Terrain } from './terrain';
 import { HALF } from './terrain';
 import { keys } from '../keys';
 import { viewW, viewH, keepSizeForKeyboard } from '../viewport';
+import { trackpadScroll } from '../trackpad';
 import { settings } from '../settings';
 import { cachedRect, DragCounter, Glide, grabShift, rayOnPlane, TOUCH_DRAG_PIXELS, touchFrame, newTouchFrame, TwistGate, twoFingerMode, zoomAbout, type P2, type TouchPoint } from './camerafx';
 
@@ -159,6 +160,14 @@ export class CameraRig {
     dom.addEventListener('lostpointercapture', end);
     dom.addEventListener('wheel', e => {
       e.preventDefault();
+      // an iPad's trackpad (touch audit T29): two-finger scrolling arrived as wheel events and zoomed; on a touch device it now moves the map like a page.
+      // A trackpad scroll comes in small or fractional steps, often sideways too; a mouse wheel's notches are big whole steps and still zoom, and a pinch
+      // (Ctrl + wheel in Chrome, gesture events in Safari) still zooms.
+      if (document.body.classList.contains('mobile') && !e.ctrlKey && trackpadScroll(e.deltaX, e.deltaY, e.deltaMode)) {
+        const f = this.goal.dist * 0.0016;
+        this.pan(e.deltaX * f, e.deltaY * f);
+        return;
+      }
       const old = this.goal.dist, next = THREE.MathUtils.clamp(old * Math.exp(e.deltaY * 0.0012), 12, 260), ratio = next / old;
       const hit = this.tracked ? null : terrain.pick(aim(e));   // a tracked villager stays in the centre when zooming
       if (hit && ratio !== 1) { const t = zoomAbout({ x: this.goal.x, z: this.goal.z }, { x: hit.x, z: hit.z }, ratio); this.goal.x = t.x; this.goal.z = t.z; }
