@@ -359,3 +359,9 @@ body.phone.speed-docked:has(#ledger.min) #speed-dock { bottom: calc(var(--peek-t
 body.phone.speed-docked #speed-dock .speed { box-shadow: 0 4px 14px #0008; }
 body.phone.speed-docked #speed-dock .btn[data-s]:not([data-s="0"]):not(.on) { display: none; }
 body.phone.speed-docked #speed-dock .speed:has(.btn[data-s="0"].on) .btn[data-s="1"] { display: flex; }   /* paused: the play button */
+
+/* (T20 follow-up) with 12 px labels the shape and level bars wrapped to three rows in an iPad's narrow tool dock in portrait: there too they are one row that scrolls sideways */
+@media (orientation: portrait) {
+  body.tablet #penbar, body.tablet #levelbar { flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; max-width: 100%; scrollbar-width: none; touch-action: pan-x; }
+  body.tablet #penbar button, body.tablet #levelbar button { flex: none; }
+}
