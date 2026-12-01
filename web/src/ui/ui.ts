@@ -569,6 +569,11 @@ export class UI {
     $('work-body').onclick = e => this.workClick(e); $('work-body').onchange = e => this.workChange(e);
     for (const id of ['work-body', 'pane-sel']) $(id).addEventListener('pointerdown', e => { if ((e.target as HTMLElement).matches?.('input[type=range]')) this.sliding = true; });
     addEventListener('pointerup', () => { setTimeout(() => (this.sliding = false), 0); });
+    // (touch audit T4) the Selected pane is redrawn whenever a number in it changes, which with production running can be every tick: a tap whose finger-down and
+    // finger-up straddled a redraw was lost, and buttons jumped under the finger. No redraw while a finger (or the mouse button) is down in the pane, nor for 300 ms after.
+    $('pane-sel').addEventListener('pointerdown', () => { this.paneHeld = true; });
+    const letGo = () => { if (!this.paneHeld) return; this.paneHeld = false; this.paneQuietUntil = performance.now() + 300; this.redrawPaneLater(); };
+    addEventListener('pointerup', letGo); addEventListener('pointercancel', letGo);
     $('pane-sel').oninput = e => { const t = e.target as HTMLInputElement; if (t.dataset.wk !== undefined) { const o = t.parentElement?.querySelector('.wkval'); if (o) o.textContent = t.value; } };
     $('pane-sel').addEventListener('change', e => { const t = e.target as HTMLInputElement; if (t.dataset.wk !== undefined) this.h.act(`wk:set:${t.value}`); });
     $('flow-body').onclick = e => {   // "Show on map": close the breakdown and look at the next building of that kind
@@ -1406,8 +1411,10 @@ export class UI {
       $('selected-refund').textContent = demolishTip;
       $('selected-refund').hidden = !demolishTip;
     }
-    if (html === null) { tab.hidden = true; if (this.tab === 'sel') this.setTab('build'); if (this.tempOpen) { this.tempOpen = false; this.applyPanels(); } return; }
+    if (html === null) { this.paneLater = null; tab.hidden = true; if (this.tab === 'sel') this.setTab('build'); if (this.tempOpen) { this.tempOpen = false; this.applyPanels(); } return; }
     if (this.sliding) return;   // a slider is being dragged: do not pull it from under the pointer
+    if (this.paneHeld || performance.now() < this.paneQuietUntil) { this.paneLater = [html, demolishTip]; this.redrawPaneLater(); return; }   // a tap is in progress (T4)
+    this.paneLater = null;
     // the embassy's diplomacy form lives in one piece of the page (so what is typed into it survives): it is taken out before the pane is drawn again, and put back into its slot
     const box = document.getElementById('attack-box'), details = $('selected-details');
     if (html === this.lastPaneHtml && (!html.includes('id="embassy-slot"') || document.getElementById('embassy-slot')?.contains(box))) { tab.hidden = false; return; }
@@ -1417,6 +1424,16 @@ export class UI {
     const slot = document.getElementById('embassy-slot'); if (slot && box) slot.appendChild(box);
   }
   private lastPaneHtml = '';
+  private paneHeld = false;
+  private paneQuietUntil = 0;
+  private paneLater: [string, string] | null = null;
+  private paneTimer = 0;
+  /** Draw the newest Selected pane that was held back during a tap, once the quiet time is over (if nothing newer has drawn it already). */
+  private redrawPaneLater() {
+    clearTimeout(this.paneTimer);
+    if (this.paneHeld || !this.paneLater) return;
+    this.paneTimer = window.setTimeout(() => { const later = this.paneLater; if (later && !this.paneHeld) { this.paneLater = null; this.setSelectedPane(...later); } }, Math.max(0, this.paneQuietUntil - performance.now()) + 10);
+  }
   showSelectedTab() { if (this.pref.ledger && !this.tempOpen) { this.tempOpen = true; this.applyPanels(); } this.setTab('sel'); }
   get currentTab() { return this.tab; }
 
