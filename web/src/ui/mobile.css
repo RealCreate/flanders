@@ -270,3 +270,28 @@ body.mobile #cs-sel .cs-acts .pbtn { min-height: var(--tap); }
   }
   body.tablet.army-card #cs-sel { left: max(8px, env(safe-area-inset-left)); bottom: calc(max(8px, env(safe-area-inset-bottom)) + 16px + var(--mm-h, 0px) + var(--guide-h, 0px)); }
 }
+
+/* ---- the guide card and the open sheet (touch audit T1) ----
+   The card sat at the folded sheet's height with z-index 14 over the ledger's 12, so once the sheet was open it covered the Build list and the Selected panel and
+   took their taps. While the sheet is open it now stands above the sheet's top edge as a one-line strip: the step's title and its Next / Skip buttons. */
+@media (orientation: portrait) {
+  body.phone:has(#ledger:not(.min)) #tutorial { bottom: calc(var(--sheet-top) + 8px); display: flex; align-items: center; gap: 8px; padding: 4px 6px 4px 12px; }
+  body.phone:has(#ledger:not(.min)) #tutorial h4 { flex: 1; min-width: 0; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  body.phone:has(#ledger:not(.min)) #tutorial p, body.phone:has(#ledger:not(.min)) #tutorial .tb span { display: none; }
+  body.phone:has(#ledger:not(.min)) #tutorial .tb { flex: none; }
+  /* the hint and the toasts stack above the strip, not behind the sheet */
+  body.phone.guide-up:has(#ledger:not(.min)) #tool-dock, body.phone.guide-up:has(#ledger:not(.min)) #tool-dock:not(:has(.tool-panel:not([hidden]))) { bottom: calc(var(--sheet-top) + 16px + var(--guide-h, 0px)); }
+  body.phone.guide-up:has(#ledger:not(.min)) #toasts { bottom: calc(var(--sheet-top) + 24px + var(--guide-h, 0px) + var(--hint-h, 0px)); }
+}
+
+/* ---- room to build (touch audit T13) ----
+   On an iPhone SE, placing a road with the guide up left about a sixth of the map visible. While a placement or drawing tool is active (the touch tools show for
+   every one of them) the Goals card is hidden and the guide shrinks to its title; on a phone in portrait the shape bar is one row that scrolls sideways, as in landscape. */
+body.mobile:has(#touch-tools:not([hidden])) #goals { display: none; }
+body.mobile:has(#touch-tools:not([hidden])) #tutorial { display: block; padding: 6px 12px; }
+body.mobile:has(#touch-tools:not([hidden])) #tutorial h4 { margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body.mobile:has(#touch-tools:not([hidden])) #tutorial :is(p, .tb) { display: none; }
+@media (orientation: portrait) {
+  body.phone #penbar, body.phone #levelbar { flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; max-width: 100%; scrollbar-width: none; touch-action: pan-x; }
+  body.phone #penbar button, body.phone #levelbar button { flex: none; }
+}
