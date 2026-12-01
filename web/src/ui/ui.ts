@@ -158,6 +158,14 @@ const findBuildCards = buildSearch([
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
+/** Before a tooltip takes over an element's `title` (and removes it, so the browser does not draw its own), keep what the title told a screen reader (touch audit T27):
+ *  as the name when the element has no other name (an icon-only button), else as its description. */
+function keepName(t: HTMLElement, title: string) {
+  if (t.hasAttribute('aria-label') || t.hasAttribute('aria-labelledby')) { if (!t.hasAttribute('aria-description') && t.getAttribute('aria-label') !== title) t.setAttribute('aria-description', title); return; }
+  if ((t.textContent ?? '').trim()) { if (!t.hasAttribute('aria-description')) t.setAttribute('aria-description', title); return; }
+  t.setAttribute('aria-label', title);
+}
+
 export class UI {
   canvas!: HTMLCanvasElement;
   minimap!: HTMLCanvasElement;
@@ -204,9 +212,9 @@ export class UI {
   <div class="tools">
   <div class="speed" id="speed">
     <button class="btn" data-s="0" title="Pause" aria-label="Pause"><svg viewBox="0 0 16 16"><rect x="3" y="2" width="3.6" height="12" rx=".6"/><rect x="9.4" y="2" width="3.6" height="12" rx=".6"/></svg></button>
-    <button class="btn on" data-s="1" title="Normal speed (calm)"><svg viewBox="0 0 16 16"><path d="M4 2l10 6-10 6z"/></svg></button>
-    <button class="btn" data-s="2" title="Fast x2"><svg viewBox="0 0 16 16"><path d="M1 2l7 6-7 6zM8 2l7 6-7 6z"/></svg></button>
-    <button class="btn" data-s="4" title="Very fast x4"><svg viewBox="0 0 16 16"><path d="M0 3l5.4 5L0 13zM5.3 3l5.4 5-5.4 5zM10.6 3L16 8l-5.4 5z"/></svg></button></div>
+    <button class="btn on" data-s="1" title="Normal speed (calm)" aria-label="Normal speed, 1×"><svg viewBox="0 0 16 16"><path d="M4 2l10 6-10 6z"/></svg></button>
+    <button class="btn" data-s="2" title="Fast x2" aria-label="Fast, 2×"><svg viewBox="0 0 16 16"><path d="M1 2l7 6-7 6zM8 2l7 6-7 6z"/></svg></button>
+    <button class="btn" data-s="4" title="Very fast x4" aria-label="Very fast, 4×"><svg viewBox="0 0 16 16"><path d="M0 3l5.4 5L0 13zM5.3 3l5.4 5-5.4 5zM10.6 3L16 8l-5.4 5z"/></svg></button></div>
   <button class="btn" id="btn-home" aria-label="Go to your town hall" title="Go to your town hall (centre the camera on your village)">${bi('townhall')} Home</button>
   <button class="btn" id="btn-bell" hidden aria-pressed="false" aria-label="Notifications" title="Show the battle notice">${bi('attack')}</button>
   <button class="btn" id="btn-mp" title="Players in this world">${bi('globe')} <span id="mp-count">Online</span></button>
@@ -832,7 +840,7 @@ export class UI {
       if (e.pointerType === 'touch') return;
       const t = (e.target as HTMLElement).closest?.('[title],[data-tip]') as HTMLElement | null;
       if (!t || t === cur || t.closest('#tooltip')) return;
-      const title = t.getAttribute('title'); if (title) { t.dataset.tip = title; t.removeAttribute('title'); }   // take the title over so the browser does not draw its own
+      const title = t.getAttribute('title'); if (title) { keepName(t, title); t.dataset.tip = title; t.removeAttribute('title'); }   // take the title over so the browser does not draw its own
       if (!t.dataset.tip) return;
       hide(); cur = t;
       timer = window.setTimeout(() => {
@@ -848,7 +856,7 @@ export class UI {
       swallow = false;
       if (e.pointerType !== 'touch' || !document.body.classList.contains('mobile')) return;
       const t = (e.target as HTMLElement).closest?.('[title],[data-tip]') as HTMLElement | null; if (!t || t.closest('#tooltip')) return;
-      const title = t.getAttribute('title'); if (title) { t.dataset.tip = title; t.removeAttribute('title'); }
+      const title = t.getAttribute('title'); if (title) { keepName(t, title); t.dataset.tip = title; t.removeAttribute('title'); }
       if (!t.dataset.tip) return;
       clearTimeout(hold); hold = window.setTimeout(() => {
         const r = t.getBoundingClientRect(), x = Math.max(8, Math.min(innerWidth - 280, r.left)), below = r.top < 120;
