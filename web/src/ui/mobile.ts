@@ -41,6 +41,33 @@ export function initMobileUi() {
   addEventListener('change', e => {
     if (slide && e.target === slide.el && performance.now() < slide.until) { e.stopImmediatePropagation(); slide = null; }
   }, true);
+  // speed within thumb reach (touch audit T34): on a phone in portrait the speed buttons sat at the very top edge, hard to reach one-handed on a big phone.
+  // There they move to a small dock above the bottom tab bar, on the left (the map buttons are on the right): the pause button and one button for the
+  // speed, which steps 1× → 2× → 4× → 1×. In landscape (and on tablets) they go back to the top bar. The same element moves, so its handlers and state stay.
+  {
+    const speed = document.getElementById('speed');
+    if (speed?.parentElement) {
+      const home = speed.parentElement, after = speed.nextSibling;
+      const dock = document.createElement('div'); dock.id = 'speed-dock'; document.body.appendChild(dock);
+      const place = () => {
+        const docked = phone() && portrait();
+        if (docked && speed.parentElement !== dock) dock.append(speed);
+        else if (!docked && speed.parentElement === dock) home.insertBefore(speed, after);
+        document.body.classList.toggle('speed-docked', docked);
+      };
+      matchMedia('(orientation: portrait)').addEventListener('change', place);
+      new MutationObserver(place).observe(document.body, { attributes: true, attributeFilter: ['class'] });   // (device.ts may switch phone / tablet)
+      place();
+      speed.addEventListener('click', e => {
+        if (!document.body.classList.contains('speed-docked')) return;
+        const b = (e.target as Element).closest<HTMLButtonElement>('button[data-s]');
+        if (!b || b.dataset.s === '0' || !b.classList.contains('on')) return;   // pause, or play while paused: as before
+        e.stopImmediatePropagation();
+        const steps = ['1', '2', '4'], next = steps[(steps.indexOf(b.dataset.s!) + 1) % steps.length];
+        speed.querySelector<HTMLButtonElement>(`button[data-s="${next}"]`)?.click();
+      }, true);
+    }
+  }
   touchTree(document.body);   // the fixed text of the panels and captions ("click to travel", "click the ground") in touch words
   // a pinch on a panel (not on the map, which handles its own) zoomed the whole page in Safari: `touch-action: manipulation` still allows pinch-zoom, and iOS ignores
   // `user-scalable=no`. Safari's own gesture events are the one way to stop it.

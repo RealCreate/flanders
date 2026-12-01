@@ -82,15 +82,15 @@ body.mobile .speed .btn { display: flex; align-items: center; justify-content: c
   body.phone #ledger.min.dragging .pane { visibility: visible; }
   body.phone .tabs::before { content: ''; position: absolute; top: 3px; left: 50%; width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: #cdbb9566; pointer-events: none; }
   /* the things that float above the village clear the sheet, folded or open */
-  body.phone #tool-dock, body.phone #tool-dock:not(:has(.tool-panel:not([hidden]))) { left: 8px; right: 60px; bottom: calc(var(--sheet-top) + 8px); transform: none; width: auto; max-width: none; align-items: stretch; }
-  body.phone:has(#ledger.min) #tool-dock, body.phone:has(#ledger.min) #tool-dock:not(:has(.tool-panel:not([hidden]))) { bottom: calc(var(--peek-top) + 8px); }
+  body.phone #tool-dock, body.phone #tool-dock:not(:has(.tool-panel:not([hidden]))) { left: 8px; right: 60px; bottom: calc(var(--sheet-top) + var(--spd-h, 0px) + 8px); transform: none; width: auto; max-width: none; align-items: stretch; }
+  body.phone:has(#ledger.min) #tool-dock, body.phone:has(#ledger.min) #tool-dock:not(:has(.tool-panel:not([hidden]))) { bottom: calc(var(--peek-top) + var(--spd-h, 0px) + 8px); }
   body.phone #tool-dock #hint { max-width: none; text-align: left; font-size: 14px; }
-  body.phone #toasts { bottom: calc(var(--sheet-top) + 8px); }
-  body.phone:has(#ledger.min) #toasts { bottom: calc(var(--peek-top) + 56px); }
+  body.phone #toasts { bottom: calc(var(--sheet-top) + var(--spd-h, 0px) + 8px); }
+  body.phone:has(#ledger.min) #toasts { bottom: calc(var(--peek-top) + var(--spd-h, 0px) + 56px); }
   body.phone #minimap-card canvas, body.phone #minimap-card .cap { display: none; }
   body.phone #minimap-card { display: flex; flex-direction: column; gap: 6px; left: auto; right: 8px; bottom: calc(var(--sheet-top) + 8px); padding: 0; background: none; border: 0; box-shadow: none; z-index: 5; }
   body.phone:has(#ledger.min) #minimap-card { bottom: calc(var(--peek-top) + 8px); }
-  body.phone #tutorial { left: 8px; right: 8px; bottom: calc(var(--peek-top) + 8px); width: auto; z-index: 14; }
+  body.phone #tutorial { left: 8px; right: 8px; bottom: calc(var(--peek-top) + var(--spd-h, 0px) + 8px); width: auto; z-index: 14; }
 }
 
 /* ---- landscape: the ledger stays a side panel ---- */
@@ -220,8 +220,8 @@ body.tablet .workrow .pbtn, body.tablet .card.unit .btnrow:not(.tiles) .pbtn, bo
 @media (orientation: portrait) {
   /* a phone: the guide card leaves the minimap's column of buttons on the right free, the hint and the toasts stand above it */
   body.phone #tutorial { right: 64px; }
-  body.phone.guide-up:has(#ledger) #tool-dock, body.phone.guide-up:has(#ledger) #tool-dock:not(:has(.tool-panel:not([hidden]))) { bottom: calc(var(--peek-top) + 16px + var(--guide-h, 0px)); }   /* (:has to outweigh the folded-sheet rules above) */
-  body.phone.guide-up:has(#ledger) #toasts { left: 8px; right: 64px; width: auto; bottom: calc(var(--peek-top) + 24px + var(--guide-h, 0px) + var(--hint-h, 0px)); }
+  body.phone.guide-up:has(#ledger) #tool-dock, body.phone.guide-up:has(#ledger) #tool-dock:not(:has(.tool-panel:not([hidden]))) { bottom: calc(var(--peek-top) + var(--spd-h, 0px) + 16px + var(--guide-h, 0px)); }   /* (:has to outweigh the folded-sheet rules above) */
+  body.phone.guide-up:has(#ledger) #toasts { left: 8px; right: 64px; width: auto; bottom: calc(var(--peek-top) + var(--spd-h, 0px) + 24px + var(--guide-h, 0px) + var(--hint-h, 0px)); }
 }
 @media (orientation: landscape) {
   /* a phone on its side: the guide card beside the minimap's buttons, the toasts above it */
@@ -258,11 +258,11 @@ body.tablet .workrow .pbtn, body.tablet .card.unit .btnrow:not(.tiles) .pbtn, bo
 body.mobile #cs-sel .cs-acts .pbtn { min-height: var(--tap); }
 @media (orientation: portrait) {
   /* a phone: as wide as the screen beside the minimap's buttons, just above the sheet; the units in a row, not a list */
-  body.phone.army-card #cs-sel { left: 8px; right: 64px; width: auto; bottom: calc(var(--sheet-top) + 8px + var(--guide-h, 0px)); z-index: 13; max-height: 34dvh; overflow: auto; }
-  body.phone.army-card:has(#ledger.min) #cs-sel { bottom: calc(var(--peek-top) + 8px + var(--guide-h, 0px)); }
+  body.phone.army-card #cs-sel { left: 8px; right: 64px; width: auto; bottom: calc(var(--sheet-top) + var(--spd-h, 0px) + 8px + var(--guide-h, 0px)); z-index: 13; max-height: 34dvh; overflow: auto; }
+  body.phone.army-card:has(#ledger.min) #cs-sel { bottom: calc(var(--peek-top) + var(--spd-h, 0px) + 8px + var(--guide-h, 0px)); }
   body.phone #cs-sel .cs-row[data-kind] { display: inline-flex; gap: 6px; align-items: center; margin-right: 14px; }
-  body.phone.army-card:has(#ledger) #tool-dock, body.phone.army-card:has(#ledger) #tool-dock:not(:has(.tool-panel:not([hidden]))) { bottom: calc(var(--sheet-top) + 16px + var(--guide-h, 0px) + var(--cs-h, 0px)); }
-  body.phone.army-card:has(#ledger.min) #tool-dock, body.phone.army-card:has(#ledger.min) #tool-dock:not(:has(.tool-panel:not([hidden]))) { bottom: calc(var(--peek-top) + 16px + var(--guide-h, 0px) + var(--cs-h, 0px)); }
+  body.phone.army-card:has(#ledger) #tool-dock, body.phone.army-card:has(#ledger) #tool-dock:not(:has(.tool-panel:not([hidden]))) { bottom: calc(var(--sheet-top) + var(--spd-h, 0px) + 16px + var(--guide-h, 0px) + var(--cs-h, 0px)); }
+  body.phone.army-card:has(#ledger.min) #tool-dock, body.phone.army-card:has(#ledger.min) #tool-dock:not(:has(.tool-panel:not([hidden]))) { bottom: calc(var(--peek-top) + var(--spd-h, 0px) + 16px + var(--guide-h, 0px) + var(--cs-h, 0px)); }
   /* a tablet: above the minimap, in the minimap's column */
   body.tablet.army-card #cs-sel { left: max(8px, env(safe-area-inset-left)); bottom: calc(max(8px, env(safe-area-inset-bottom)) + 16px + var(--mm-h, 0px) + var(--guide-h, 0px)); }
 }
@@ -281,13 +281,13 @@ body.mobile #cs-sel .cs-acts .pbtn { min-height: var(--tap); }
    The card sat at the folded sheet's height with z-index 14 over the ledger's 12, so once the sheet was open it covered the Build list and the Selected panel and
    took their taps. While the sheet is open it now stands above the sheet's top edge as a one-line strip: the step's title and its Next / Skip buttons. */
 @media (orientation: portrait) {
-  body.phone:has(#ledger:not(.min)) #tutorial { bottom: calc(var(--sheet-top) + 8px); display: flex; align-items: center; gap: 8px; padding: 4px 6px 4px 12px; }
+  body.phone:has(#ledger:not(.min)) #tutorial { bottom: calc(var(--sheet-top) + var(--spd-h, 0px) + 8px); display: flex; align-items: center; gap: 8px; padding: 4px 6px 4px 12px; }
   body.phone:has(#ledger:not(.min)) #tutorial h4 { flex: 1; min-width: 0; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   body.phone:has(#ledger:not(.min)) #tutorial p, body.phone:has(#ledger:not(.min)) #tutorial .tb span { display: none; }
   body.phone:has(#ledger:not(.min)) #tutorial .tb { flex: none; }
   /* the hint and the toasts stack above the strip, not behind the sheet */
-  body.phone.guide-up:has(#ledger:not(.min)) #tool-dock, body.phone.guide-up:has(#ledger:not(.min)) #tool-dock:not(:has(.tool-panel:not([hidden]))) { bottom: calc(var(--sheet-top) + 16px + var(--guide-h, 0px)); }
-  body.phone.guide-up:has(#ledger:not(.min)) #toasts { bottom: calc(var(--sheet-top) + 24px + var(--guide-h, 0px) + var(--hint-h, 0px)); }
+  body.phone.guide-up:has(#ledger:not(.min)) #tool-dock, body.phone.guide-up:has(#ledger:not(.min)) #tool-dock:not(:has(.tool-panel:not([hidden]))) { bottom: calc(var(--sheet-top) + var(--spd-h, 0px) + 16px + var(--guide-h, 0px)); }
+  body.phone.guide-up:has(#ledger:not(.min)) #toasts { bottom: calc(var(--sheet-top) + var(--spd-h, 0px) + 24px + var(--guide-h, 0px) + var(--hint-h, 0px)); }
 }
 
 /* ---- room to build (touch audit T13) ----
@@ -348,3 +348,14 @@ body.mobile #ctxmenu { max-height: calc(100dvh - 16px - env(safe-area-inset-top)
 
 /* sliders: a sideways drag moves the slider, an up-or-down move scrolls the pane (T32, mobile.ts puts the value back when a scroll takes over) */
 body.mobile input[type=range] { touch-action: pan-y; }
+
+/* ---- speed within thumb reach on a phone in portrait (T34, mobile.ts moves the speed group here) ----
+   A dock above the tab bar on the left: pause, and one button showing the speed that steps 1× → 2× → 4×. What stacks on the left above the sheet
+   (the guide, the hint, the toasts) moves up by the dock's height, --spd-h. */
+#speed-dock { display: none; }
+body.phone.speed-docked { --spd-h: 52px; }
+body.phone.speed-docked #speed-dock { display: flex; position: fixed; z-index: 5; left: max(8px, env(safe-area-inset-left)); bottom: calc(var(--sheet-top) + 8px); }
+body.phone.speed-docked:has(#ledger.min) #speed-dock { bottom: calc(var(--peek-top) + 8px); }
+body.phone.speed-docked #speed-dock .speed { box-shadow: 0 4px 14px #0008; }
+body.phone.speed-docked #speed-dock .btn[data-s]:not([data-s="0"]):not(.on) { display: none; }
+body.phone.speed-docked #speed-dock .speed:has(.btn[data-s="0"].on) .btn[data-s="1"] { display: flex; }   /* paused: the play button */
