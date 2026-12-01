@@ -222,6 +222,7 @@ test('touch building taps preview and relocate, confirmation builds, and a pan s
     previewTouchPlacement(e) { previews.push([e.clientX, e.clientY]); },
     touchPlacementEvent: () => ({ clientX: previews.at(-1)[0], clientY: previews.at(-1)[1] }),
     updateGhost() {}, buildAtPointer(e) { builds.push([e.clientX, e.clientY]); },
+    fingerLike: e => e.pointerType === 'touch' || e.pointerType === 'pen',   // (imported from render/camera.ts in main.ts)
   };
   runInNewContext(stripTypeScriptTypes(input) + '\nbindInput();', context);
   const tap = (x, y) => { canvas.send('pointerdown', x, y); canvas.send('pointerup', x, y); };

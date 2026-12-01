@@ -46,7 +46,7 @@ import { Atmosphere } from './render/sky';
 import { installGrade, gradeInstalled } from './render/look';
 import { PostChain } from './render/post';
 import { snowCover, snowUniform } from './render/snow';
-import { CameraRig } from './render/camera';
+import { CameraRig, fingerLike } from './render/camera';
 import { Forest } from './render/trees';
 import { buildModel, Effects, type BuildingModel, type VillageView } from './render/buildings';
 import { Deposits } from './render/deposits';
@@ -4209,23 +4209,23 @@ function bindInput() {
   cv.addEventListener('pointercancel', cancelPointer); cv.addEventListener('lostpointercapture', cancelPointer);
   cv.addEventListener('pointerleave', cancelMarchPreview);
   cv.addEventListener('pointerdown', e => {
-    movingTouchPreview = e.pointerType === 'touch' && touchPreviewHit(e);
-    touchInput = e.pointerType === 'touch'; showTouchTools();
+    movingTouchPreview = fingerLike(e) && touchPreviewHit(e);
+    touchInput = fingerLike(e); showTouchTools();
     cancelMarchPreview();
-    if (e.pointerType === 'touch' && rig.touchConsumed) { cancelPress(); dropStroke(); return; }
-    if (e.button === 2 && e.pointerType !== 'touch' && coCtl.wantsRight()) { coCtl.rightDown(terrain.pick(pointerRay(e).ray), e.clientX, e.clientY); dropStroke(); try { cv.setPointerCapture(e.pointerId); } catch { /* not capturable */ } return; }   // companies selected: a right-drag draws their line
+    if (fingerLike(e) && rig.touchConsumed) { cancelPress(); dropStroke(); return; }
+    if (e.button === 2 && !fingerLike(e) && coCtl.wantsRight()) { coCtl.rightDown(terrain.pick(pointerRay(e).ray), e.clientX, e.clientY); dropStroke(); try { cv.setPointerCapture(e.pointerId); } catch { /* not capturable */ } return; }   // companies selected: a right-drag draws their line
     if (e.button !== 0) { dropStroke(); return; }   // any other button (the right one turns the camera) abandons a selection or pen stroke: it must never carry on under a camera drag
     down = { x: e.clientX, y: e.clientY, id: e.pointerId, at: performance.now() };
-    if (e.pointerType === 'touch' && selectedKind === null && !pendingBattleOrder && !movingTouchPreview) startPress(e);
+    if (fingerLike(e) && selectedKind === null && !pendingBattleOrder && !movingTouchPreview) startPress(e);
     try { cv.setPointerCapture(e.pointerId); } catch { /* not capturable */ }
     if (!e.shiftKey && selectedKind !== null && PEN_SPACING[selectedKind] && penShape !== 'path') { const h = terrain.pick(pointerRay(e).ray); penStart = h ? { x: h.x, z: h.z } : null; }
   });
   cv.addEventListener('pointermove', e => {
     if (press && (e.pointerId !== press.id || rig.touchConsumed || Math.hypot(e.clientX - press.x, e.clientY - press.y) > TOUCH_DRAG_PIXELS)) cancelPress();
-    if (e.pointerType === 'touch' && rig.touchConsumed) { if (down) dropStroke(); return; }
-    if (movingTouchPreview && down && e.pointerType === 'touch') { previewTouchPlacement(e); return; }
-    if (e.buttons & 2 && e.pointerType !== 'touch' && coCtl.wantsRight()) { coCtl.rightMove(terrain.pick(pointerRay(e).ray), e.clientX, e.clientY); return; }
-    if (e.pointerType !== 'touch' && down && e.buttons === 1 && selectedKind === null && !e.shiftKey && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6) ui.selBox({ x0: down.x, y0: down.y, x1: e.clientX, y1: e.clientY });
+    if (fingerLike(e) && rig.touchConsumed) { if (down) dropStroke(); return; }
+    if (movingTouchPreview && down && fingerLike(e)) { previewTouchPlacement(e); return; }
+    if (e.buttons & 2 && !fingerLike(e) && coCtl.wantsRight()) { coCtl.rightMove(terrain.pick(pointerRay(e).ray), e.clientX, e.clientY); return; }
+    if (!fingerLike(e) && down && e.buttons === 1 && selectedKind === null && !e.shiftKey && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6) ui.selBox({ x0: down.x, y0: down.y, x1: e.clientX, y1: e.clientY });
     if (pendingBattleOrder) { cv.style.cursor = 'crosshair'; return; }
     updateGhost(e);
     if (selectedKind !== null && PEN_SPACING[selectedKind]) {   // the pen: preview a stroke being dragged, or the next stretch of a path
@@ -4258,7 +4258,7 @@ function bindInput() {
   cv.addEventListener('pointerup', e => {
     if (press?.id === e.pointerId) cancelPress();
     if (e.button !== 0 || down?.id !== e.pointerId) return;
-    const touch = e.pointerType === 'touch';
+    const touch = fingerLike(e);
     if (touch && rig.touchConsumed) { dropStroke(); return; }
     const d0 = down, moved = Math.hypot(e.clientX - down.x, e.clientY - down.y); down = null;
     const tap = moved <= (touch ? TOUCH_DRAG_PIXELS : 5);
@@ -4338,7 +4338,7 @@ function bindInput() {
     }
     openContext(e);
   }
-  cv.addEventListener('pointerup', e => { if (e.pointerType !== 'touch' && e.button === 2) { if (coCtl.rightUp()) return; if (!rig.moved || coCtl.wantsRight()) contextAction(e); } });
+  cv.addEventListener('pointerup', e => { if (!fingerLike(e) && e.button === 2) { if (coCtl.rightUp()) return; if (!rig.moved || coCtl.wantsRight()) contextAction(e); } });
   addEventListener('keydown', e => {
     if (ui.captureKey(e)) return;                                   // rebinding a key in the help screen
     if (e.ctrlKey || e.metaKey || e.altKey) return;                 // browser shortcuts (Ctrl+F, Ctrl+R...) are not game commands
