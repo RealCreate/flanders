@@ -10,7 +10,7 @@ import './ui/style.css';
 import './ui/mobile.css';
 import { sceneIsStill, skipFrame } from './idle';
 import { clockGap, owe, ticksThisFrame } from './clock';
-import { initViewport, viewW, viewH } from './viewport';
+import { initViewport, viewW, viewH, keepSizeForKeyboard } from './viewport';
 import { initDevice, deviceClass, touchDefaults, touchLimits, isTouchDevice } from './device';
 import { seedMobilePrefs, initMobileUi } from './ui/mobile';
 { const c = initDevice(); if (c !== 'desktop') seedMobilePrefs(c === 'phone'); initViewport(); }   // marks <body> as mobile/phone/tablet before the interface is built (the stylesheet follows those classes)
@@ -1895,7 +1895,7 @@ async function startGame(name: string, username: string, pve = false) {
   ui.setTab('build');
   ui.hint('Choose a building on the right, then click the ground. Start with houses and a farm.');
   setTimeout(() => ui.hint(null), 7000);
-  addEventListener('resize', () => { renderer.setSize(viewW(), viewH()); });
+  addEventListener('resize', () => { if (keepSizeForKeyboard()) return; const s = renderer.getSize(tmpSize); if (s.x !== viewW() || s.y !== viewH()) renderer.setSize(viewW(), viewH()); });   // (not for the on-screen keyboard, nor for a size it already has: T22)
   bindInput();
   watch.openSave(performance.now(), saved ? openedAt - saved.savedAt : 0);
   startVillageWatch();
@@ -3681,7 +3681,7 @@ function onAct(a: string) {
 }
 
 // ---------- input ----------
-const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), tmpSize = new THREE.Vector2();
 /** The in-game right-click menu: what it offers depends on what is under the pointer. */
 function openContext(e: PointerEvent) {
   const r = pointerRay(e), hit = terrain.pick(r.ray), items: Parameters<UI['ctxMenu']>[3] = [];
