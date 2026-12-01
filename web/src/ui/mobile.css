@@ -16,7 +16,11 @@ body.mobile {
   overscroll-behavior: none;
   -webkit-tap-highlight-color: transparent;
 }
-body.mobile, body.mobile button { touch-action: manipulation; }
+/* Chrome takes pull-to-refresh from the root scroller, so <body> alone did not stop a pull on the top bar reloading the page (touch audit T31) */
+html:has(> body.mobile) { overscroll-behavior: none; }
+/* pan-x pan-y, not manipulation (touch audit T6): manipulation still lets Android Chrome and Samsung Internet pinch-zoom the whole page from a panel, and the
+   gesturestart block in mobile.ts is Safari's only. This also ends double-tap zoom. The map canvas keeps none: the camera handles every gesture there. */
+body.mobile, body.mobile button { touch-action: pan-x pan-y; }
 body.mobile #gl { touch-action: none; }
 body.mobile .pane, body.mobile #build-results, body.mobile .sheet, body.mobile #setbody { -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
 
@@ -146,6 +150,8 @@ body.mobile .card .key { display: none; }   /* keyboard shortcut hints mean noth
 body.mobile #build-help { display: none; }
 body.mobile #build-search { font-size: 16px; }   /* 16px or more: iOS zooms the page into any smaller field */
 body.mobile input, body.mobile select, body.mobile textarea { font-size: 16px; }
+/* the TURN fields in Settings → Data & network: style.css sets them to 14 px with a more specific rule, and iOS zoomed the page when one was tapped (touch audit T11) */
+body.mobile .setrow input:is([type=text], [type=password], [type=url], [type=number]) { font-size: 16px; min-height: 44px; width: min(230px, 48vw); min-width: 0; flex: none; }   /* (at 16 px a field's own minimum width grew into its label: the width is set outright) */
 body.mobile #build-clear { width: 36px; height: 36px; }
 body.mobile .build-find { padding: 10px 12px 8px; }
 body.mobile #build-results, body.mobile .pane { padding-inline: 12px; }
