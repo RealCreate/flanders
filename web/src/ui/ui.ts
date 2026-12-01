@@ -851,10 +851,11 @@ export class UI {
     });
     document.addEventListener('mouseout', e => { if (cur && !cur.contains(e.relatedTarget as Node)) hide(); });
     // a finger has no hover: holding one on a button or label shows its tooltip (in touch words) for a few seconds, and the tap that ends the hold does nothing
-    let hold = 0, shown = 0, swallow = false;
+    let hold = 0, shown = 0, swallow = false, holdAt: { id: number; x: number; y: number } | null = null;
     document.addEventListener('pointerdown', e => {
       swallow = false;
       if (e.pointerType !== 'touch' || !document.body.classList.contains('mobile')) return;
+      holdAt = { id: e.pointerId, x: e.clientX, y: e.clientY };
       const t = (e.target as HTMLElement).closest?.('[title],[data-tip]') as HTMLElement | null; if (!t || t.closest('#tooltip')) return;
       const title = t.getAttribute('title'); if (title) { keepName(t, title); t.dataset.tip = title; t.removeAttribute('title'); }
       if (!t.dataset.tip) return;
@@ -864,8 +865,10 @@ export class UI {
         swallow = true; clearTimeout(shown); shown = window.setTimeout(() => { swallow = false; if ($('tooltip').dataset.from === 'title') { this.tip(null); $('tooltip').dataset.from = ''; } }, 3500);
       }, 450);
     });
-    const release = () => clearTimeout(hold);
+    const release = () => { clearTimeout(hold); holdAt = null; };
     document.addEventListener('pointerup', release, true); document.addEventListener('pointercancel', release, true); document.addEventListener('scroll', release, true);
+    // a finger that moves is dragging (a slider, a short drag), not holding still for a tooltip: more than 8 px cancels it, so no tooltip pops up and the next tap is not swallowed (touch audit T26)
+    document.addEventListener('pointermove', e => { if (holdAt && e.pointerId === holdAt.id && Math.hypot(e.clientX - holdAt.x, e.clientY - holdAt.y) > 8) release(); }, true);
     document.addEventListener('click', e => { if (swallow) { swallow = false; e.stopPropagation(); e.preventDefault(); } }, true);
     // a finger has no hover for the pills either: on a touch screen the first tap on a pill shows its tooltip (and lights what makes and uses it), a second tap does
     // what a click does (the flow sheet, the work overview), and a tap anywhere else puts the tooltip away (iOS never shows a `title`: audit L5)
