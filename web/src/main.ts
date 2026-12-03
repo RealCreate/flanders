@@ -45,6 +45,7 @@ import { SHAPES, isFigure, figureOutline, samplePath, snap45, rotOf, closesPath,
 import { WorldShips } from './render/ships';
 import { Terrain, HALF, STEP, NV } from './render/terrain';
 import { Atmosphere } from './render/sky';
+import { cloudShadows } from './render/groundtex';
 import { installGrade, gradeInstalled } from './render/look';
 import { PostChain } from './render/post';
 import { snowCover, snowUniform } from './render/snow';
@@ -1975,7 +1976,8 @@ function rebuildForest(later = false) {
   { const n = lv.world.neutrals_flat(); for (let i = 0; i + 3 < n.length; i += 4) rocks.push({ x: n[i + 1], z: n[i + 2], r: PLACE_RADIUS[n[i]] + 2 }); }   // nor through the abbeys, ruins and camps you have found
   const clear = [...all.flatMap(v => v.clear), ...rocks], lines = all.flatMap(v => v.clearLines), keep = all.flatMap(v => v.keep);
   if (later) forest.rebuildLater(clear, lines, keep); else forest.rebuild(clear, lines, keep);
-  grass?.setMasks(clear, lines);
+  // grass keeps off buildings, roads, rocks and camps, but not ground cleared of trees by felling (that is meadow) nor burnt ground (it is not green: see grasstufts.ts)
+  grass?.setMasks([...all.flatMap(v => v.clearBase), ...rocks], lines);
   forestDirtyFlag = false;
 }
 
@@ -4794,6 +4796,7 @@ function frame(now: number) {
   }
   perf.stop('labels + minimap');
   perf.start('render (CPU side)');
+  atmo.animateSky(now / 1000); cloudShadows.time.value = now / 1000; cloudShadows.strength.value = 1 - atmo.night;
   if (atmo.updateShadows(now, rig.target, rig.dist, drawCrowd && (speed > 0 || wildlife.visible > 0))) perf.tally('shadow redraws');
   perf.render(renderer, drawScene);
   perf.stop('render (CPU side)');
@@ -4814,7 +4817,7 @@ function debugPlace(kind: number, dx: number, dy: number, r = 0) {
 if (DEBUG_HOOKS) (window as any).__game = {
   get worldShips() { return worldShips; }, selectDets, runShowcaseVillage, startReplay, stopReplay, get replay() { return replay; }, debugPlace, runModelVillage, selectBuilding, toggleMulti, selectWallRun, selectRuin, KIND_ICON, setSpeed, selectKind, frame, updateGhost,
   get renderer() { return renderer; }, get forest() { return forest; }, get atmo() { return atmo; }, get post() { return post; }, toggleShowroom, setSnow(v: number | null) { snowOverride = v; }, get scene() { return scene; }, get terrain() { return terrain; }, get rig() { return rig; },
-  get paintTool() { return paintTool; }, syncPaint,
+  get paintTool() { return paintTool; }, syncPaint, get grass() { return grass; }, cloudShadows,
   get perf() { return perf; }, get world() { return lv.world; }, get lv() { return lv; }, get rivals() { return rivals; }, get wildlife() { return wildlife; }, get fx() { return fx; }, get crowd() { return crowd; }, ui, afterLocalChange, refreshTerrain,
   /** (testing) run n whole ticks of the live game at once: your village and, in a PVE game, the computer's. */
   stepTicks(n: number) { for (let i = 0; i < n; i++) stepLocal(); lv.afterTick(); },

@@ -178,7 +178,8 @@ export class Village {
     this.sh.forestDirty();
   }
 
-  private clearBase: { x: number; z: number; r: number }[] = []; private lastFelled = -Infinity;
+  /** What keeps trees off apart from felling and scorch marks (buildings, earthworks): also what keeps tall grass off. */
+  clearBase: { x: number; z: number; r: number }[] = []; private lastFelled = -Infinity;
   private refreshFelled(w: World) {
     this.lastFelled = performance.now();
     this.clear = this.clearBase.slice();

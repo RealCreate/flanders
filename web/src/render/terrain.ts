@@ -332,9 +332,10 @@ export class Terrain {
         const kind = paintAt(this.paintsAll, x, z);
         if (kind > 0) col.copy(GROUND_COLOURS[kind]).multiplyScalar(1 / 1.18);
       }
-      // levelled building ground turns to packed earth
+      // levelled ground: a deep cut or fill shows packed earth, in ragged patches; gentle grading (a building pad, a plaza levelled by a hand's breadth) grows
+      // back to grass, so a big levelled village is not one sheet of brown
       const diff = Math.abs(h - this.base[k]);
-      if (diff > 0.04) col.lerp(dirt, Math.min(1, diff * 0.9 + 0.35) * 0.8);
+      if (diff > 0.04) col.lerp(dirt, THREE.MathUtils.smoothstep(diff + noise * 0.25, 0.3, 1.4) * 0.8);
       // into every chunk that holds this vertex (one, or two or four on a seam between chunks)
       const cr = col.r * 1.18, cg = col.g * 1.18, cb = col.b * 1.18, nX = nx * invLength, nZ = nz * invLength;
       const ciHi = Math.min(last, Math.floor(i / CHUNK)), cjHi = Math.min(last, Math.floor(j / CHUNK));

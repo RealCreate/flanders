@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { dayPhase, sunElevation, nightFactor } from '../daycycle';
 import { TREE_SHADOW_LAYER } from './trees';
+import { NightSky } from './stars';
 
 /** Cache static shadows and limit refreshes from moving actors at wider zooms. */
 export class ShadowRefresh {
@@ -43,6 +44,8 @@ export class Atmosphere {
   sky = new Sky();
   sun = new THREE.DirectionalLight(0xffe8c8, 2.4);
   hemi = new THREE.HemisphereLight(0xa9c4ee, 0x4a5530, 0.42);
+  /** Stars and the moon, fading in after dusk. */
+  nightSky = new NightSky();
   /** Direction of the light that lights the world: the sun by day, a pale moon at night (never from below the horizon). */
   private sunDir = new THREE.Vector3();
   get lightDirection() { return this.sunDir; }
@@ -56,7 +59,7 @@ export class Atmosphere {
     this.sky.scale.setScalar(5000);
     const u = this.sky.material.uniforms;
     u.turbidity.value = 4.5; u.rayleigh.value = 1.7; u.mieCoefficient.value = 0.004; u.mieDirectionalG.value = 0.8;
-    scene.add(this.sky, this.sun, this.sun.target, this.hemi);
+    scene.add(this.sky, this.sun, this.sun.target, this.hemi, this.nightSky.group);
 
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);   // 4096 cost four times the fill for a barely sharper edge
@@ -107,6 +110,9 @@ export class Atmosphere {
     if (size > 0 && this.sun.shadow.mapSize.x !== size) { this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; this.sun.shadow.mapSize.set(size, size); }
     if (size === 0) { this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; }
   }
+
+  /** Each frame: the stars twinkle on the clock (seconds) and the moon follows the night light. */
+  animateSky(seconds: number) { this.nightSky.update(this.night, this.sunDir, seconds, this.renderer.getPixelRatio()); }
 
   invalidateShadows() { this.shadows.invalidate(); }
   /** See `ShadowRefresh.actorScale`. */

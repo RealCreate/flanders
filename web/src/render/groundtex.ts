@@ -13,13 +13,16 @@ export function groundDetailTexture(size = 512): THREE.DataTexture {
   return t;
 }
 
+/** Cloud shadows on the ground: big soft patches of shade that drift with the wind. `time` is in seconds; `strength` is 0..1 (none at night, when there is no sun to shade). */
+export const cloudShadows = { time: { value: 0 }, strength: { value: 1 } };
+
 /** Give the ground fine detail close up that fades out with distance: three layers of the detail texture sampled in world space (so there is no repeating grid and no seams between
  *  terrain chunks), grass blades on green ground, grit and cracks on dirt and rock, and a bump on the light so the surface catches the sun. Beyond about 150 units it is the
  *  plain ground colour again, so a zoomed-out view is not noisy and costs nothing extra to look at. */
 export function patchGround(mat: THREE.MeshStandardMaterial, detail: THREE.Texture, paint?: GroundPaint) {
   mat.bumpMap = detail; mat.bumpScale = 0.9;
   mat.onBeforeCompile = sh => {
-    sh.uniforms.uDetail = { value: detail };
+    sh.uniforms.uDetail = { value: detail }; sh.uniforms.uCloudT = cloudShadows.time; sh.uniforms.uCloudK = cloudShadows.strength;
     if (paint) Object.assign(sh.uniforms, paint.uniforms, { uGroundCol: { value: GROUND_COLOURS } });
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;').replace('#include <begin_vertex>', '#include <begin_vertex>\n vWP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     const bump = THREE.ShaderChunk.bumpmap_pars_fragment.replaceAll('vBumpMapUv', '(vWP.xz * 1.15)').replace('return vec2( dBx, dBy );', 'return vec2( dBx, dBy ) * (1.0 - smoothstep(30.0, 120.0, length(vViewPosition)));')
@@ -33,7 +36,7 @@ export function patchGround(mat: THREE.MeshStandardMaterial, detail: THREE.Textu
 		vec3 vGrad = sign( fDet ) * ( dHdxy.x * R1 + dHdxy.y * R2 ), bent = abs( fDet ) * surf_norm - vGrad;
 		return dot( bent, bent ) > 1e-12 ? normalize( bent ) : surf_norm;`);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWP; uniform sampler2D uDetail;\nfloat gHash(vec2 p) { p = fract(p * vec2(234.34, 435.345)); p += dot(p, p + 34.23); return fract(p.x * p.y); }' + (paint ? PAINT_HEAD : ''))
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWP; uniform sampler2D uDetail; uniform float uCloudT, uCloudK;\nfloat gHash(vec2 p) { p = fract(p * vec2(234.34, 435.345)); p += dot(p, p + 34.23); return fract(p.x * p.y); }' + (paint ? PAINT_HEAD : ''))
       .replace('#include <bumpmap_pars_fragment>', bump)
       .replace('#include <color_fragment>', `#include <color_fragment>
         {
@@ -69,7 +72,21 @@ export function patchGround(mat: THREE.MeshStandardMaterial, detail: THREE.Textu
             c = mix(c, bloom * 0.85, show);
           }
           diffuseColor.rgb = c;
-        }`);
+        }`)
+      // the cloud shadows dim only the sunlight (the sky's light still reaches the ground): soft patches a hundred-odd units across, sliding with the wind
+      .replace('#include <aomap_fragment>', `{
+          // smooth value noise (the detail texture, stretched this far, shows its texels as steps)
+          vec2 w = vec2(uCloudT * 2.2, uCloudT * 0.9), q = (vWP.xz + w) * 0.006 + vec2(37.2, 81.9);   // (offset: the hash is nearly flat round the origin, where the first village stands)
+          float n = 0.0, amp = 0.62;
+          for (int i = 0; i < 3; i++) {
+            vec2 i0 = floor(q), f = q - i0; f = f * f * (3.0 - 2.0 * f);
+            n += amp * mix(mix(gHash(i0), gHash(i0 + vec2(1.0, 0.0)), f.x), mix(gHash(i0 + vec2(0.0, 1.0)), gHash(i0 + vec2(1.0, 1.0)), f.x), f.y);
+            q = q * 2.03 + vec2(17.1, 9.3); amp *= 0.45;
+          }
+          float shade = smoothstep(0.5, 0.68, n) * uCloudK * 0.5;
+          reflectedLight.directDiffuse *= 1.0 - shade; reflectedLight.directSpecular *= 1.0 - shade;
+        }
+        #include <aomap_fragment>`);
   };
   mat.needsUpdate = true;
 }

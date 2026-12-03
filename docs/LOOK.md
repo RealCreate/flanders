@@ -97,7 +97,30 @@ before (`HEAD_SCALE`, `HEAD_LIFT`, `TORSO_ROUND`).
 - Fix: the bump on grass-shaded lawns in building models could give a NaN normal on a pixel seen edge-on (three's `perturbNormalArb` divides by a zero
   determinant there), and the glow smeared that pixel into a white cloud over the castle. `patchGround` now keeps the surface's own normal in that case.
 
+### Phase 9: sky, clouds and the meadow in the village
+
+- Copper on the other top tiers (`buildings.ts`): the cathedral's second tower, the hunting manor's turret, the citadel's central spire and the
+  university's dome are copper, so the top tier reads at a glance across the village.
+- Miniature blur at half size (`render/miniature.ts`, `MiniaturePass`): the picture is blurred across and down at half resolution (two 9-tap passes on a
+  quarter of the pixels), then one full-size pass mixes it with the sharp picture by height on screen. It costs about a third of three's two full-size
+  tilt-shift passes, so it suits phones.
+- Night sky (`render/stars.ts`, `NightSky`): 2,600 stars that thin out towards the horizon and twinkle, a moon where the night light comes from
+  (`Atmosphere.lightDirection`), and a dark blue glow behind them that matches the night fog at the horizon. All of it is drawn on the far plane and fades in
+  once the sky has darkened (`Atmosphere.animateSky`, each frame).
+- Cloud shadows (`patchGround`, `cloudShadows` in `groundtex.ts`): soft patches of shade a hundred-odd units across drift over the ground with the wind. They
+  dim only the sunlight, so shaded ground stays green, and they are off at night. The noise is offset from the origin, where the hash is nearly flat and the
+  first village stands.
+- Meadow in the village: grass tufts now grow between the houses. Only the buildings' own clear discs (`Village.clearBase`) mask them, shrunk a little
+  (`grassClear`), and not the felled-forest disc round the hall, which had kept a 150-unit circle bare. The levelled ground under buildings only turns to
+  earth where the cut is deep (`terrain.ts`), so a lightly levelled village stays green instead of khaki.
+
 ## Next
 
-Nothing is left from the plan above. Ideas for later: copper on other top-tier buildings, and a cheaper
-half-resolution version of the miniature blur for phones.
+Ideas from the survey after Phase 9, roughly by value:
+
+- Worn paths: where villagers walk most, the grass wears to earth (a low-resolution trodden map fed into the ground paint).
+- Birds: small flocks crossing the sky by day, and gulls over the coast.
+- Cloud shadows on buildings and trees as well as the ground (the same noise in the shared building materials).
+- Dawn and dusk: mist in the valleys and over rivers in the early morning.
+- Chimney smoke that leans with the same wind as the cloud shadows.
+- Grass colour at eye level: the tufts are a little saturated when seen from low down; tone them toward the ground's colour with distance.

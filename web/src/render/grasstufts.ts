@@ -35,6 +35,10 @@ function clumpGeometry(): THREE.BufferGeometry {
   return g;
 }
 
+/** How far grass keeps from the middle of a disc that keeps trees away. Those discs are wide for trees (a building's radius and more, so a crown never
+ *  leans into a roof); grass may come much closer, up to a building's walls. The castle's big disc (its courtyard is paved) stays whole. */
+function grassClear(r: number) { return r >= 20 ? r : Math.max(0.5, r * 0.78 - 1.2); }
+
 function hash(x: number, z: number, k: number) { const s = Math.sin(x * 127.1 + z * 311.7 + k * 74.7) * 43758.5453; return s - Math.floor(s); }
 
 export class GrassTufts {
@@ -104,7 +108,7 @@ export class GrassTufts {
       if (this.terrain.slopeAt(x, z) > 0.45) continue;
       this.terrain.groundColour(x, z, this.c);
       if (!kind && this.c.g - Math.max(this.c.r, this.c.b) < 0.015) continue;   // only on green ground: not on sand, rock, dirt, pads or snow
-      if (masks.d.some(c => (x - c.x) ** 2 + (z - c.z) ** 2 < (c.r + 0.6) ** 2)) continue;
+      if (masks.d.some(c => (x - c.x) ** 2 + (z - c.z) ** 2 < (grassClear(c.r) + 0.6) ** 2)) continue;
       if (masks.l.some(l => { const dx = l.bx - l.ax, dz = l.bz - l.az, p = Math.max(0, Math.min(1, ((x - l.ax) * dx + (z - l.az) * dz) / (dx * dx + dz * dz || 1))); return (x - l.ax - dx * p) ** 2 + (z - l.az - dz * p) ** 2 < (l.r + 0.8) ** 2; })) continue;
       const fade = 1 - Math.max(0, (d - R * 0.75) / (R * 0.25));   // smaller towards the edge, so the ring does not show
       const tall = (kind === 2 ? 1.25 : kind === 1 || kind === 6 ? 0.95 : 0.55 + drift * 0.45) * (0.7 + hash(i, j, 4) * 0.6) * fade;
