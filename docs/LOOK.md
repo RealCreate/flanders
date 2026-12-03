@@ -139,6 +139,9 @@ before (`HEAD_SCALE`, `HEAD_LIFT`, `TORSO_ROUND`).
 - Morning mist (`render/mist.ts`): three faint layers of drifting noise just above the rivers' natural level, wrapping the low land round the rivers at dawn
   (`mistAt`: gathers before sunrise, gone by mid-morning; a new game starts on a misty morning).
 - Grass tufts toned down: dimmer tips and a little less saturation, so they no longer read neon from eye level.
+- Curtain walls (`towerPosts` in `wallgraph.ts`): stone walls no longer raise a tall post at every piece. Towers stand at ends, corners (a bend of more than
+  about 20 degrees), junctions, stair heads and changes of tier or rampart, and along a straight run about every third piece, spaced evenly; between them
+  the walk and its battlements run on unbroken over a low buttress. Posts are squared to the wall. A wooden palisade keeps a post at each piece.
 
 ## Next
 

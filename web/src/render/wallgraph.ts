@@ -26,3 +26,33 @@ export function linkWalls(nodes: LinkNode[]) {
 
   return { edges, adj, degree };
 }
+
+/** Which wall posts stand up as towers, the way a real curtain wall has them: at every end, corner and junction (and wherever `fixed` says, such as a stair
+ *  head), and along a straight run only every `every` pieces or so, spaced evenly, with plain wall walk between. `fixed[i]` false with a degree other than 2
+ *  still makes a tower; `skip[i]` (gates, fences) are never towers here and break a run. */
+export function towerPosts(nodes: LinkNode[], adj: Set<number>[], fixed: boolean[], skip: boolean[], every = 3): boolean[] {
+  const n = nodes.length, tower = new Array<boolean>(n).fill(false), straight = new Array<boolean>(n).fill(false);
+  for (let i = 0; i < n; i++) {
+    if (skip[i]) continue;
+    const nb = [...adj[i]];
+    if (fixed[i] || nb.length !== 2 || nb.some(j => skip[j])) { tower[i] = true; continue; }
+    const a = nodes[nb[0]], b = nodes[nb[1]], p = nodes[i];
+    const ax = a.x - p.x, az = a.z - p.z, bx = b.x - p.x, bz = b.z - p.z;
+    const cos = (ax * bx + az * bz) / ((Math.hypot(ax, az) * Math.hypot(bx, bz)) || 1);
+    if (cos > -0.94) tower[i] = true; else straight[i] = true;   // bent by more than about 20 degrees: a corner
+  }
+  // walk each straight run between two towers (or round a closed ring of straight pieces) and raise towers evenly along it
+  const seen = new Array<boolean>(n).fill(false);
+  const runFrom = (start: number, prev: number): number[] => {
+    const run: number[] = []; let c = start, p = prev;
+    while (straight[c] && !seen[c]) { seen[c] = true; run.push(c); const nx = [...adj[c]].find(j => j !== p)!; p = c; c = nx; }
+    return run;
+  };
+  const place = (run: number[], closed: boolean) => {
+    const segs = run.length + (closed ? 0 : 1), m = Math.max(closed ? 1 : 0, Math.round(segs / every) - (closed ? 0 : 1));
+    for (let q = 1; q <= m; q++) { const k = closed ? Math.round(segs * (q - 1) / m) : Math.round(segs * q / (m + 1)) - 1; if (k >= 0 && k < run.length) tower[run[k]] = true; }
+  };
+  for (let i = 0; i < n; i++) if (tower[i]) for (const j of adj[i]) if (straight[j] && !seen[j]) place(runFrom(j, i), false);
+  for (let i = 0; i < n; i++) if (straight[i] && !seen[i]) place(runFrom(i, [...adj[i]][0]), true);
+  return tower;
+}

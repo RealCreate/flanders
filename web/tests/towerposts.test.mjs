@@ -1,0 +1,33 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { linkWalls, towerPosts } from '../src/render/wallgraph.ts';
+
+const line = (n, step = 5) => Array.from({ length: n }, (_, i) => ({ x: i * step, z: 0, kind: 2 }));
+const run = nodes => { const { adj } = linkWalls(nodes); return towerPosts(nodes, adj, nodes.map(() => false), nodes.map(() => false)); };
+
+test('a straight wall has towers at its ends and only every few pieces between', () => {
+  const t = run(line(10));
+  assert.equal(t[0], true); assert.equal(t[9], true);
+  const inner = t.slice(1, 9).filter(Boolean).length;
+  assert.ok(inner >= 1 && inner <= 3, `inner towers ${inner}`);
+  for (let i = 0; i < 9; i++) assert.ok(!(t[i] && t[i + 1]) || i === 0 || i === 8, `no two towers side by side at ${i}`);
+  // no gap of more than four pieces without a tower
+  let gap = 0; for (const x of t) { gap = x ? 0 : gap + 1; assert.ok(gap < 4); }
+});
+
+test('a corner keeps its tower, and a short run needs none between', () => {
+  const nodes = [...line(3), { x: 10, z: 5, kind: 2 }, { x: 10, z: 10, kind: 2 }];
+  const t = run(nodes);
+  assert.equal(t[2], true);          // the corner
+  assert.equal(t[1], false);
+});
+
+test('fixed posts (a stair head) are towers, and a closed ring of straight pieces still gets towers', () => {
+  const nodes = line(7), { adj } = linkWalls(nodes);
+  const fixed = nodes.map((_, i) => i === 3);
+  assert.equal(towerPosts(nodes, adj, fixed, nodes.map(() => false))[3], true);
+  // a large circle: every bend is under 20 degrees, so towers come from the spacing alone
+  const ring = Array.from({ length: 24 }, (_, i) => ({ x: Math.cos(i / 24 * Math.PI * 2) * 19, z: Math.sin(i / 24 * Math.PI * 2) * 19, kind: 2 }));
+  const r = run(ring), n = r.filter(Boolean).length;
+  assert.ok(n >= 6 && n <= 10, `ring towers ${n}`);
+});

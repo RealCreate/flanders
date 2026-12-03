@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Terrain } from './terrain';
 import { wallMats } from './buildings';
 import { addSnow } from './snow';
-import { linkWalls, GATE_HALF } from './wallgraph';
+import { linkWalls, towerPosts, GATE_HALF } from './wallgraph';
 
 const S = 10;
 const TILE = 2;
@@ -97,6 +97,9 @@ export class Walls {
       if (Math.hypot(bx - ax, bz - az) > 0.4 && (A.kind !== GATE || B.kind !== GATE)) this.segment(b[t], ax, az, bx, bz, t, idx, inner, gaps);
       this.wide = 1;
     }
+    // towers only at ends, corners, junctions, stair heads and changes of style, and every few pieces along a straight run (a palisade keeps a post at each)
+    const fixed = nodes.map((n, i) => n.kind === WALL && (n.tier === 0 || (n.opts & 1) !== 0 || [...adj[i]].some(j => nodes[j].kind === WALL && (nodes[j].tier !== n.tier || ((nodes[j].opts ^ n.opts) & RAMPART) !== 0))));
+    const tower = towerPosts(nodes, adj, fixed, nodes.map(n => n.kind !== WALL));
     nodes.forEach((n, i) => {
       const th = n.tier;
       if (n.kind === FENCE) { if (degree[i] === 0) { const a = n.rot * Math.PI / 4, dx = Math.cos(a) * 1.8, dz = -Math.sin(a) * 1.8; this.fenceRun(b[0], n.x - dx, n.z - dz, n.x + dx, n.z + dz, n.idx); } return; }
@@ -107,8 +110,8 @@ export class Walls {
       if (degree[i] === 0) { const a = n.rot * Math.PI / 4, dx = Math.cos(a) * 2.4, dz = -Math.sin(a) * 2.4; this.segment(b[th], n.x - dx, n.z - dz, n.x + dx, n.z + dz, th, n.idx); }
       const dirs: [number, number][] = [...adj[i]].map(j => { const d = Math.hypot(nodes[j].x - n.x, nodes[j].z - n.z) || 1; return [(nodes[j].x - n.x) / d, (nodes[j].z - n.z) / d] as [number, number]; });
       this.wide = n.kind === WALL && (n.opts & RAMPART) !== 0 ? RAMPART_WIDE : 1;
-      this.post(b[th], n.x, n.z, th, n.idx, dirs);
-      this.decorate(b, n, th, dirs);
+      this.post(b[th], n.x, n.z, th, n.idx, dirs, tower[i]);
+      this.decorate(b, n, th, dirs, tower[i]);
       this.wide = 1;
     });
 
@@ -241,10 +244,17 @@ export class Walls {
     }
   }
 
-  /** A post where wall pieces meet. On the stone tiers it stands higher than the wall walk and has a doorway through it on each side the wall runs in, so a guard can walk straight through. */
-  private post(b: Builder, x: number, z: number, tier: number, idx: number, dirs: [number, number][] = []) {
-    const start = b.pos.length / 9, w = this.thk(tier) / 2 + 0.28, H = HEIGHT[tier];
-    this.pillar(b, x, z, w, H + (tier === 0 ? 0.35 : tier === 3 ? 1.5 : 0.9), tier, true);
+  /** A post where wall pieces meet, squared to the wall. As a `tower` (on the stone tiers) it stands higher than the wall walk and has a doorway through it on
+   *  each side the wall runs in, so a guard can walk straight through; otherwise it is only a buttress against both faces, capped below the parapet, and the
+   *  walk and its battlements run on over it unbroken, as on a real curtain wall between its towers. */
+  private post(b: Builder, x: number, z: number, tier: number, idx: number, dirs: [number, number][] = [], tower = true) {
+    const start = b.pos.length / 9, H = HEIGHT[tier], ax: [number, number] = dirs[0] ? [dirs[0][0], dirs[0][1]] : [1, 0];
+    if (!tower && tier >= 1) {
+      this.pillar(b, x, z, this.thk(tier) / 2 + 0.2, H - 0.75, tier, true, undefined, ax);
+      b.ranges.push({ start, end: b.pos.length / 9, idx }); return;
+    }
+    const w = this.thk(tier) / 2 + 0.28;
+    this.pillar(b, x, z, w, H + (tier === 0 ? 0.35 : tier === 3 ? 1.5 : 0.9), tier, true, undefined, ax);
     if (tier >= 1) for (const [dx, dz] of dirs) this.door(b, x + dx * (w + 0.015), z + dz * (w + 0.015), dx, dz, this.gy(x, z) + H, tier);
     b.ranges.push({ start, end: b.pos.length / 9, idx });
   }
@@ -320,11 +330,11 @@ export class Walls {
   }
 
   /** Optional upgrades of a wall piece (banners, hoarding, braziers): drawn on the wall top at the post, clear of the stairs and the parapets' gaps. */
-  private decorate(b: Builder[], n: Node, tier: number, dirs: [number, number][]) {
+  private decorate(b: Builder[], n: Node, tier: number, dirs: [number, number][], tower = true) {
     const o = n.opts; if (!o) return;
     const H = HEIGHT[tier], g = this.gy(n.x, n.z), ux = dirs[0]?.[0] ?? 1, uz = dirs[0]?.[1] ?? 0, nx = -uz, nz = ux;
     const start = b[tier].pos.length / 9;
-    const top = g + H + (tier === 0 ? 0.35 : tier === 3 ? 1.5 : 0.9);
+    const top = tower || tier === 0 ? g + H + (tier === 0 ? 0.35 : tier === 3 ? 1.5 : 0.9) : g + H;   // (on the post's top, or on the walk)
     if (o & 1) {   // stairs, built on the village side
       const inner = (nx * (this.hall[0] - n.x) + nz * (this.hall[1] - n.z)) >= 0 ? 1 : -1, st = this.stairs(b[tier], n.x, n.z, ux, uz, inner, tier, n.idx);
       this.pending.push({ idx: n.idx, foot: st.foot, topStep: st.top });

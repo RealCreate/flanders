@@ -17,6 +17,7 @@ export const RELEASES: Release[] = [
       'Worn paths: where your villagers walk most, the grass wears to trodden earth, and grows back when left alone.',
     ],
     changed: [
+      'Stone walls look like real curtain walls: a straight run has a tower about every third piece, with the battlements running on unbroken between them, instead of a tall post at every piece. Towers still stand at corners, ends, junctions and stairs.',
       'The camera tilts much lower, down to eye height: tilt towards the horizon (right-drag, or the tilt keys) and zoom in to walk the streets and look out over the land.',
       'The market\'s weigh house grows with the market: a wooden frame in the open, then a covered stone yard, then a stone merchant\'s house under a green copper roof.',
       'Market awnings are striped canvas; lawns and gardens inside buildings are real grass; the palace\'s corner towers wear copper cupolas.',
