@@ -24,6 +24,11 @@ export interface ModelApi {
   grove(x: number, y: number, r: number): void;
   /** The thickest natural forest in a ring round the hall (radii, and directions in degrees: 0 east, 90 south): [x, y, density] or null. */
   forestSpot(minR: number, maxR: number, fromDeg: number, toDeg: number): [number, number, number] | null;
+  /** Lay a road in a smooth curve through these points (relative to the hall), as the road tool does; returns the indices of the pieces it laid (it stops where
+   *  something is in the way). Its ends snap onto building nodes and other roads. */
+  road(pts: [number, number][]): number[];
+  /** Raise a road piece one tier (gravel, then cobbles). */
+  upgradeRoad(idx: number): boolean;
 }
 
 /** Grade the demonstration site above the highest natural river, using the command log's tenths. */

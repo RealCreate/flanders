@@ -114,6 +114,16 @@ before (`HEAD_SCALE`, `HEAD_LIFT`, `TORSO_ROUND`).
   (`grassClear`), and not the felled-forest disc round the hall, which had kept a 150-unit circle bare. The levelled ground under buildings only turns to
   earth where the cut is deep (`terrain.ts`), so a lightly levelled village stays green instead of khaki.
 
+### Phase 10: tower batteries and the showcase's streets
+
+- Tower batteries (`case 3` options 4 and 5 in `buildings.ts`): the platform with the heavy crossbow or the cannon used to hang beside the tower on two short
+  posts that stopped in mid-air. It is now built out from the top of the tower: its floor level with the walkway, its inner edge set into the wall,
+  carried on three rows of stepped stone corbels (stone tiers) or on diagonal timber struts whose feet sit on the tower (wooden tiers), with a breastwork
+  and merlons round it. The weapon stands on the platform and its barrel or bow reaches out over the breastwork.
+- The showcase village has streets (`ModelApi.road`, `upgradeRoad`, laid with the road tool's own `lay_road`): a cobbled high street from the gate to the
+  castle, a cobbled street round the castle, lanes out to the east and west towers, and outside a road from the gate over the drawbridge that forks round
+  the moat towards the farms. Its towers are turned so their batteries face out.
+
 ## Next
 
 Ideas from the survey after Phase 9, roughly by value:

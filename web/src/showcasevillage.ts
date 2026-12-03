@@ -76,8 +76,10 @@ export function buildShowcaseVillage(api: ModelApi, hallIdx = 0): string[] {
   const gate = api.place(GATE, 0, half, 0, 0); if (gate >= 0) { wallPts.push([0, half]); placed.add(GATE); }
   placed.add(WALL);
   // a gun tower in the middle of each bastion, and a crossbow tower at the middle of the north, east and west sides, just inside
-  const bastions = [[half, half], [-half, half], [-half, -half], [half, -half]].map(([x, y]) => api.place(TOWER, x, y, 0, 2));
-  const sideTowers = [[0, -half + 9], [half - 9, 0], [-half + 9, 0]].map(([x, y]) => api.place(TOWER, x, y, 0, 3));
+  // (a tower's battery points along its own +x: turned in eighths so that it faces out, away from the hall)
+  const outward = (x: number, y: number) => (Math.round(Math.atan2(-y, x) / (Math.PI / 4)) + 8) % 8;
+  const bastions = [[half, half], [-half, half], [-half, -half], [half, -half]].map(([x, y]) => api.place(TOWER, x, y, outward(x, y), 2));
+  const sideTowers = [[0, -half + 9], [half - 9, 0], [-half + 9, 0]].map(([x, y]) => api.place(TOWER, x, y, outward(x, y), 3));
   if ([...bastions, ...sideTowers].some(i => i >= 0)) placed.add(TOWER);
   for (const t of [...bastions, ...sideTowers]) if (t >= 0) taken.push([...api.at(t), 4]);
   api.fill();
@@ -87,6 +89,24 @@ export function buildShowcaseVillage(api: ModelApi, hallIdx = 0): string[] {
   bastions.forEach(t => { up(t, 3); api.option(t, TOWER_GUN); api.option(t, 0); });
   sideTowers.forEach(t => { up(t, 3); api.option(t, TOWER_CROSSBOW); api.option(t, 1); });
   api.fill();
+
+  // 1b. the streets, before anything else takes their room: the high street from the gate to the castle's gate, a street round the castle (square, with
+  // rounded corners, clear of the castle's corner towers), and lanes from it out to the east and west towers. The high street and the ring are cobbled.
+  const ringR = 37, bend = 8, ringPts: [number, number][] = [];
+  for (let q = 0; q < 4; q++) {   // corners clockwise from the south-east, each a quarter circle of radius `bend`
+    const [sx, sy] = [[1, 1], [-1, 1], [-1, -1], [1, -1]][q], a0 = (q * Math.PI) / 2;
+    for (let k = 0; k <= 2; k++) { const a = a0 + (k / 2) * (Math.PI / 2); ringPts.push([sx * (ringR - bend) + Math.cos(a) * bend, sy * (ringR - bend) + Math.sin(a) * bend]); }
+  }
+  const south = ringPts.findIndex(([, y]) => y > ringR - 0.5 && y > 0);   // the ring starts and ends where the high street meets it (the middle of the south side)
+  const loop: [number, number][] = [[0, ringR], ...ringPts.slice(south + 1), ...ringPts.slice(0, south + 1), [0, ringR]];
+  const cobble: number[] = [
+    ...api.road([[0, half - 5], [0, ringR + 8], [0, ringR]]),
+    ...api.road(loop.slice(0, 8)), ...api.road(loop.slice(7)),
+  ];
+  api.road([[ringR, 0], [ringR + 8, 1], [half - 15, 0]]); api.road([[-ringR, 0], [-ringR - 8, -1], [-half + 15, 0]]);
+  api.road([[0, ringR], [0, 31]]);   // and on into the castle's gate
+  for (const i of cobble) { api.upgradeRoad(i); api.upgradeRoad(i); }
+  if (cobble.length) placed.add(ROAD);
 
   // 2. inside the walls: the great buildings round the castle, then the workshops and houses in the band between them and the walls
   const keep = put(KEEP, -40, -42, 10); up(keep, 3);
@@ -122,8 +142,11 @@ export function buildShowcaseVillage(api: ModelApi, hallIdx = 0): string[] {
     if (done >= 0) { placed.add(k); taken.push([...api.at(done), 5]); }
   }
   if (api.place(BRIDGE, 40, moatY, 0, 4) >= 0) placed.add(BRIDGE);
-  for (let y = half + 8; y <= moatY - 5; y += 3) api.place(ROAD, 0, y, 2, 1);
-  for (let y = Math.round(bank); y <= bank + 18; y += 3) api.place(ROAD, 0, y, 2, 1);
+  // the road out of the gate to the drawbridge, and on from the far bank: south to the toll post, then curving west and east round the moat towards the farms
+  api.road([[0, half + 6], [0, moatY - 6]]);
+  api.road([[0, Math.round(bank)], [0, bank + 18], [0, bank + 26]]);
+  api.road([[0, bank + 26], [-24, bank + 30], [-60, bank + 24], [-92, bank + 6]]);
+  api.road([[0, bank + 26], [24, bank + 30], [60, bank + 24], [92, bank + 6]]);
   placed.add(ROAD);
   put(TOLL, 8, bank + 12, 4, 6, () => true);
   for (let x = -20; x <= -8; x += 3) api.place(FENCE, x, bank + 6, 0, 1);

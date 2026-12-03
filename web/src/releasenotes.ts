@@ -20,6 +20,8 @@ export const RELEASES: Release[] = [
       'Copper roofs and domes mark the top tier: the cathedral, the hunting manor, the citadel and the university.',
       'Tall grass now grows between the houses of a village, and lightly levelled ground under buildings stays green.',
       'The miniature blur costs about a third of what it did, so it runs on phones too.',
+      'A tower\'s crossbow or cannon stands on a proper platform built out from the top of the tower, on stone corbels or timber struts, instead of hanging in the air beside it.',
+      'The demo village has streets: a cobbled high street to the castle, a street round it, lanes to the towers, and a road out over the drawbridge to the farms.',
       'Snow in winter now also lies on walls and fences, benches and stalls, bridges, rocks, camps and the distant forest.',
       'Lit windows glow candle-orange at night, with a soft halo when Glow is on.',
     ],

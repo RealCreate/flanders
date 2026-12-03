@@ -1938,21 +1938,37 @@ function addOption(b: B, kind: number, bit: number, c: OptionCtx) {
           for (const a of [0.9, 0.9 + Math.PI]) { const x = Math.cos(a) * rho, z = Math.sin(a) * rho; b.cyl(0.3, 0.2, 0.4, m.iron, x, wt, z, 8); b.cone(0.26, 0.55, m.glow, x, wt + 0.4, z, 8); }
         } else { b.cyl(0.35, 0.22, 0.4, m.iron, cx + 1.0, top, cz, 8); b.cone(0.28, 0.6, m.glow, cx + 1.0, top + 0.4, cz, 8); }
       }
-      if (kind === 3 && (bit(4) || bit(5))) {   // a battery: a timber platform on brackets off the walkway, with the heavy crossbow or the cannon on it pointing out
-        const wt = [5.2, 4.6, 7.3, 9.1][b.t], rr = [1.9, 2.3, 2.3, 2.7][b.t], px = rr + 1.0;
-        b.box(2.6, 0.25, 2.6, m.wood, px, wt - 0.25, 0);
-        for (const dz of [-1.0, 1.0]) b.box(0.25, 1.4, 0.25, m.darkwood, px - 0.4, wt - 1.65, dz);
-        for (const dz of [-1.2, 1.2]) b.box(2.6, 0.5, 0.12, m.darkwood, px, wt, dz);   // a low rail either side
-        if (bit(5)) {   // the gun: a carriage and a bronze barrel
-          b.box(1.5, 0.5, 1.0, m.darkwood, px - 0.1, wt, 0);
-          for (const dz of [-0.55, 0.55]) b.box(0.7, 0.7, 0.12, m.iron, px - 0.1, wt, dz);
-          b.logH(2.3, 0.24, m.gold, px + 0.6, wt + 0.72, 0, 'x');
-          b.cyl(0.3, 0.3, 0.1, m.iron, px + 1.75, wt + 0.47, 0, 10);
+      if (kind === 3 && (bit(4) || bit(5))) {
+        // a battery: a platform built out from the top of the tower, its floor level with the walkway and its inner edge set into the wall, carried on
+        // stepped stone corbels (the stone tiers) or on diagonal timber struts (the wooden ones), with a breastwork round it; the heavy crossbow or the
+        // cannon on it points out over the breastwork
+        const wt = [5.2, 4.6, 7.3, 9.1][b.t], wall = [1.45, 2.1, 2.25, 2.65][b.t], stone = b.t >= 2;
+        const depth = 2.3, wide = 2.6, x0 = wall - 0.25, x1 = wall + depth, px = (x0 + x1) / 2, fy = wt - 0.3;
+        b.box(x1 - x0, 0.3, wide, stone ? m.darkstone : m.wood, px, fy, 0);
+        if (stone) {
+          for (const dz of [-0.95, 0, 0.95]) for (let k = 0; k < 3; k++) { const len = (depth - 0.2) * (1 - k / 3) + 0.25; b.box(len, 0.4, 0.42, m.stone, x0 + len / 2, fy - 0.4 * (k + 1), dz); }
+          b.box(0.4, 0.55, wide, m.stone, x1 - 0.2, wt, 0);                                              // the breastwork
+          for (const dz of [-1, 1]) { b.box(depth, 0.55, 0.35, m.stone, wall + depth / 2, wt, dz * (wide / 2 - 0.175)); b.box(0.45, 0.45, 0.55, m.stone, x1 - 0.2, wt + 0.55, dz * 0.95); }   // and its merlons
+        } else {
+          for (const dz of [-1.0, 1.0]) {
+            const ax = b.t === 0 ? 1.15 : 1.8, ay = fy - 1.9, bx = x1 - 0.35, by = fy, len = Math.hypot(bx - ax, by - ay);
+            const strut = b.box(len, 0.2, 0.2, m.darkwood, (ax + bx) / 2, (ay + by) / 2 - 0.1, dz); strut.rotation.z = Math.atan2(by - ay, bx - ax);
+            b.box(0.22, 0.22, 0.3, m.darkwood, ax + 0.05, ay - 0.15, dz);                                 // the strut's foot, pinned to a corner post (the lookout) or to the stone body (the timber fort)
+            b.box(depth, 0.5, 0.12, m.darkwood, wall + depth / 2, wt, dz * (wide / 2 - 0.06));          // side rails
+          }
+          b.box(0.14, 0.7, wide, m.wood, x1 - 0.07, wt, 0);                                              // a plank breastwork at the front
+        }
+        const gx = wall + 0.75;   // the weapon's pivot, on the platform
+        if (bit(5)) {   // the gun: a carriage on two wheels and a bronze barrel run out over the breastwork
+          b.box(1.4, 0.45, 0.9, m.darkwood, gx, wt, 0);
+          for (const dz of [-0.52, 0.52]) b.box(0.66, 0.66, 0.12, m.iron, gx + 0.25, wt, dz);
+          b.logH(2.2, 0.22, m.gold, gx + 0.85, wt + 0.72, 0, 'x');
+          b.cyl(0.27, 0.27, 0.1, m.iron, gx + 1.95, wt + 0.5, 0, 10);
         } else {        // the crossbow: a stand, the stock, the bow across it and a bolt
-          b.cyl(0.18, 0.24, 0.8, m.darkwood, px - 0.2, wt, 0, 8);
-          b.box(1.9, 0.22, 0.3, m.wood, px + 0.2, wt + 0.8, 0);
-          b.logH(2.6, 0.07, m.darkwood, px + 0.95, wt + 0.92, 0, 'z');
-          b.box(1.5, 0.05, 0.05, m.iron, px + 0.45, wt + 1.04, 0);
+          b.cyl(0.18, 0.24, 0.85, m.darkwood, gx, wt, 0, 8);
+          b.box(1.9, 0.22, 0.3, m.wood, gx + 0.4, wt + 0.85, 0);
+          b.logH(2.4, 0.07, m.darkwood, gx + 1.15, wt + 0.97, 0, 'z');
+          b.box(1.5, 0.05, 0.05, m.iron, gx + 0.65, wt + 1.09, 0);
         }
       }
       break;
