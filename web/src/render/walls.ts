@@ -74,6 +74,17 @@ export class Walls {
     });
     const trim = (g: number, other: Node): [number, number] => { const u = axis[g]!, n = nodes[g], sgn = (other.x - n.x) * u[0] + (other.z - n.z) * u[1] >= 0 ? 1 : -1; return [n.x + u[0] * sgn * GATE_TRIM, n.z + u[1] * sgn * GATE_TRIM]; };
 
+    // towers only at ends, corners, junctions and where the wall steps down to a lower tier or off a rampart (on the higher side), and every few pieces along a straight run (a palisade keeps a post at each)
+    const fixed = nodes.map((n, i) => n.kind === WALL && (n.tier === 0 || [...adj[i]].some(j => nodes[j].kind === WALL && (nodes[j].tier < n.tier || ((n.opts & ~nodes[j].opts) & RAMPART) !== 0))));
+    const tower = towerPosts(nodes, adj, fixed, nodes.map(n => n.kind !== WALL));
+    // where a plain piece (no tower to hide the joint) bends, the runs either side are carried on past it until their outer faces meet, so the wall turns
+    // the corner as one piece instead of two straight lengths butted together
+    const bendTan = nodes.map((n, i) => {
+      if (n.kind !== WALL || tower[i] || adj[i].size !== 2) return 0;
+      const [p, q] = [...adj[i]].map(j => nodes[j]), ax = p.x - n.x, az = p.z - n.z, bx = q.x - n.x, bz = q.z - n.z;
+      const c = Math.max(-1, Math.min(1, (ax * bx + az * bz) / ((Math.hypot(ax, az) * Math.hypot(bx, bz)) || 1))), bend = Math.PI - Math.acos(c);
+      return Math.tan(Math.min(bend, 1.4) / 2);
+    });
     this.pending = [];
     const b: Builder[] = [0, 1, 2, 3].map(() => ({ pos: [], uv: [], col: [], ranges: [], cur: [1, 1, 1] }));
     for (const [i, j] of edges) {
@@ -85,6 +96,11 @@ export class Walls {
       const L = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / (L || 1), uz = (bz - az) / (L || 1);
       if (A.kind === GATE) [ax, az] = trim(i, B);
       if (B.kind === GATE) [bx, bz] = trim(j, A);
+      const half = this.thk(Math.min(3, A.kind === GATE ? B.tier : B.kind === GATE ? A.tier : Math.min(A.tier, B.tier))) / 2 * (A.kind === WALL && B.kind === WALL && (A.opts & RAMPART) !== 0 && (B.opts & RAMPART) !== 0 ? RAMPART_WIDE : 1);
+      // the mitre: at a bent plain joint the end is cut on the slant, the outer face carried on and the inner one cut short by half the thickness times
+      // tan(bend / 2), so the faces of the two runs meet; the sign says which side the other run (the inside of the bend) lies on
+      const side = (k: number, from: Node) => { const o = [...adj[k]].map(m => nodes[m]).find(m => m !== (k === i ? B : A)) ?? from; return (-uz * (o.x - from.x) + ux * (o.z - from.z)) >= 0 ? 1 : -1; };
+      const mA = bendTan[i] ? side(i, A) * bendTan[i] * half : 0, mB = bendTan[j] ? -side(j, B) * bendTan[j] * half : 0;
       // the wall beside a gate sets the style of the run
       const t = Math.min(3, A.kind === GATE ? B.tier : B.kind === GATE ? A.tier : Math.min(A.tier, B.tier));
       // the side that faces the village (the town hall), and any open stretch where a stair comes up at either end
@@ -94,12 +110,9 @@ export class Walls {
       if (B.kind === WALL && B.opts & 1) gaps.push([Lr - 1.4, Lr]);
       // a run between two rampart pieces is a rampart; one between a rampart and a plain wall is plain (the rampart's own post makes the step)
       this.wide = A.kind === WALL && B.kind === WALL && (A.opts & RAMPART) !== 0 && (B.opts & RAMPART) !== 0 ? RAMPART_WIDE : 1;
-      if (Math.hypot(bx - ax, bz - az) > 0.4 && (A.kind !== GATE || B.kind !== GATE)) this.segment(b[t], ax, az, bx, bz, t, idx, inner, gaps);
+      if (Math.hypot(bx - ax, bz - az) > 0.4 && (A.kind !== GATE || B.kind !== GATE)) this.segment(b[t], ax, az, bx, bz, t, idx, inner, gaps, mA, mB);
       this.wide = 1;
     }
-    // towers only at ends, corners, junctions, stair heads and changes of style, and every few pieces along a straight run (a palisade keeps a post at each)
-    const fixed = nodes.map((n, i) => n.kind === WALL && (n.tier === 0 || (n.opts & 1) !== 0 || [...adj[i]].some(j => nodes[j].kind === WALL && (nodes[j].tier !== n.tier || ((nodes[j].opts ^ n.opts) & RAMPART) !== 0))));
-    const tower = towerPosts(nodes, adj, fixed, nodes.map(n => n.kind !== WALL));
     nodes.forEach((n, i) => {
       const th = n.tier;
       if (n.kind === FENCE) { if (degree[i] === 0) { const a = n.rot * Math.PI / 4, dx = Math.cos(a) * 1.8, dz = -Math.sin(a) * 1.8; this.fenceRun(b[0], n.x - dx, n.z - dz, n.x + dx, n.z + dz, n.idx); } return; }
@@ -110,7 +123,7 @@ export class Walls {
       if (degree[i] === 0) { const a = n.rot * Math.PI / 4, dx = Math.cos(a) * 2.4, dz = -Math.sin(a) * 2.4; this.segment(b[th], n.x - dx, n.z - dz, n.x + dx, n.z + dz, th, n.idx); }
       const dirs: [number, number][] = [...adj[i]].map(j => { const d = Math.hypot(nodes[j].x - n.x, nodes[j].z - n.z) || 1; return [(nodes[j].x - n.x) / d, (nodes[j].z - n.z) / d] as [number, number]; });
       this.wide = n.kind === WALL && (n.opts & RAMPART) !== 0 ? RAMPART_WIDE : 1;
-      this.post(b[th], n.x, n.z, th, n.idx, dirs, tower[i]);
+      this.post(b[th], n.x, n.z, th, n.idx, dirs, tower[i], bendTan[i] > 0.05);
       this.decorate(b, n, th, dirs, tower[i]);
       this.wide = 1;
     });
@@ -169,11 +182,13 @@ export class Walls {
 
   /** A wall run: a straight wall with a flagstone wall walk along the top and a parapet on each side (low on timber and plain stone, battlemented on the top tier).
    *  `inner` is +1 or -1: the side of the wall that faces the village. `gaps` are stretches of the inner parapet that are left open, where a stair comes up. */
-  private segment(b: Builder, ax: number, az: number, bx: number, bz: number, tier: number, idx: number, inner = 1, gaps: [number, number][] = []) {
+  /** `mA`, `mB`: a mitre at either end: a point `f` of the way across (-1 .. 1) ends at `f * mA` from the start and `L + f * mB` from the end. */
+  private segment(b: Builder, ax: number, az: number, bx: number, bz: number, tier: number, idx: number, inner = 1, gaps: [number, number][] = [], mA = 0, mB = 0) {
     const L = Math.hypot(bx - ax, bz - az); if (L < 0.2) return;
     const ux = (bx - ax) / L, uz = (bz - az) / L, nx = -uz, nz = ux, th = this.thk(tier) / 2, H = HEIGHT[tier], pw = tier === 0 ? 0 : PARA_W;
     const start = b.pos.length / 9;
-    const P = (s: number, side: number) => [ax + ux * s + nx * th * side, az + uz * s + nz * th * side] as const;
+    const W = (s: number, f: number) => s + f * (mA * (1 - s / L) + mB * (s / L));   // (the mitre, spread along the run so the ends come out slanted)
+    const P = (s: number, side: number) => { const w = W(s, side); return [ax + ux * w + nx * th * side, az + uz * w + nz * th * side] as const; };
     const u = (s: number) => (s + idx * 0.37) / TILE;
     const stops: number[] = []; for (let s = 0; s < L - 0.01; s += 1.0) stops.push(s); stops.push(L);
     for (let i = 0; i < stops.length - 1; i++) {
@@ -198,8 +213,9 @@ export class Walls {
         const gm = Math.min(g0, g1) + H - 0.04, ph = PARAPET[tier] + 0.04, off = th - pw / 2;
         if (tier === 3) {   // battlements: a merlon 0.62 long, then an embrasure
           const m0 = s0, m1 = Math.min(s1, s0 + 0.62);
-          this.obox(b, ax + ux * (m0 + m1) / 2 + nx * off * side, az + uz * (m0 + m1) / 2 + nz * off * side, ux, uz, (m1 - m0) / 2, pw / 2, gm, gm + ph + 0.1);
-        } else this.obox(b, ax + ux * (s0 + s1) / 2 + nx * off * side, az + uz * (s0 + s1) / 2 + nz * off * side, ux, uz, (s1 - s0) / 2, pw / 2, gm, gm + ph);
+          const w0 = W(m0, side * off / th), w1 = W(m1, side * off / th);
+          this.obox(b, ax + ux * (w0 + w1) / 2 + nx * off * side, az + uz * (w0 + w1) / 2 + nz * off * side, ux, uz, (w1 - w0) / 2, pw / 2, gm, gm + ph + 0.1);
+        } else { const w0 = W(s0, side * off / th), w1 = W(s1, side * off / th); this.obox(b, ax + ux * (w0 + w1) / 2 + nx * off * side, az + uz * (w0 + w1) / 2 + nz * off * side, ux, uz, (w1 - w0) / 2, pw / 2, gm, gm + ph); }
       }
     }
     for (const s of [0, L]) { // end caps
@@ -245,12 +261,12 @@ export class Walls {
   }
 
   /** A post where wall pieces meet, squared to the wall. As a `tower` (on the stone tiers) it stands higher than the wall walk and has a doorway through it on
-   *  each side the wall runs in, so a guard can walk straight through; otherwise it is only a buttress against both faces, capped below the parapet, and the
+   *  each side the wall runs in, so a guard can walk straight through; otherwise it is only a buttress against both faces (none where the wall bends: the runs are mitred there), capped below the parapet, and the
    *  walk and its battlements run on over it unbroken, as on a real curtain wall between its towers. */
-  private post(b: Builder, x: number, z: number, tier: number, idx: number, dirs: [number, number][] = [], tower = true) {
+  private post(b: Builder, x: number, z: number, tier: number, idx: number, dirs: [number, number][] = [], tower = true, bent = false) {
     const start = b.pos.length / 9, H = HEIGHT[tier], ax: [number, number] = dirs[0] ? [dirs[0][0], dirs[0][1]] : [1, 0];
     if (!tower && tier >= 1) {
-      this.pillar(b, x, z, this.thk(tier) / 2 + 0.2, H - 0.75, tier, true, undefined, ax);
+      if (!bent) this.pillar(b, x, z, this.thk(tier) / 2 + 0.2, H - 0.75, tier, true, undefined, ax);   // (a bent joint is mitred: no buttress, which would stand askew)
       b.ranges.push({ start, end: b.pos.length / 9, idx }); return;
     }
     const w = this.thk(tier) / 2 + 0.28;

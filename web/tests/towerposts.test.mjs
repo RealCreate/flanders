@@ -9,10 +9,10 @@ test('a straight wall has towers at its ends and only every few pieces between',
   const t = run(line(10));
   assert.equal(t[0], true); assert.equal(t[9], true);
   const inner = t.slice(1, 9).filter(Boolean).length;
-  assert.ok(inner >= 1 && inner <= 3, `inner towers ${inner}`);
+  assert.ok(inner >= 1 && inner <= 2, `inner towers ${inner}`);
   for (let i = 0; i < 9; i++) assert.ok(!(t[i] && t[i + 1]) || i === 0 || i === 8, `no two towers side by side at ${i}`);
-  // no gap of more than four pieces without a tower
-  let gap = 0; for (const x of t) { gap = x ? 0 : gap + 1; assert.ok(gap < 4); }
+  // no more than four plain pieces in a row
+  let gap = 0; for (const x of t) { gap = x ? 0 : gap + 1; assert.ok(gap <= 4); }
 });
 
 test('a corner keeps its tower, and a short run needs none between', () => {
@@ -22,12 +22,38 @@ test('a corner keeps its tower, and a short run needs none between', () => {
   assert.equal(t[1], false);
 });
 
-test('fixed posts (a stair head) are towers, and a closed ring of straight pieces still gets towers', () => {
+test('fixed posts (a step down) are towers, and a closed ring of straight pieces still gets towers', () => {
   const nodes = line(7), { adj } = linkWalls(nodes);
   const fixed = nodes.map((_, i) => i === 3);
   assert.equal(towerPosts(nodes, adj, fixed, nodes.map(() => false))[3], true);
   // a large circle: every bend is under 20 degrees, so towers come from the spacing alone
   const ring = Array.from({ length: 24 }, (_, i) => ({ x: Math.cos(i / 24 * Math.PI * 2) * 19, z: Math.sin(i / 24 * Math.PI * 2) * 19, kind: 2 }));
   const r = run(ring), n = r.filter(Boolean).length;
-  assert.ok(n >= 6 && n <= 10, `ring towers ${n}`);
+  assert.ok(n >= 4 && n <= 7, `ring towers ${n}`);
+});
+
+test('a corner rounded over several pieces gets one tower, not one at each', () => {
+  // a straight run, a quarter turn over four pieces (each bending 22.5..30 degrees), then another straight run
+  const pts = [];
+  for (let i = 0; i < 6; i++) pts.push([i * 5, 0]);
+  let x = 25, z = 0, a = 0;
+  for (let k = 0; k < 4; k++) { a += Math.PI / 2 / 4; x += Math.cos(a) * 5; z += Math.sin(a) * 5; pts.push([x, z]); }
+  for (let i = 1; i <= 5; i++) pts.push([x, z + i * 5]);
+  const nodes = pts.map(([x, z]) => ({ x, z, kind: 2 })), { adj } = linkWalls(nodes);
+  const t = towerPosts(nodes, adj, nodes.map(() => false), nodes.map(() => false));
+  const bendTowers = t.slice(5, 10).filter(Boolean).length;
+  assert.ok(bendTowers >= 1 && bendTowers <= 2, `towers round the bend: ${bendTowers}`);
+  for (let i = 1; i + 1 < t.length - 1; i++) assert.ok(!(t[i] && t[i + 1]), `neighbouring towers at ${i}`);
+});
+
+test('a square corner keeps its tower and its neighbours stay plain', () => {
+  const nodes = [...line(5), ...Array.from({ length: 4 }, (_, i) => ({ x: 20, z: (i + 1) * 5, kind: 2 }))], { adj } = linkWalls(nodes);
+  const t = towerPosts(nodes, adj, nodes.map(() => false), nodes.map(() => false));
+  assert.equal(t[4], true); assert.equal(t[3], false); assert.equal(t[5], false);
+});
+
+test('the piece beside a gate stays plain: the gate ends the run', () => {
+  const nodes = [...line(4), { x: 22, z: 0, kind: 22 }, ...Array.from({ length: 4 }, (_, i) => ({ x: 29 + i * 5, z: 0, kind: 2 }))], { adj } = linkWalls(nodes);
+  const t = towerPosts(nodes, adj, nodes.map(() => false), nodes.map(n => n.kind !== 2));
+  assert.equal(t[3], false); assert.equal(t[5], false); assert.equal(t[4], false);
 });

@@ -27,32 +27,47 @@ export function linkWalls(nodes: LinkNode[]) {
   return { edges, adj, degree };
 }
 
-/** Which wall posts stand up as towers, the way a real curtain wall has them: at every end, corner and junction (and wherever `fixed` says, such as a stair
- *  head), and along a straight run only every `every` pieces or so, spaced evenly, with plain wall walk between. `fixed[i]` false with a degree other than 2
- *  still makes a tower; `skip[i]` (gates, fences) are never towers here and break a run. */
-export function towerPosts(nodes: LinkNode[], adj: Set<number>[], fixed: boolean[], skip: boolean[], every = 3): boolean[] {
-  const n = nodes.length, tower = new Array<boolean>(n).fill(false), straight = new Array<boolean>(n).fill(false);
+/** Which wall posts stand up as towers, the way a real curtain wall has them: at every end and junction (and wherever `fixed` says, such as a step down to a lower wall),
+ *  at the sharpest bend of a sharp corner (a corner rounded over several pieces gets one tower at most, not one at each), and along a run only every `every` pieces or
+ *  so, spaced evenly, with plain wall walk between. Two towers never stand on neighbouring pieces unless both are ends, junctions or fixed. `skip[i]`
+ *  (gates, fences) are never towers here and break a run. */
+export function towerPosts(nodes: LinkNode[], adj: Set<number>[], fixed: boolean[], skip: boolean[], every = 4): boolean[] {
+  const n = nodes.length, tower = new Array<boolean>(n).fill(false), free = new Array<boolean>(n).fill(false), bend = new Array<number>(n).fill(0);
   for (let i = 0; i < n; i++) {
     if (skip[i]) continue;
     const nb = [...adj[i]];
-    if (fixed[i] || nb.length !== 2 || nb.some(j => skip[j])) { tower[i] = true; continue; }
+    if (fixed[i] || nb.length !== 2) { tower[i] = true; continue; }   // (a gate ends a run as a tower does: the piece beside it stays plain)
     const a = nodes[nb[0]], b = nodes[nb[1]], p = nodes[i];
     const ax = a.x - p.x, az = a.z - p.z, bx = b.x - p.x, bz = b.z - p.z;
-    const cos = (ax * bx + az * bz) / ((Math.hypot(ax, az) * Math.hypot(bx, bz)) || 1);
-    if (cos > -0.94) tower[i] = true; else straight[i] = true;   // bent by more than about 20 degrees: a corner
+    bend[i] = Math.PI - Math.acos(Math.max(-1, Math.min(1, (ax * bx + az * bz) / ((Math.hypot(ax, az) * Math.hypot(bx, bz)) || 1))));
+    free[i] = true;
   }
-  // walk each straight run between two towers (or round a closed ring of straight pieces) and raise towers evenly along it
+  // walk each run of free pieces between two towers (or round a closed ring of them)
   const seen = new Array<boolean>(n).fill(false);
   const runFrom = (start: number, prev: number): number[] => {
     const run: number[] = []; let c = start, p = prev;
-    while (straight[c] && !seen[c]) { seen[c] = true; run.push(c); const nx = [...adj[c]].find(j => j !== p)!; p = c; c = nx; }
+    while (free[c] && !seen[c]) { seen[c] = true; run.push(c); const nx = [...adj[c]].find(j => j !== p)!; p = c; c = nx; }
     return run;
   };
+  const CORNER = 1.0;   // (a bend of about 57 degrees or more: a curve of gentler bends, like a round bastion, is one sweep of wall)
   const place = (run: number[], closed: boolean) => {
-    const segs = run.length + (closed ? 0 : 1), m = Math.max(closed ? 1 : 0, Math.round(segs / every) - (closed ? 0 : 1));
-    for (let q = 1; q <= m; q++) { const k = closed ? Math.round(segs * (q - 1) / m) : Math.round(segs * q / (m + 1)) - 1; if (k >= 0 && k < run.length) tower[run[k]] = true; }
+    const len = run.length, chosen: number[] = closed ? [] : [-1, len];   // (an open run's ends are towers already)
+    const dist = (a: number, b: number) => { const d = Math.abs(a - b); return closed ? Math.min(d, len - d) : d; };
+    // corners first, the sharpest first, each clear of the other towers: a square corner by two pieces, a gentler one by three
+    const order = run.map((_, k) => k).filter(k => bend[run[k]] > CORNER).sort((a, b) => bend[run[b]] - bend[run[a]]);
+    for (const k of order) { const room = bend[run[k]] > 1.2 ? 2 : 3; if (chosen.every(c => dist(c, k) >= room)) chosen.push(k); }
+    if (closed && !chosen.length) chosen.push(0);
+    // then fill the long stretches between them evenly
+    const sorted = [...chosen].sort((a, b) => a - b), gaps: [number, number][] = [];
+    for (let q = 0; q + 1 < sorted.length; q++) gaps.push([sorted[q], sorted[q + 1]]);
+    if (closed) gaps.push([sorted[sorted.length - 1], sorted[0] + len]);
+    for (const [a, b] of gaps) {
+      const segs = b - a, m = Math.ceil(segs / (every + 1)) - 1;   // (no stretch longer than `every` + 1 pieces)
+      for (let q = 1; q <= m; q++) chosen.push((a + Math.round(segs * q / (m + 1))) % len);
+    }
+    for (const k of chosen) if (k >= 0 && k < len) tower[run[k]] = true;
   };
-  for (let i = 0; i < n; i++) if (tower[i]) for (const j of adj[i]) if (straight[j] && !seen[j]) place(runFrom(j, i), false);
-  for (let i = 0; i < n; i++) if (straight[i] && !seen[i]) place(runFrom(i, [...adj[i]][0]), true);
+  for (let i = 0; i < n; i++) if (tower[i] || skip[i]) for (const j of adj[i]) if (free[j] && !seen[j]) place(runFrom(j, i), false);
+  for (let i = 0; i < n; i++) if (free[i] && !seen[i]) place(runFrom(i, [...adj[i]][0]), true);
   return tower;
 }
