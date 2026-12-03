@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { addSnow } from './snow';
 import type { Camp } from '../camplayout';
 
 /** What an army pitches where it has stopped (see camplayout.ts for where): little tents grouped round fires, a fence of spiked logs, and a watering trough. Geometry and cloth are shared by every camp;
@@ -32,6 +33,7 @@ const MAT = {
   water: new THREE.MeshStandardMaterial({ color: 0x3f8fd0, emissive: 0x0e3454, roughness: 0.15, metalness: 0.1 }),
   hay: new THREE.MeshStandardMaterial({ color: 0xc9b25a, roughness: 1, flatShading: true }),
 };
+for (const m of [MAT.canvas, MAT.wood, MAT.log, MAT.barrel, MAT.crate, MAT.stone, MAT.hay]) addSnow(m);   // snow on the tents, logs and stores in winter
 const MAX_LOGS = 170;
 const RISE = 0.7;   // seconds a part takes to come up
 

@@ -4544,7 +4544,7 @@ const drawScene = () => { if (post.active) post.render(); else renderer.render(s
 function applySettings(s: Settings) {
   renderer.setPixelRatio(pixelRatio(devicePixelRatio, resScale));
   atmo.setShadows(s.shadows);
-  post.configure({ ambientOcclusion: s.ambientOcclusion, glow: s.glow });
+  post.configure({ ambientOcclusion: s.ambientOcclusion, glow: s.glow, miniature: s.miniature });
   forest.drawDistance = s.drawDistance; forest.detail = s.treeDetail; forest.thin = s.thinTrees; terrain.coarse = s.thinTrees; forest.group.visible = s.trees && !showroom;
   atmo.invalidateShadows();
   for (const wm of [terrain.water.material as THREE.MeshPhysicalMaterial, terrain.riverMaterial]) { const gloss = s.waterFx ? 1 : 0; if (wm.clearcoat !== gloss) { wm.clearcoat = gloss; wm.envMapIntensity = s.waterFx ? 1.8 : 0.6; wm.needsUpdate = true; } }
@@ -4721,7 +4721,7 @@ function frame(now: number) {
   { // the time of day: the light follows the village clock, smoothly between ticks
     const ph = dayPhase(Number(lv.world.tick()) + (replay ? 0 : Math.min(acc, 1)));
     snowUniform.value = snowOverride ?? snowCover(Number(lv.world.tick()));   // snow in winter (render/snow.ts)
-    if (Math.abs(ph - lastPhase) > 0.0008 || lastPhase < 0) { lastPhase = ph; atmo.setClock(ph); forest.setLight(atmo.lightDirection, atmo.sun, atmo.hemi); setNightLight(atmo.night); for (const v of all) v.props.setNight(atmo.night); }
+    if (Math.abs(ph - lastPhase) > 0.0008 || lastPhase < 0) { lastPhase = ph; atmo.setClock(ph); forest.setLight(atmo.lightDirection, atmo.sun, atmo.hemi); setNightLight(atmo.night); post.setNight(atmo.night); for (const v of all) v.props.setNight(atmo.night); }
   }
   lightLamps(all, now);
   for (const v of all) v.people.group.visible = v.army.group.visible = drawCrowd;

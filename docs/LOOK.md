@@ -55,8 +55,10 @@ proxies. `tests/chamfer.test.mjs` checks the shape is closed, wound outwards, th
 baked shade of eaves and corners shows through. One shared uniform says how much (`snowCover(tick)`): it settles over the first day and a half of winter and
 melts over the last two days and the first day of spring. Added to every opaque, non-glowing building material (in `B.add` and the shared set), the terrain and
 the near tree crowns. Clones of a snowy material (colour variants, roof palettes, merged batches) keep the patch (`keepSnow`). `tests/snow.test.mjs` checks the
-timing; `node tools/lookshots.mjs <dir> --winter` shoots full snow (`__game.setSnow`). Not snowy yet: fences and walls drawn by the Walls mesh, distant tree
-crowns (lit per vertex), and the building test hall's platform.
+timing; `node tools/lookshots.mjs <dir> --winter` shoots full snow (`__game.setSnow`). Since Phase 8 the walls, fences and gates (the Walls mesh copies the
+patches onto its double-sided clones), the scenery (benches, stalls, carts, crates: `props.ts`), bridges and spans, planted trees, rocks and clay hills, the
+camps and army camps and the tunnel mouths take snow too, and the distant tree crowns get a cheap per-vertex version (the upper side of the crown whitens,
+patchy from tree to tree). The test hall's floor is grass and takes snow like the rest.
 
 **Phase 6: villagers.** In `src/render/crowd.ts`: a head 1.38 times bigger (raised a little off the collar), hats and helmets grown to fit, a torso 12%
 rounder, and the same for the distant two-part figures. Only the part shapes changed: joints, gait, poses and the hats, tools and shields hung on them are as
@@ -79,10 +81,23 @@ before (`HEAD_SCALE`, `HEAD_LIFT`, `TORSO_ROUND`).
   shared set (`m.copper`) ready for Phase 8. Colour variants of a patched material now keep the patch (`variantOf` copies `onBeforeCompile`). Tall grass is
   off while the building test hall is open (it grew through the platform).
 
+**Phase 8: the concept-sheet items.**
+- Weigh house (the market's design option, `case 28` in `buildings.ts`), one look per market tier: a wooden frame in the open with the scale hung from its
+  beam; a covered stone yard on four pillars under tile; and a stone merchant's house under a copper roof with a copper-capped turret and the public scale
+  in front under a copper pent roof. The copper is the verdigris painter, muted to a grey-teal so it does not out-shout the roofs round it. Burlap sacks
+  (`SACK`) wait by the scale.
+- Peddlers and goods (`props.ts`): a mule (`mule`), a two-wheeled peddler's cart under a hooped canvas cover with the mule in the shafts (`peddlerCart`) and
+  goods piles of sacks, crates, a barrel and a basket of apples (`goodsPile`). A goods pile stands by every market and a peddler's cart by a grown one; the
+  square in front of a hall of the third tier or better gets one of each. Signposts were already there (`signpost`, by the square).
+- Miniature blur (`post.ts`, Settings → Display → Image → Miniature blur): a tilt-shift pass, sharp across the middle and softer to the top and bottom edge,
+  as in a photo of a model village. Off by default and on no preset; it turns the image chain on by itself.
+- Night light: window glass glows candle-orange (`WINDOW_LIGHT`, `WINDOW_GLOW` in `buildings.ts`) instead of cream, and the glow's threshold drops after
+  dark (`PostChain.setNight`: from 3.2 by day, where only sun on snow passes, to 1.1 at night), so lit windows and lanterns get a soft halo.
+- Copper as the top tier's mark: the palace's corner pavilions wear copper cupolas (the slate roofs stay slate).
+- Fix: the bump on grass-shaded lawns in building models could give a NaN normal on a pixel seen edge-on (three's `perturbNormalArb` divides by a zero
+  determinant there), and the glow smeared that pixel into a white cloud over the castle. `patchGround` now keeps the surface's own normal in that case.
+
 ## Next
 
-**Phase 8: new items from the concept sheets.** A three-tier weigh house (wooden scale frame → covered stone yard → stone merchant's house with copper roofs),
-peddler carts with a mule, signposts and goods piles. The two painters they need, copper verdigris and striped canvas, now exist (Phase 7); the copper roof is
-a good top-tier marker elsewhere too.
-
-**Later, optional:** a miniature-style blur at the screen edges (a tilt-shift pass in `post.ts`, off by default), and window glow tuned with the bloom at night.
+Nothing is left from the plan above. Ideas for later: copper on other top-tier buildings, and a cheaper
+half-resolution version of the miniature blur for phones.

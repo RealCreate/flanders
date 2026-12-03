@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { addSnow } from './snow';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Terrain } from './terrain';
 import { planSpan } from './spanplan';
@@ -9,7 +10,7 @@ const S = 10;   // World.bridge_spans_flat stride: [index, x, y, angle, length, 
  *  tiers, stone for the later ones. The plan of boxes comes from spanplan.ts; this draws it and answers clicks. */
 export class Spans {
   group = new THREE.Group();
-  private mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ roughness: 0.92, vertexColors: true }));
+  private mesh = new THREE.Mesh(new THREE.BufferGeometry(), addSnow(new THREE.MeshStandardMaterial({ roughness: 0.92, vertexColors: true })));
   private ranges: { start: number; end: number; idx: number }[] = [];
   private sig = '';
 

@@ -50,9 +50,9 @@ const VERT = `
 
 type Patched = THREE.Material & { userData: { snowy?: boolean } };
 /** Add the snow to a material, after whatever shader patch it already has. Safe to call twice (the second does nothing). */
-export function addSnow(mat: THREE.Material) {
-  const m = mat as Patched;
-  if (m.userData.snowy) return;
+export function addSnow<T extends THREE.Material>(mat: T): T {
+  const m = mat as unknown as Patched;
+  if (m.userData.snowy) return mat;
   m.userData.snowy = true;
   const before = m.onBeforeCompile, key = m.customProgramCacheKey();
   m.onBeforeCompile = (sh, renderer) => {
@@ -64,6 +64,7 @@ export function addSnow(mat: THREE.Material) {
   // three caches compiled shaders by this key: it must tell apart every combination of the earlier patch with the snow
   m.customProgramCacheKey = () => key + '|snow';
   m.needsUpdate = true;
+  return mat;
 }
 
 /** A material cloned from a snowy one has lost the patch (clone does not copy it): give it the same. */

@@ -425,7 +425,7 @@ export const PAINTERS: Record<string, () => Painted> = {
   canvasBlue: () => { const p = new Paint(256, 29); canvasPaint(p, [48, 100, 164], [236, 226, 200], 8); mottle(p, 0.1, 119); return finish(p, 'canvasBlue', 3); },
   canvasGreen: () => { const p = new Paint(256, 30); canvasPaint(p, [76, 134, 60], [236, 226, 200], 8); mottle(p, 0.1, 120); return finish(p, 'canvasGreen', 3); },
   canvasGold: () => { const p = new Paint(256, 31); canvasPaint(p, [214, 160, 48], [240, 232, 210], 8); mottle(p, 0.1, 121); return finish(p, 'canvasGold', 3); },
-  copper: () => { const p = new Paint(SIZE, 32); copperPaint(p, [86, 152, 132], [150, 96, 56], 5); mottle(p, 0.18, 122); return finish(p, 'copper', 6); },
+  copper: () => { const p = new Paint(SIZE, 32); copperPaint(p, [74, 124, 112], [138, 90, 54], 5); mottle(p, 0.18, 122); return finish(p, 'copper', 6); },
   // half-timbered panel: oak frame, middle post and two braces over plaster infill (one panel per tile, as before)
   timber: () => {
     const p = new Paint(SIZE, 23), s = p.s, oak: RGB = [84, 58, 36], fw = s * 0.045, pw = s * 0.03, bw = s * 0.026;

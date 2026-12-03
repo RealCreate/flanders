@@ -8,9 +8,15 @@ export const RELEASES: Release[] = [
     added: [
       'Paint Ground (Build, Land): give your land another surface: lush grass, dry meadow, packed earth, gravel, sand, a flower meadow, forest floor or mud. Paint with a brush, or choose Area and drag a rectangle from one corner to the other: it is fitted to the box you drag, square to your view. Wipe brings back the natural ground. It is free and other players see it.',
       'Tall grass: clumps of blades sway in the meadows round the camera (on the High and Medium display presets). They keep off roads, buildings, fields and painted bare ground, and a painted dry meadow grows them tall and straw-coloured.',
+      'Peddlers come to market: a mule and its covered cart stand by a grown market and on the square of a third-tier hall, with piles of sacks, crates and apples beside them.',
+      'Miniature blur (Settings, Display, Image): blurs the top and bottom of the picture, as in a photo of a model village. Off by default.',
     ],
     changed: [
       'The camera tilts much lower, down to eye height: tilt towards the horizon (right-drag, or the tilt keys) and zoom in to walk the streets and look out over the land.',
+      'The market\'s weigh house grows with the market: a wooden frame in the open, then a covered stone yard, then a stone merchant\'s house under a green copper roof.',
+      'Market awnings are striped canvas; lawns and gardens inside buildings are real grass; the palace\'s corner towers wear copper cupolas.',
+      'Snow in winter now also lies on walls and fences, benches and stalls, bridges, rocks, camps and the distant forest.',
+      'Lit windows glow candle-orange at night, with a soft halo when Glow is on.',
     ],
     fixed: [],
   },

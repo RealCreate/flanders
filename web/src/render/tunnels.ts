@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { addSnow } from './snow';
 import type { Terrain } from './terrain';
 
 /** Tunnels bored through the mountain ridges: a stone portal at each end, a dark opening and a short paved approach. The way between the portals is
@@ -11,6 +12,7 @@ export class Tunnels {
   constructor(private terrain: Terrain, flat: ArrayLike<number>) {
     for (let i = 0; i + 3 < flat.length; i += 4) this.list.push([flat[i], flat[i + 1], flat[i + 2], flat[i + 3]]);
     const stone = new THREE.MeshStandardMaterial({ color: 0x8c877d, roughness: 1 }), dark = new THREE.MeshStandardMaterial({ color: 0x050403, roughness: 1 }), wood = new THREE.MeshStandardMaterial({ color: 0x5a4028, roughness: 0.9 }), road = new THREE.MeshStandardMaterial({ color: 0x8f7d62, roughness: 1 });
+    addSnow(stone); addSnow(wood);
     for (const [x0, z0, x1, z1] of this.list) {
       const dx = x1 - x0, dz = z1 - z0, l = Math.hypot(dx, dz) || 1, ux = dx / l, uz = dz / l;
       this.portal(x0, z0, -ux, -uz, stone, dark, wood, road);   // faces away from the tunnel, so out along the way in

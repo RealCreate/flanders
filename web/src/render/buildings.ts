@@ -78,7 +78,7 @@ function makeMats() {
     thatch: pt('thatch', { normalScale: new THREE.Vector2(0.75, 0.75) }),
     tile: pt('tile'),
     slate: pt('slate'),
-    copper: pt('copper', { roughness: 0.6, metalness: 0.15 }),
+    copper: pt('copper', { roughness: 0.72, metalness: 0.1 }),
     canvas: (['canvasRed', 'canvasBlue', 'canvasGreen', 'canvasGold'] as const).map(n => pt(n, { roughness: 0.95, side: THREE.DoubleSide })),
     trampled: std(grainTile([96, 75, 56], (_u, _v, wear, grit) => 0.96 + 0.62 * wear + 0.25 * grit)),
     wallow: std(grainTile([85, 68, 54], (u, v, wear, grit) => 0.97 + 0.43 * wear + 0.10 * grit + 0.05 * wave(u * 2 - v * 3)), { roughness: 0.67 }),
@@ -112,6 +112,8 @@ function makeMats() {
 const M = () => (_m ??= withSnow(makeMats()));
 /** The shared materials take snow in winter too (walls and fences draw with them without passing through `B.add`). */
 function withSnow<T extends Record<string, THREE.Material | THREE.Material[]>>(mats: T): T { for (const m of Object.values(mats)) snowOn(m); return mats; }
+/** Burlap sacks (the market's weigh house, goods piles). */
+const SACK = new THREE.MeshStandardMaterial({ color: 0xb39a6c, roughness: 1, flatShading: true });
 /** Wall materials by tier: palisade, timber, stone, battlemented stone. */
 /** Kinds drawn by something else (walls, fences and gates by the Walls mesh, moats by the terrain): an empty placeholder keeps the indices lined up. */
 const PLAIN = new Set([2, 21, 22, 24, 32, 33, 34, 37, 38]);
@@ -277,16 +279,18 @@ const variantCache = new Map<string, THREE.Material>();
 const glows = (m: THREE.Mesh) => ((m.material as THREE.MeshStandardMaterial).emissiveIntensity ?? 0) >= 1.5;
 const glassVariants: THREE.MeshStandardMaterial[] = [];
 let nightLevel = 0;
+/** Lamplight in the windows: candle-orange rather than white, and bright enough at night that the glow (post.ts, whose threshold drops after dark) haloes it. */
+const WINDOW_LIGHT = [1, 0.6, 0.24] as const, WINDOW_GLOW = 2.3;
 /** At night the windows glow a warm yellow: the glass material and its per-building colour variants. `n` is 0 by day, 1 at night. */
 export function setNightLight(n: number) {
   nightLevel = n;
-  for (const g of [M().glass as THREE.MeshStandardMaterial, ...glassVariants]) { g.emissive.setRGB(1, 0.72, 0.35); g.emissiveIntensity = n * 1.7; }
+  for (const g of [M().glass as THREE.MeshStandardMaterial, ...glassVariants]) { g.emissive.setRGB(...WINDOW_LIGHT); g.emissiveIntensity = n * WINDOW_GLOW; }
 }
 function variantOf(mat: THREE.Material, v: number): THREE.Material {
   const key = mat.uuid + ':' + v; let c = variantCache.get(key);
   if (!c) {
     c = mat.clone(); c.onBeforeCompile = mat.onBeforeCompile; c.customProgramCacheKey = mat.customProgramCacheKey; keepSnow(mat, c); const sm = c as THREE.MeshStandardMaterial;   // (a clone loses a shader patch: the painted ground of lawns, the snow)
-    if (mat === M().glass && v !== -1) { glassVariants.push(sm); sm.emissive.setRGB(1, 0.72, 0.35); sm.emissiveIntensity = nightLevel * 1.7; }
+    if (mat === M().glass && v !== -1) { glassVariants.push(sm); sm.emissive.setRGB(...WINDOW_LIGHT); sm.emissiveIntensity = nightLevel * WINDOW_GLOW; }
     if (v === -1) { sm.color.multiplyScalar(0.22); sm.roughness = 1; if (sm.emissive) sm.emissive.setHex(0x1a0600); }
     else { const shade = 0.88 + v * 0.07; sm.color.multiplyScalar(shade); sm.color.offsetHSL((v - 1.5) * 0.012, 0, 0); }
     variantCache.set(key, c);
@@ -821,9 +825,9 @@ const townhall: Model = b => {
     b.box(4.4, 0.4, 2.0, m.stoneMat, 0, 4.2, -6.3); b.box(4.4, 0.7, 0.1, m.iron, 0, 4.6, -5.35);
     for (const sx of [-1, 1]) for (const z of [-9.5, -6.5, -3.5, -0.5]) for (const y of [1.6, 3.8]) b.window(sx * 9.76, y, z, -sx * Math.PI / 2, 0.55, 1.0);
     for (const x of [-12, -8, 8, 12]) { b.window(x, 2.2, -11.14, 0, 0.55, 1.3); b.window(x, 5.2, -11.14, 0, 0.5, 1.0); }
-    // corner pavilions topped with cupolas (Blenheim's four towers)
+    // corner pavilions topped with copper cupolas (Blenheim's four towers)
     for (const sx of [-1, 1]) {
-      b.box(5.2, 11.5, 5.2, m.stoneMat, sx * 14.9, 0, -14.2); b.box(5.8, 0.5, 5.8, m.darkstone, sx * 14.9, 11.5, -14.2); b.cyl(1.1, 1.3, 1.8, m.stone, sx * 14.9, 12.0, -14.2, 10); b.cone(1.5, 2.4, m.slate, sx * 14.9, 13.8, -14.2, 10); b.sphere(0.3, m.gold, sx * 14.9, 16.4, -14.2); b.flag(sx * 14.9, 16.6, -14.2, 2.4, 1.3);
+      b.box(5.2, 11.5, 5.2, m.stoneMat, sx * 14.9, 0, -14.2); b.box(5.8, 0.5, 5.8, m.darkstone, sx * 14.9, 11.5, -14.2); b.cyl(1.1, 1.3, 1.8, m.stone, sx * 14.9, 12.0, -14.2, 10); b.cone(1.5, 2.4, m.copper, sx * 14.9, 13.8, -14.2, 10);   /* copper cupolas gone green: the top tier's mark (painted.ts) */ b.sphere(0.3, m.gold, sx * 14.9, 16.4, -14.2); b.flag(sx * 14.9, 16.6, -14.2, 2.4, 1.3);
       for (const y of [3.0, 6.0, 9.0]) b.window(sx * 14.9, y, -11.54, 0, 0.6, 1.2);
     }
     // the donjon: a tall square tower rising out of the back range, with corner turrets and a spire
@@ -2022,13 +2026,52 @@ function addOption(b: B, kind: number, bit: number, c: OptionCtx) {
       if (has(3)) for (const [x, z] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) for (const s of [-1, 1]) { const px = x ? x * 5.3 : s * 1.5, pz = z ? z * 5.3 : s * 1.5; b.cyl(0.05, 0.06, 1.5, m.darkwood, px, 0.8, pz, 6); b.box(0.24, 0.3, 0.24, m.glow, px, 2.3, pz); b.pyramid(0.34, 0.34, 0.2, m.iron, px, 2.6, pz); }
       break;
     }
-    case 28: // market: the four common options, then (second tier) a weigh house, striped canopies, a market cross and a guild sign
+    case 28: { // market: the four common options, then (second tier) a weigh house, striped canopies, a market cross and a guild sign
+      /** A balance: a beam on a post with a pan hung from each end, and sacks waiting to be weighed. */
+      const balance = (x: number, y: number, z: number, frame: THREE.Material) => {
+        b.cyl(0.06, 0.07, 1.6, frame, x, y, z, 6); b.box(1.25, 0.07, 0.07, m.iron, x, y + 1.6, z); b.box(0.12, 0.16, 0.12, m.iron, x, y + 1.55, z);
+        for (const dx of [-0.58, 0.58]) { b.box(0.02, 0.45, 0.02, m.iron, x + dx, y + 1.15, z); b.cyl(0.23, 0.18, 0.06, m.iron, x + dx, y + 1.1, z, 10); }
+        b.sphere(0.16, SACK, x - 0.58, y + 1.26, z);   // a sack in one pan
+      };
+      const sacks = (x: number, z: number) => { for (const [dx, dz, s] of [[0, 0, 1], [0.46, 0.1, 0.9], [0.2, 0.44, 0.85], [0.22, 0.18, 0.8]]) b.sphere(0.27 * s, SACK, x + dx, dz === 0.18 ? 0.5 : 0.22 * s, z + dz).scale.set(1, 0.85, 1); };   // plump burlap sacks, one on top
+      // the weigh house grows with the market: a wooden frame in the open, then a covered stone yard on pillars, then a stone merchant's house under copper
+      const weighHouse = () => {
+        if (c.tier >= 3) {
+          const p = spot(3.4, 3.4, 4.8); if (!p) return; const [x, z] = p;
+          b.box(3.2, 0.25, 2.4, m.stone, x, 0, z - 0.4);
+          b.box(3.0, 2.7, 2.2, m.stone, x, 0.25, z - 0.4);
+          b.gable(3.0, 2.2, 1.25, m.copper, x, 2.95, z - 0.4, 0.3);   // copper sheet roof, gone green (painted.ts)
+          for (const dx of [-0.85, 0.85]) { b.box(0.62, 0.9, 0.08, m.darkwood, x + dx, 1.4, z + 0.72); b.box(0.5, 0.75, 0.04, m.glass, x + dx, 1.48, z + 0.75); }
+          b.box(0.8, 1.3, 0.08, m.door, x, 0.25, z + 0.72); b.box(1.0, 0.16, 0.14, m.stone, x, 1.55, z + 0.74);
+          // a little clock turret on the ridge, capped in copper
+          b.box(0.55, 0.6, 0.55, m.stone, x, 3.75, z - 0.4); b.pyramid(0.8, 0.8, 0.7, m.copper, x, 4.35, z - 0.4); b.sphere(0.08, m.gold, x, 5.1, z - 0.4);
+          // the public scale in front under a copper pent roof on two posts
+          for (const dx of [-1.2, 1.2]) b.cyl(0.07, 0.08, 2.3, m.darkwood, x + dx, 0, z + 1.55, 6);
+          b.box(2.7, 0.08, 1.0, m.copper, x, 2.35, z + 1.15).rotation.x = 0.28;
+          balance(x - 0.3, 0, z + 1.2, m.darkwood); sacks(x + 0.75, z + 1.0);
+        } else if (c.tier === 2) {
+          const p = spot(3.0, 2.6, 3.6); if (!p) return; const [x, z] = p;
+          b.box(2.8, 0.25, 2.2, m.stone, x, 0, z);   // a stone floor, open on every side
+          for (const dx of [-1.15, 1.15]) for (const dz of [-0.85, 0.85]) { b.box(0.32, 2.2, 0.32, m.stone, x + dx, 0.25, z + dz); b.box(0.42, 0.16, 0.42, m.stone, x + dx, 2.4, z + dz); }
+          b.box(2.75, 0.18, 2.1, m.darkwood, x, 2.56, z);
+          b.gable(2.8, 2.2, 1.0, m.tile, x, 2.74, z, 0.3);
+          balance(x - 0.35, 0.25, z, m.darkwood); sacks(x + 0.6, z - 0.4);
+        } else {
+          const p = spot(2.2, 1.6, 2.4); if (!p) return; const [x, z] = p;   // a wooden frame in the open: two posts, a beam, the scale hung from it
+          for (const dx of [-0.9, 0.9]) b.box(0.16, 2.1, 0.16, m.wood, x + dx, 0, z);
+          b.box(2.1, 0.16, 0.18, m.wood, x, 2.1, z);
+          for (const dx of [-0.58, 0.58]) { b.box(0.02, 0.75, 0.02, m.iron, x + dx, 1.42, z); b.cyl(0.23, 0.18, 0.06, m.iron, x + dx, 1.4, z, 10); }
+          b.box(1.25, 0.07, 0.07, m.iron, x, 1.95, z); b.box(0.02, 0.14, 0.02, m.iron, x, 2.0, z);
+          sacks(x + 0.3, z + 0.7);
+        }
+      };
       if (bit < 4) generic(bit);
-      if (has(4)) { const p = spot(2.4, 1.9, 2.8); if (p) { b.box(2.2, 1.5, 1.7, m.plaster, p[0], 0, p[1]); b.gable(2.4, 1.9, 0.9, m.tile, p[0], 1.5, p[1], 0.25); b.cyl(0.05, 0.05, 1.6, m.darkwood, p[0], 0, p[1] + 1.05, 6); b.box(1.2, 0.07, 0.07, m.iron, p[0], 1.6, p[1] + 1.05); for (const dx of [-0.55, 0.55]) b.cyl(0.22, 0.22, 0.05, m.iron, p[0] + dx, 1.1, p[1] + 1.05, 10); } }
+      if (has(4)) weighHouse();
       if (has(5)) for (let i = 0; i < 2; i++) { const p = spot(2.2, 1.6, 2.2); if (p) { for (const dx of [-1.0, 1.0]) for (const dz of [-0.7, 0.7]) b.cyl(0.05, 0.05, 2.0, m.darkwood, p[0] + dx, 0, p[1] + dz, 6); b.box(2.16, 0.08, 1.6, m.canvas[i ? 1 : 0], p[0], 2.0, p[1]); /* one sheet of striped canvas (painted.ts) */ b.box(1.8, 0.6, 0.5, m.wood, p[0], 0, p[1] + 0.3); } }
       if (has(6)) { const p = spot(1.5, 1.5, 2.8); if (p) { b.box(1.5, 0.25, 1.5, m.stone, p[0], 0, p[1]); b.box(1.1, 0.25, 1.1, m.stone, p[0], 0.25, p[1]); b.box(0.4, 1.8, 0.4, m.stone, p[0], 0.5, p[1]); b.box(1.2, 0.35, 0.35, m.stone, p[0], 1.7, p[1]); b.box(0.35, 0.9, 0.35, m.stone, p[0], 1.9, p[1]); } }
       if (has(7)) { const p = spot(1.4, 0.6, 3.0); if (p) { b.cyl(0.07, 0.09, 3.0, m.darkwood, p[0] - 0.6, 0, p[1], 6); b.box(1.3, 0.1, 0.1, m.darkwood, p[0], 2.8, p[1]); b.box(0.9, 0.6, 0.06, m.gold, p[0] + 0.1, 2.15, p[1]); b.box(0.1, 0.1, 0.1, m.iron, p[0] - 0.25, 2.75, p[1]); b.box(0.1, 0.1, 0.1, m.iron, p[0] + 0.45, 2.75, p[1]); } }
       break;
+    }
     default: for (let bit = 0; bit < OPT_BITS; bit++) if (has(bit)) generic(bit);
   }
 }

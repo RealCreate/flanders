@@ -23,6 +23,7 @@ const ROWS: { sec: 'display' | 'game' | 'controls'; title: string; rows: Row[] }
     { key: 'waterFx', label: 'Glossy water', hint: 'Reflective water surface.', kind: 'toggle' },
     { key: 'ambientOcclusion', label: 'Soft contact shadows', hint: 'Shade where things meet: under eaves, between houses, at the foot of walls and trees. Costs the graphics card.', kind: 'toggle' },
     { key: 'glow', label: 'Glow', hint: 'A soft glow around lit windows, fires and sunlit snow.', kind: 'toggle' },
+    { key: 'miniature', label: 'Miniature blur', hint: 'Blurs the top and bottom of the picture, as in a photo of a model village. Off by default.', kind: 'toggle' },
   ] },
   { sec: 'display', title: 'World', rows: [
     { key: 'trees', label: 'Trees', hint: 'Forests. Without them the land is bare but much faster.', kind: 'toggle' },

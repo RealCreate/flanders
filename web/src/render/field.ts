@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { addSnow } from './snow';
 import type { Terrain } from './terrain';
 import { HAT, TOOL, ARM_REST, buildCatapult, buildRam, setSiegeWheelTravel, type Crowd, type Draw } from './crowd';
 import type { ArmyPicker } from './armypick';
@@ -522,7 +523,7 @@ export function makeBoat(decked = false): THREE.Group {
 export class BridgesView {
   group = new THREE.Group();
   private sig = '';
-  private mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ color: 0x8a6a46, roughness: 0.9, vertexColors: true }));
+  private mesh = new THREE.Mesh(new THREE.BufferGeometry(), addSnow(new THREE.MeshStandardMaterial({ color: 0x8a6a46, roughness: 0.9, vertexColors: true })));
   constructor(private terrain: Terrain) { this.mesh.castShadow = this.mesh.receiveShadow = true; this.mesh.frustumCulled = false; this.group.add(this.mesh); }
 
   /** bridges: [ax, az, bx, bz, ...]; partial: [ax, az, bx, bz, progress] for one being built. */

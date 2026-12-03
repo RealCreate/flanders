@@ -22,7 +22,16 @@ export function patchGround(mat: THREE.MeshStandardMaterial, detail: THREE.Textu
     sh.uniforms.uDetail = { value: detail };
     if (paint) Object.assign(sh.uniforms, paint.uniforms, { uGroundCol: { value: GROUND_COLOURS } });
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;').replace('#include <begin_vertex>', '#include <begin_vertex>\n vWP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-    const bump = THREE.ShaderChunk.bumpmap_pars_fragment.replaceAll('vBumpMapUv', '(vWP.xz * 1.15)').replace('return vec2( dBx, dBy );', 'return vec2( dBx, dBy ) * (1.0 - smoothstep(30.0, 120.0, length(vViewPosition)));');
+    const bump = THREE.ShaderChunk.bumpmap_pars_fragment.replaceAll('vBumpMapUv', '(vWP.xz * 1.15)').replace('return vec2( dBx, dBy );', 'return vec2( dBx, dBy ) * (1.0 - smoothstep(30.0, 120.0, length(vViewPosition)));')
+      // three's version divides by nothing where a face is seen edge-on or a pixel's neighbours do not move (a small lawn box in a building model): the normal
+      // becomes NaN, and the glow smears that one pixel into a white cloud across the screen. Keep the surface's own normal there instead.
+      .replace(/vec3 vSigmaX = normalize\( dFdx\( surf_pos\.xyz \) \);[\s\S]*?return normalize\( abs\( fDet \) \* surf_norm - vGrad \);/, `vec3 dX = dFdx( surf_pos.xyz ), dY = dFdy( surf_pos.xyz );
+		if ( dot( dX, dX ) < 1e-14 || dot( dY, dY ) < 1e-14 ) return surf_norm;
+		vec3 vSigmaX = normalize( dX ), vSigmaY = normalize( dY ), vN = surf_norm;
+		vec3 R1 = cross( vSigmaY, vN ), R2 = cross( vN, vSigmaX );
+		float fDet = dot( vSigmaX, R1 ) * faceDirection;
+		vec3 vGrad = sign( fDet ) * ( dHdxy.x * R1 + dHdxy.y * R2 ), bent = abs( fDet ) * surf_norm - vGrad;
+		return dot( bent, bent ) > 1e-12 ? normalize( bent ) : surf_norm;`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWP; uniform sampler2D uDetail;\nfloat gHash(vec2 p) { p = fract(p * vec2(234.34, 435.345)); p += dot(p, p + 34.23); return fract(p.x * p.y); }' + (paint ? PAINT_HEAD : ''))
       .replace('#include <bumpmap_pars_fragment>', bump)

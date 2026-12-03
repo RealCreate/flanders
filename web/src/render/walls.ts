@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Terrain } from './terrain';
 import { wallMats } from './buildings';
+import { addSnow } from './snow';
 import { linkWalls, GATE_HALF } from './wallgraph';
 
 const S = 10;
@@ -43,7 +44,7 @@ export class Walls {
   walks: WallWalk[] = [];
   private hall: [number, number] = [0, 0];
   private pending: { idx: number; foot: [number, number, number]; topStep: [number, number, number] }[] = [];
-  private mats = wallMats().map(m => { const c = m.clone(); c.side = THREE.DoubleSide; return c; });
+  private mats = wallMats().map(m => { const c = m.clone(); c.side = THREE.DoubleSide; c.onBeforeCompile = m.onBeforeCompile; c.customProgramCacheKey = m.customProgramCacheKey; c.userData = { ...m.userData }; addSnow(c); return c; });   // (a clone drops the shader patches: copy them, and snow on the wall tops and walks)
 
   constructor(private terrain: Terrain) {
     for (let t = 0; t < 4; t++) {

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { addSnow } from './snow';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Terrain } from './terrain';
 
@@ -33,7 +34,7 @@ export class PlantedTrees {
   private dummy = new THREE.Object3D();
 
   constructor(private terrain: Terrain) {
-    this.mesh = new THREE.InstancedMesh(treeGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: false }), MAX);
+    this.mesh = new THREE.InstancedMesh(treeGeometry(), addSnow(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: false })), MAX);
     this.mesh.count = 0; this.mesh.frustumCulled = false; this.mesh.castShadow = true; this.mesh.receiveShadow = true;
     this.group.add(this.mesh);
   }

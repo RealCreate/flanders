@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { addSnow } from './snow';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Terrain } from './terrain';
 import { Particles } from './fx';
@@ -23,6 +24,7 @@ const M = {
   path: std(0x8a7a5c, { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
   fire: new THREE.MeshBasicMaterial({ color: 0xff8a1e }), sickFire: new THREE.MeshBasicMaterial({ color: 0x7dff4a }),
 };
+for (const m of [M.wood, M.darkWood, M.stake, M.stone, M.paleStone, M.roof, M.sack]) addSnow(m);   // snow on the camps' huts, stakes and stones in winter (snow.ts)
 
 /** A ridge tent: a triangular prism along x, open at the front (+x), with a dark opening inset there. */
 function ridgeTentGeo(L: number, W: number, H: number) {
