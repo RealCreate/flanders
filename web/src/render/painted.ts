@@ -342,6 +342,55 @@ function finish(p: Paint, name: string, strength: number): Painted {
   return { map, normal };
 }
 
+/** Striped awning canvas: broad bands of a dyed colour and cream, woven (a fine cross-hatch), each band a little puffed between its seams, a shaded fold
+ *  along every seam, and weathering: the dye faded in streaks and a dark grime line here and there. Stripes run along the tile's v (down the slope of an awning). */
+function canvasPaint(p: Paint, dye: RGB, cream: RGB, bands: number) {
+  const s = p.s, w = s / bands;
+  for (let i = 0; i < bands; i++) {
+    const c = p.vary(i % 2 ? cream : dye, 0.04, 0.02), x0 = i * w;
+    // the band: lit in the middle, falling off towards its seams (the cloth billows between them)
+    const gc = p.col.createLinearGradient(x0, 0, x0 + w, 0), gh = p.hgt.createLinearGradient(x0, 0, x0 + w, 0);
+    gc.addColorStop(0, css(mul(c, 0.8))); gc.addColorStop(0.45, css(mul(c, 1.06))); gc.addColorStop(1, css(mul(c, 0.84)));
+    gh.addColorStop(0, grey(0.35)); gh.addColorStop(0.45, grey(0.75)); gh.addColorStop(1, grey(0.38));
+    p.col.fillStyle = gc; p.col.fillRect(x0, 0, w, s); p.hgt.fillStyle = gh; p.hgt.fillRect(x0, 0, w, s);
+    // the seam: a dark fold line and a row of stitches
+    p.col.fillStyle = 'rgba(30,20,10,0.35)'; p.col.fillRect(x0 - 1.5, 0, 3, s); p.hgt.fillStyle = grey(0.12); p.hgt.fillRect(x0 - 1.5, 0, 3, s);
+    for (let y = 2; y < s; y += 7) { p.col.fillStyle = 'rgba(255,248,230,0.35)'; p.col.fillRect(x0 + 3, y, 1.4, 3.5); }
+  }
+  // the weave: a fine cross-hatch, lighter one way and darker the other
+  for (let y = 0; y < s; y += 3) { p.col.fillStyle = 'rgba(255,255,255,0.05)'; p.col.fillRect(0, y, s, 1); p.hgt.fillStyle = 'rgba(255,255,255,0.05)'; p.hgt.fillRect(0, y, s, 1); }
+  for (let x = 0; x < s; x += 3) { p.col.fillStyle = 'rgba(0,0,0,0.05)'; p.col.fillRect(x, 0, 1, s); }
+  // sun-faded streaks down the cloth and a little grime
+  for (let i = 0; i < 26; i++) {
+    const x = p.r(0, s), len = p.r(s * 0.2, s * 0.8), y = p.r(0, s), wid = p.r(4, 16);
+    p.wrap(x, y, wid, len, (xx, yy) => { const g = p.col.createLinearGradient(xx, yy, xx, yy + len); g.addColorStop(0, 'rgba(255,250,235,0)'); g.addColorStop(0.5, `rgba(255,250,235,${p.r(0.05, 0.14).toFixed(3)})`); g.addColorStop(1, 'rgba(255,250,235,0)'); p.col.fillStyle = g; p.col.fillRect(xx, yy, wid, len); });
+  }
+  for (let i = 0; i < 8; i++) { const x = p.r(0, s), y = p.r(0, s), len = p.r(20, 80); p.wrap(x, y, 3, len, (xx, yy) => { p.col.fillStyle = 'rgba(40,28,16,0.12)'; p.col.fillRect(xx, yy, p.r(1.5, 3), len); }); }
+}
+
+/** Copper roofing gone to verdigris: standing seams (raised ribs down the slope) between broad sheets, each sheet a slightly different teal, pale green-white
+ *  streaks washed down from the seams and the ridge, and a little of the old brown-bronze left where the rain does not reach. */
+function copperPaint(p: Paint, teal: RGB, bronze: RGB, sheets: number) {
+  const s = p.s, w = s / sheets;
+  p.fill(teal, 0.5);
+  for (let i = 0; i < sheets; i++) {
+    const c = p.vary(teal, 0.07, 0.05), x0 = i * w;
+    p.col.fillStyle = css(c); p.col.fillRect(x0, 0, w, s);
+    // bronze left in patches near the sheet's top (under the seam caps the rain misses)
+    for (let k = 0; k < 3; k++) { const y = p.r(0, s), r = p.r(8, 26); p.wrap(x0 + p.r(6, w - 6) - r, y - r, r * 2, r * 2, (xx, yy) => { const g = p.col.createRadialGradient(xx + r, yy + r, 0, xx + r, yy + r, r); g.addColorStop(0, css(bronze, 0.45)); g.addColorStop(1, css(bronze, 0)); p.col.fillStyle = g; p.col.fillRect(xx, yy, r * 2, r * 2); }); }
+    // pale streaks running down from the seam on either side
+    for (let k = 0; k < 7; k++) { const x = x0 + (p.rnd() < 0.5 ? p.r(3, 12) : w - p.r(3, 12)), y = p.r(0, s), len = p.r(s * 0.15, s * 0.6), wid = p.r(2, 7);
+      p.wrap(x, y, wid, len, (xx, yy) => { const g = p.col.createLinearGradient(xx, yy, xx, yy + len); g.addColorStop(0, 'rgba(210,240,220,0.32)'); g.addColorStop(1, 'rgba(210,240,220,0)'); p.col.fillStyle = g; p.col.fillRect(xx, yy, wid, len); }); }
+    // the standing seam: a raised rib with a lit side and a shaded side
+    const rib = Math.max(3, w * 0.07);
+    p.col.fillStyle = css(mul(c, 0.62)); p.col.fillRect(x0 - rib, 0, rib, s);
+    p.col.fillStyle = css(mul(c, 1.25)); p.col.fillRect(x0, 0, rib * 0.6, s);
+    p.hgt.fillStyle = grey(0.95); p.hgt.fillRect(x0 - rib * 0.7, 0, rib * 1.4, s);
+    // cross seams where one sheet laps the next
+    for (let y = p.r(0, s / 3); y < s; y += s / 3) { p.col.fillStyle = css(mul(c, 0.78)); p.col.fillRect(x0, y, w, 2); p.hgt.fillStyle = grey(0.62); p.hgt.fillRect(x0, y, w, 2); }
+  }
+}
+
 /** The painters, by material name in buildings.ts. Base colours are those of the textures they replace. */
 export const PAINTERS: Record<string, () => Painted> = {
   stone: () => { const p = new Paint(SIZE, 11); stoneWall(p, [158, 152, 140], [92, 86, 78], 5, [3, 4.6]); mottle(p, 0.22, 101); return finish(p, 'stone', 9); },
@@ -371,6 +420,12 @@ export const PAINTERS: Record<string, () => Painted> = {
   wheat: () => { const p = new Paint(SIZE, 25); cropRows(p, [140, 112, 62], [204, 168, 76], 6, 'stalk'); mottle(p, 0.18, 115); return finish(p, 'wheat', 5); },
   greens: () => { const p = new Paint(SIZE, 26); cropRows(p, [96, 72, 46], [88, 132, 56], 6, 'leaf'); mottle(p, 0.18, 116); return finish(p, 'greens', 6); },
   furrows: () => { const p = new Paint(SIZE, 27); cropRows(p, [120, 90, 58], [120, 90, 58], 6, 'shoot'); mottle(p, 0.22, 117); return finish(p, 'furrows', 7); },
+  // striped canvas for awnings and stalls (one per dye: a multiplied colour cannot make cream stripes), and copper gone to verdigris for top-tier roofs
+  canvasRed: () => { const p = new Paint(256, 28); canvasPaint(p, [184, 58, 44], [236, 226, 200], 8); mottle(p, 0.1, 118); return finish(p, 'canvasRed', 3); },
+  canvasBlue: () => { const p = new Paint(256, 29); canvasPaint(p, [48, 100, 164], [236, 226, 200], 8); mottle(p, 0.1, 119); return finish(p, 'canvasBlue', 3); },
+  canvasGreen: () => { const p = new Paint(256, 30); canvasPaint(p, [76, 134, 60], [236, 226, 200], 8); mottle(p, 0.1, 120); return finish(p, 'canvasGreen', 3); },
+  canvasGold: () => { const p = new Paint(256, 31); canvasPaint(p, [214, 160, 48], [240, 232, 210], 8); mottle(p, 0.1, 121); return finish(p, 'canvasGold', 3); },
+  copper: () => { const p = new Paint(SIZE, 32); copperPaint(p, [86, 152, 132], [150, 96, 56], 5); mottle(p, 0.18, 122); return finish(p, 'copper', 6); },
   // half-timbered panel: oak frame, middle post and two braces over plaster infill (one panel per tile, as before)
   timber: () => {
     const p = new Paint(SIZE, 23), s = p.s, oak: RGB = [84, 58, 36], fw = s * 0.045, pw = s * 0.03, bw = s * 0.026;

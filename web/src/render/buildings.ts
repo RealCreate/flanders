@@ -10,6 +10,7 @@ import { tileableNoise } from './water';
 import { painted, PAINTERS } from './painted';
 import { chamferBox, bevelFor } from './chamfer';
 import { addSnow, keepSnow } from './snow';
+import { groundMaterial } from './groundtex';
 
 // ---------- procedural textures & materials ----------
 const TILE = 2; // one texture repeat covers 2 world units
@@ -77,6 +78,8 @@ function makeMats() {
     thatch: pt('thatch', { normalScale: new THREE.Vector2(0.75, 0.75) }),
     tile: pt('tile'),
     slate: pt('slate'),
+    copper: pt('copper', { roughness: 0.6, metalness: 0.15 }),
+    canvas: (['canvasRed', 'canvasBlue', 'canvasGreen', 'canvasGold'] as const).map(n => pt(n, { roughness: 0.95, side: THREE.DoubleSide })),
     trampled: std(grainTile([96, 75, 56], (_u, _v, wear, grit) => 0.96 + 0.62 * wear + 0.25 * grit)),
     wallow: std(grainTile([85, 68, 54], (u, v, wear, grit) => 0.97 + 0.43 * wear + 0.10 * grit + 0.05 * wave(u * 2 - v * 3)), { roughness: 0.67 }),
     field: pt('field', { roughness: 1 }),
@@ -282,7 +285,7 @@ export function setNightLight(n: number) {
 function variantOf(mat: THREE.Material, v: number): THREE.Material {
   const key = mat.uuid + ':' + v; let c = variantCache.get(key);
   if (!c) {
-    c = mat.clone(); keepSnow(mat, c); const sm = c as THREE.MeshStandardMaterial;
+    c = mat.clone(); c.onBeforeCompile = mat.onBeforeCompile; c.customProgramCacheKey = mat.customProgramCacheKey; keepSnow(mat, c); const sm = c as THREE.MeshStandardMaterial;   // (a clone loses a shader patch: the painted ground of lawns, the snow)
     if (mat === M().glass && v !== -1) { glassVariants.push(sm); sm.emissive.setRGB(1, 0.72, 0.35); sm.emissiveIntensity = nightLevel * 1.7; }
     if (v === -1) { sm.color.multiplyScalar(0.22); sm.roughness = 1; if (sm.emissive) sm.emissive.setHex(0x1a0600); }
     else { const shade = 0.88 + v * 0.07; sm.color.multiplyScalar(shade); sm.color.offsetHSL((v - 1.5) * 0.012, 0, 0); }
@@ -516,7 +519,7 @@ const mine = (gold: boolean): Model => b => {
 let _charTurf: THREE.MeshStandardMaterial | null = null, _charCoal: THREE.MeshStandardMaterial | null = null, _charHole: THREE.MeshStandardMaterial | null = null;
 const charcoal: Model = b => {
   const t = b.t, m = M();
-  const turf = (_charTurf ??= new THREE.MeshStandardMaterial({ color: 0x5f6e32, roughness: 1, vertexColors: true }));
+  const turf = (_charTurf ??= groundMaterial(0x5f6e32, { vertexColors: true }));
   const coal = (_charCoal ??= new THREE.MeshStandardMaterial({ color: 0x2a2a2d, roughness: 0.95, vertexColors: true }));
   const hole = (_charHole ??= new THREE.MeshStandardMaterial({ color: 0x0a0806, roughness: 1, vertexColors: true }));
   let seed = 1234567;   // fixed seed: every client draws the same site
@@ -762,7 +765,7 @@ const townhall: Model = b => {
     // the outer ward holds stables, smithy, stalls, gardens and a training yard; an inner screen wall with its own gate opens on the palace court; the palace stands across the back
     // with a donjon rising behind its hall; the chapel, kitchens and granary stand in the side wards. Its footprint (30) is the largest of any building (see `footprint` in the core).
     const X = 22, Z = 19, wh = 6.2, Y = 0.2, black = new THREE.MeshStandardMaterial({ color: 0x0a0806, roughness: 1 });
-    const lawn = new THREE.MeshStandardMaterial({ color: 0x6f8a45, roughness: 1 }), gravel = new THREE.MeshStandardMaterial({ color: 0xb9ab8a, roughness: 1 });
+    const lawn = groundMaterial(0x6f8a45), gravel = groundMaterial(0xb9ab8a);
     const hedge = new THREE.MeshStandardMaterial({ color: 0x2f5a2f, roughness: 0.95 }), leaf = new THREE.MeshStandardMaterial({ color: 0x3f7a35, roughness: 1 });
     const bloom = [0xe04a5a, 0xf2c14e, 0xf0f0f0, 0xd070d0], sack = new THREE.MeshStandardMaterial({ color: 0xcdb98a, roughness: 1 });
     const awn = [new THREE.MeshStandardMaterial({ color: 0xb03a2e, roughness: 1 }), new THREE.MeshStandardMaterial({ color: 0xe8e0cc, roughness: 1 })];
@@ -1029,7 +1032,7 @@ const library: Model = b => {
 };
 // Market: stalls with striped awnings round a market cross and a well.
 const market: Model = b => {
-  const t = b.t, m = M(), awn = [0xb8402f, 0x2f6aa8, 0x4f8a3a, 0xd0a030].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.9 })), n = 3 + t;
+  const t = b.t, m = M(), awn = m.canvas, goods = [0xb8402f, 0x2f6aa8, 0x4f8a3a, 0xd0a030].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.9 })), n = 3 + t;   // striped canvas (painted.ts) over the stalls, fruit and cloth in flat colours
   b.cyl(5.2, 5.4, 0.12, t >= 1 ? m.cobble : m.earth, 0, -0.05, 0, 24);
   for (let i = 0; i < n; i++) {
     const a = (i / n) * Math.PI * 2 + 0.5, x = Math.cos(a) * 3.4, z = Math.sin(a) * 3.4, rot = -a + Math.PI / 2;
@@ -1037,7 +1040,7 @@ const market: Model = b => {
     const add = (geo: THREE.BufferGeometry, mat: THREE.Material, px: number, py: number, pz: number) => { const q = new THREE.Mesh(geo, mat); q.position.set(px, py, pz); q.castShadow = true; g.add(q); return q; };
     for (const sx of [-1, 1]) for (const sz of [-0.6, 0.6]) add(new THREE.BoxGeometry(0.12, 2.1, 0.12), m.darkwood, sx * 1.1, 1.05, sz);
     add(new THREE.BoxGeometry(2.6, 0.9, 0.12), m.wood, 0, 0.45, 0.6); add(new THREE.BoxGeometry(2.3, 0.1, 1.0), awn[i % 4], 0, 2.15, 0).rotation.x = 0.18;
-    for (let k = 0; k < 4; k++) add(new THREE.SphereGeometry(0.2, 6, 5), awn[(i + k) % 4], -0.8 + k * 0.5, 1.0, 0.5);
+    for (let k = 0; k < 4; k++) add(new THREE.SphereGeometry(0.2, 6, 5), goods[(i + k) % 4], -0.8 + k * 0.5, 1.0, 0.5);
     b.g.add(g);
   }
   b.cyl(0.35, 0.45, 1.6, m.stone, 0, 0, 0, 8); b.sphere(0.3, m.stone, 0, 1.8, 0);
@@ -1087,7 +1090,7 @@ const garden: Model = b => {
 // Park: gravel paths, trees, benches and a fountain.
 const park: Model = b => {
   const t = b.t, m = M(), pale = new THREE.MeshStandardMaterial({ color: 0xcfc3a4, roughness: 1 }), leaf = [0x3f7a2f, 0x58903a, 0x2f6a3a].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.9 }));
-  b.cyl(4.6, 4.8, 0.06, new THREE.MeshStandardMaterial({ color: 0x6f9a4a, roughness: 1 }), 0, 0, 0, 24);
+  b.cyl(4.6, 4.8, 0.06, groundMaterial(0x6f9a4a), 0, 0, 0, 24);
   b.box(8.6, 0.08, 1.1, pale, 0, 0.04, 0); b.box(1.1, 0.08, 8.6, pale, 0, 0.04, 0);
   for (const [x, z, k] of [[-2.8, -2.8, 0], [2.9, -2.6, 1], [-2.7, 2.9, 2], [3.0, 2.8, 0]] as const) { b.cyl(0.18, 0.26, 1.6 + (t > 0 ? 0.6 : 0), m.log, x, 0, z, 7); b.sphere(1.2 + t * 0.15, leaf[k], x, 2.0 + t * 0.4, z); }
   b.cyl(1.0, 1.1, 0.5, m.stone, 0, 0, 0, 14); b.cyl(0.9, 0.9, 0.1, new THREE.MeshStandardMaterial({ color: 0x4a8ab0, roughness: 0.15 }), 0, 0.5, 0, 14); b.cyl(0.14, 0.18, 1.2, m.stone, 0, 0.5, 0, 8); b.sphere(0.28, m.stone, 0, 1.8, 0);
@@ -1160,7 +1163,7 @@ const plaza: Model = b => {
     for (const s of [-1, 1]) { b.box(0.5, 0.7, 0.5, m.stone, px + sx * s, 0, pz + sz * s); b.box(0.62, 0.12, 0.62, m.darkstone, px + sx * s, 0.7, pz + sz * s); }
   }
 };
-const pastureGrass = new THREE.MeshStandardMaterial({ color: 0x788d4b, roughness: 1, vertexColors: true });
+const pastureGrass = groundMaterial(0x788d4b, { vertexColors: true });
 const livestockPen = (pigs: boolean): Model => b => {
   const m = M(), x = PEN_HALF_WIDTH, z = PEN_HALF_DEPTH;
   const post = b.t === 2 ? m.stone : m.darkwood;
@@ -1211,7 +1214,7 @@ export const EMBASSY_HALL_SLOTS: [number, number][] = [[-12, 2.2], [12, 2.2], [-
  *  plot, so nothing overlaps. Upgrades raise the walls, make the roofs slate and gild the great hall's dome. */
 const embassy: Model = b => {
   const m = M(), t = b.t, X = 16, ZB = -18, ZF = 18, wh = 1.7 + 0.3 * t, roof = t >= 2 ? m.slate : m.tile;
-  const lawn = new THREE.MeshStandardMaterial({ color: 0x6f8a45, roughness: 1 }), hedge = new THREE.MeshStandardMaterial({ color: 0x2f5a2f, roughness: 0.95 });
+  const lawn = groundMaterial(0x6f8a45), hedge = new THREE.MeshStandardMaterial({ color: 0x2f5a2f, roughness: 0.95 });
   const bloom = [0xe04a5a, 0xf2c14e, 0xf0f0f0, 0xd070d0], sack = new THREE.MeshStandardMaterial({ color: 0xcdb98a, roughness: 1 });
   b.box(2 * X + 1.4, 0.2, ZF - ZB + 1.4, lawn, 0, 0, 0);   // the ground of the compound: its top is at 0.2, and everything flat on it starts there
   // the wall: a back and two sides, and a front with the gate between two towers
@@ -1360,7 +1363,7 @@ const hospital: Model = b => {
 // Graveyard: a low wall round rows of headstones and crosses, a lych-gate and yew trees.
 const graveyard: Model = b => {
   const t = b.t, m = M(), R = 4.2 + t * 0.8, leaf = new THREE.MeshStandardMaterial({ color: 0x2f5a2f, roughness: 0.9 });
-  b.cyl(R + 0.4, R + 0.4, 0.05, new THREE.MeshStandardMaterial({ color: 0x5f7f40, roughness: 1 }), 0, 0, 0, 24);
+  b.cyl(R + 0.4, R + 0.4, 0.05, groundMaterial(0x5f7f40), 0, 0, 0, 24);
   for (const [x, z, w, d] of [[0, -R, R * 2, 0.3], [0, R, R * 2, 0.3], [-R, 0, 0.3, R * 2], [R, 0, 0.3, R * 2]] as const) b.box(w, 0.7, d, t >= 1 ? m.stone : m.wood, x, 0, z);
   const rows = 3 + t;
   for (let r = 0; r < rows; r++) for (let c = 0; c < 4; c++) {
@@ -1810,7 +1813,7 @@ function addOption(b: B, kind: number, bit: number, c: OptionCtx) {
   const surf = (x: number, z: number) => { let y = 0; for (const s of solid) if (s.max.x - s.min.x > 0.8 && s.max.z - s.min.z > 0.8 && x >= s.min.x && x <= s.max.x && z >= s.min.z && z <= s.max.z) y = Math.max(y, s.max.y); return y; };
   const pole = (h: number) => { const p = spot(0.5, 0.5, h); if (p) b.flag(p[0], 0, p[1], h); };
   const lantern = () => { const p = spot(0.4, 0.4, 1.7); if (p) { b.cyl(0.05, 0.06, 1.5, m.darkwood, p[0], 0, p[1], 6); b.box(0.24, 0.3, 0.24, m.glow, p[0], 1.45, p[1]); b.pyramid(0.34, 0.34, 0.2, m.iron, p[0], 1.75, p[1]); } };
-  const awning = () => { const p = spot(2.2, 1.5, 2.2); if (p) { b.cyl(0.05, 0.05, 2.0, m.darkwood, p[0] - 1.0, 0, p[1] - 0.6, 6); b.cyl(0.05, 0.05, 2.0, m.darkwood, p[0] + 1.0, 0, p[1] - 0.6, 6); b.cyl(0.04, 0.04, 1.4, m.darkwood, p[0] - 1.0, 0, p[1] + 0.6, 6); b.cyl(0.04, 0.04, 1.4, m.darkwood, p[0] + 1.0, 0, p[1] + 0.6, 6); const c = b.box(2.3, 0.07, 1.5, m.shutterRed, p[0], 1.95, p[1]); c.rotation.x = 0.12; } };
+  const awning = () => { const p = spot(2.2, 1.5, 2.2); if (p) { b.cyl(0.05, 0.05, 2.0, m.darkwood, p[0] - 1.0, 0, p[1] - 0.6, 6); b.cyl(0.05, 0.05, 2.0, m.darkwood, p[0] + 1.0, 0, p[1] - 0.6, 6); b.cyl(0.04, 0.04, 1.4, m.darkwood, p[0] - 1.0, 0, p[1] + 0.6, 6); b.cyl(0.04, 0.04, 1.4, m.darkwood, p[0] + 1.0, 0, p[1] + 0.6, 6); const c = b.box(2.3, 0.07, 1.5, m.canvas[0], p[0], 1.95, p[1]); c.rotation.x = 0.12; } };
   const footing = () => { if (kind === 29) { const W = 4.2 + c.tier * 0.5; b.box(W + 0.5, 0.3, 3.6 + 0.5, m.stone, 0, 0, 0).name = 'optfooting'; return; }   // the watermill's stone footing lies under the house only, never on towards the wheel
     if (kind === 41) { const W = 3.0 + c.tier * 0.3, back = -0.6 - (W + 0.7) / 2; b.box(hutLandX(c.tier) - back, 0.3, 2.6 + 0.7, m.stone, (hutLandX(c.tier) + back) / 2, 0, 0); return; } b.box(hw * 2 + 0.5, 0.3, hd * 2 + 0.5, m.stone, cx, 0, cz); };
   const ring = (rad: number, y: number, h: number, mat: THREE.Material, n = 16) => { for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2; const p = b.box(2 * Math.PI * rad / n + 0.1, h, 0.35, mat, cx + Math.cos(a) * rad, y, cz + Math.sin(a) * rad); p.rotation.y = -a + Math.PI / 2; } };
@@ -2022,7 +2025,7 @@ function addOption(b: B, kind: number, bit: number, c: OptionCtx) {
     case 28: // market: the four common options, then (second tier) a weigh house, striped canopies, a market cross and a guild sign
       if (bit < 4) generic(bit);
       if (has(4)) { const p = spot(2.4, 1.9, 2.8); if (p) { b.box(2.2, 1.5, 1.7, m.plaster, p[0], 0, p[1]); b.gable(2.4, 1.9, 0.9, m.tile, p[0], 1.5, p[1], 0.25); b.cyl(0.05, 0.05, 1.6, m.darkwood, p[0], 0, p[1] + 1.05, 6); b.box(1.2, 0.07, 0.07, m.iron, p[0], 1.6, p[1] + 1.05); for (const dx of [-0.55, 0.55]) b.cyl(0.22, 0.22, 0.05, m.iron, p[0] + dx, 1.1, p[1] + 1.05, 10); } }
-      if (has(5)) for (let i = 0; i < 2; i++) { const p = spot(2.2, 1.6, 2.2); if (p) { for (const dx of [-1.0, 1.0]) for (const dz of [-0.7, 0.7]) b.cyl(0.05, 0.05, 2.0, m.darkwood, p[0] + dx, 0, p[1] + dz, 6); for (let k = 0; k < 6; k++) b.box(0.36, 0.08, 1.6, new THREE.MeshStandardMaterial({ color: k % 2 ? 0xf0ead8 : (i ? 0x2f5fa8 : 0xc8302a), roughness: 0.9 }), p[0] - 0.9 + k * 0.36, 2.0, p[1]); b.box(1.8, 0.6, 0.5, m.wood, p[0], 0, p[1] + 0.3); } }
+      if (has(5)) for (let i = 0; i < 2; i++) { const p = spot(2.2, 1.6, 2.2); if (p) { for (const dx of [-1.0, 1.0]) for (const dz of [-0.7, 0.7]) b.cyl(0.05, 0.05, 2.0, m.darkwood, p[0] + dx, 0, p[1] + dz, 6); b.box(2.16, 0.08, 1.6, m.canvas[i ? 1 : 0], p[0], 2.0, p[1]); /* one sheet of striped canvas (painted.ts) */ b.box(1.8, 0.6, 0.5, m.wood, p[0], 0, p[1] + 0.3); } }
       if (has(6)) { const p = spot(1.5, 1.5, 2.8); if (p) { b.box(1.5, 0.25, 1.5, m.stone, p[0], 0, p[1]); b.box(1.1, 0.25, 1.1, m.stone, p[0], 0.25, p[1]); b.box(0.4, 1.8, 0.4, m.stone, p[0], 0.5, p[1]); b.box(1.2, 0.35, 0.35, m.stone, p[0], 1.7, p[1]); b.box(0.35, 0.9, 0.35, m.stone, p[0], 1.9, p[1]); } }
       if (has(7)) { const p = spot(1.4, 0.6, 3.0); if (p) { b.cyl(0.07, 0.09, 3.0, m.darkwood, p[0] - 0.6, 0, p[1], 6); b.box(1.3, 0.1, 0.1, m.darkwood, p[0], 2.8, p[1]); b.box(0.9, 0.6, 0.06, m.gold, p[0] + 0.1, 2.15, p[1]); b.box(0.1, 0.1, 0.1, m.iron, p[0] - 0.25, 2.75, p[1]); b.box(0.1, 0.1, 0.1, m.iron, p[0] + 0.45, 2.75, p[1]); } }
       break;

@@ -4732,7 +4732,7 @@ function frame(now: number) {
   perf.stop('camera + world');
   const treeShadowRange = !s.shadows ? 0 : rig.dist <= 175 ? 135 : rig.pitch < 0.5 ? 65 : 85;
   perf.start('forest'); forest.tick(sceneTime, rig.cam.position, rig.target, treeShadowRange, rig.cam); perf.stop('forest');
-  grass?.update(sceneTime, rig.target, s.drawDistance >= 1300 ? 70 : s.drawDistance >= 750 ? 42 : 0, snowUniform.value);   // tall grass near the camera (not on Low)
+  grass?.update(sceneTime, rig.target, showroom ? 0 : s.drawDistance >= 1300 ? 70 : s.drawDistance >= 750 ? 42 : 0, snowUniform.value);   // tall grass near the camera (not on Low)
   if (forestShadowVersion !== forest.shadowVersion) { forestShadowVersion = forest.shadowVersion; if (forest.group.visible) atmo.invalidateShadows(); }
   const detailRange = viewH() * 1.65 / (2 * Math.tan(THREE.MathUtils.degToRad(rig.cam.fov / 2)) * 36);
   // villagers and soldiers are only drawn near the camera target (`view` below): a village whose edge is well beyond that moves its people a few times a second, not every frame

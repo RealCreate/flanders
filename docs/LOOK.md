@@ -47,8 +47,8 @@ proxies. `tests/chamfer.test.mjs` checks the shape is closed, wound outwards, th
   were already painted stone by stone and are pinned down by `tests/roadlook.test.mjs`, so they are unchanged.
 - Fields (`painted.ts`, `farm` in `buildings.ts`): painted crops in place of flat colour: young shoots on the first field, ripe wheat, leafy greens and ploughed
   furrows on the fields a bigger farm adds. Painting the four adds about 0.25 s at load (CPU-drawn headless browser).
-- Still plain: garden lawns and pastures inside building models (the palace garden, parks) are flat-colour materials. Giving them the terrain's grass shader
-  (`patchGround`) is the next small step.
+- Lawns and pastures inside building models (castle lawn and gravel, park, embassy garden, graveyard, pasture, charcoal turf) use `groundMaterial` from
+  `groundtex.ts`: the terrain's grass shader (`patchGround`) on the model's own colour, sharing one detail texture, so they match the ground round them.
 
 **Phase 5: snow on the village in winter.** `src/render/snow.ts`: one shader patch, added after any patch a material already has, whitens what faces up
 (roofs up to about 55 degrees, the ground, tops of walls, beams, hay, fields, tree crowns) with a ragged, noisy edge; walls and steep faces stay bare, and the
@@ -74,11 +74,15 @@ before (`HEAD_SCALE`, `HEAD_LIFT`, `TORSO_ROUND`).
   steep slopes, snow and painted bare ground.
 - `src/render/camera.ts`: the tilt goes down to 0.03 (was 0.18); at a low tilt the camera may come to 4 units and looks at a point lifted above the ground
   (`lookLift`), so the horizon is in the picture, and it keeps about eye height off the ground.
+- Striped canvas (`canvasRed/Blue/Green/Gold` in `painted.ts`: billowed bands, stitched seams, weave, faded streaks and grime) on the market awnings and the
+  generic awning; the produce under them is flat colour. Copper verdigris (`copper`: teal sheets, standing-seam ribs, bronze patches, pale streaks) is in the
+  shared set (`m.copper`) ready for Phase 8. Colour variants of a patched material now keep the patch (`variantOf` copies `onBeforeCompile`). Tall grass is
+  off while the building test hall is open (it grew through the platform).
 
 ## Next
 
 **Phase 8: new items from the concept sheets.** A three-tier weigh house (wooden scale frame → covered stone yard → stone merchant's house with copper roofs),
-peddler carts with a mule, signposts and goods piles. They need two more painters in `painted.ts`: copper verdigris (teal, standing seams, pale streaks) and
-striped canvas. The copper roof is a good top-tier marker elsewhere too.
+peddler carts with a mule, signposts and goods piles. The two painters they need, copper verdigris and striped canvas, now exist (Phase 7); the copper roof is
+a good top-tier marker elsewhere too.
 
 **Later, optional:** a miniature-style blur at the screen edges (a tilt-shift pass in `post.ts`, off by default), and window glow tuned with the bloom at night.

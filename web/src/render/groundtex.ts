@@ -64,3 +64,12 @@ export function patchGround(mat: THREE.MeshStandardMaterial, detail: THREE.Textu
   };
   mat.needsUpdate = true;
 }
+
+let sharedDetail: THREE.DataTexture | null = null;
+/** A lawn, pasture or gravel walk inside a building model, painted like the open ground (`patchGround`): swathes, clumps, flowers on grass, grit on gravel and
+ *  earth, all in world space so a lawn meets the meadow round it without a seam in the pattern. One detail texture is shared by all of them. */
+export function groundMaterial(color: number, extra: THREE.MeshStandardMaterialParameters = {}): THREE.MeshStandardMaterial {
+  const mat = new THREE.MeshStandardMaterial({ color, roughness: 1, metalness: 0, ...extra });
+  patchGround(mat, sharedDetail ??= groundDetailTexture());
+  return mat;
+}
