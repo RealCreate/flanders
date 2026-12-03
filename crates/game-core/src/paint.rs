@@ -76,7 +76,7 @@ impl World {
         if !(PAINT_ERASE..=PAINT_KINDS).contains(&kind) { return Err(-1); }
         if hh == 0 { if !(PAINT_MIN..=PAINT_MAX_R).contains(&hw) { return Err(-24); } }
         else if !(PAINT_MIN..=PAINT_MAX_HALF).contains(&hw) || !(PAINT_MIN..=PAINT_MAX_HALF).contains(&hh) || !(0..360).contains(&rot) { return Err(-24); }
-        if dx.abs() > 2000 || dy.abs() > 2000 { return Err(-2); }
+        if !(-2000..=2000).contains(&dx) || !(-2000..=2000).contains(&dy) { return Err(-2); }
         let (x, y) = (self.ox.wrapping_add(dx) as f32, self.oy.wrapping_add(dy) as f32);
         if !self.in_territory(x, y) { return Err(-2); }
         let p = [x, y, hw as f32, hh as f32, if hh == 0 { 0.0 } else { rot as f32 }, kind as f32];
