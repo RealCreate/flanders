@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { WIND } from './clouds';
 import type { Terrain } from './terrain';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
@@ -217,7 +218,7 @@ export class Effects2 {
         const py = (kind === 0 ? gy + 1.2 + Math.random() * 3.6 : this.terrain.heightAt(px, pz) + 0.3 + Math.random() * 1.2);
         const hot = Math.random();
         this.flames.emit(px, py, pz, (Math.random() - 0.5) * 0.7, 1.4 + Math.random() * 2.4, (Math.random() - 0.5) * 0.7, 0.55 + Math.random() * 0.6, kind === 0 ? 3.4 : 4.2, 0.6, 1, 0.35 + hot * 0.5, 0.05 + hot * 0.12, 0.85);
-        if (Math.random() < 0.55) this.smoke.emit(px, py + 1.4, pz, 0.6 + Math.random() * 0.6, 1.6 + Math.random() * 1.2, (Math.random() - 0.5) * 0.7, 3 + Math.random() * 2.5, 3.2, 12, 0.16, 0.15, 0.15, 0.55);
+        if (Math.random() < 0.55) { const lean = 0.6 + Math.random() * 0.6; this.smoke.emit(px, py + 1.4, pz, WIND.x * lean + (Math.random() - 0.5) * 0.3, 1.6 + Math.random() * 1.2, WIND.z * lean + (Math.random() - 0.5) * 0.7, 3 + Math.random() * 2.5, 3.2, 12, 0.16, 0.15, 0.15, 0.55); }
         if (Math.random() < 0.05) this.flames.emit(px, py, pz, (Math.random() - 0.5) * 3, 3 + Math.random() * 3, (Math.random() - 0.5) * 3, 0.9, 0.35, 0.1, 1, 0.85, 0.3, 1);
       }
     }

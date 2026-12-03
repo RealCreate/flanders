@@ -1,4 +1,5 @@
 import type * as THREE from 'three';
+import { CLOUD_DECL, cloudApply, cloudUniforms } from './clouds.ts';
 
 /** Snow on the village in winter: one shader patch, added to the shared materials (buildings, terrain, trees), whitens whatever faces up (roofs, the ground,
  *  the tops of walls, crowns and log piles) with a soft, uneven edge, and leaves walls and steep faces bare. One shared uniform says how much: it settles over
@@ -49,7 +50,7 @@ const VERT = `
   }`;
 
 type Patched = THREE.Material & { userData: { snowy?: boolean } };
-/** Add the snow to a material, after whatever shader patch it already has. Safe to call twice (the second does nothing). */
+/** Add the snow (and the cloud shadows) to a material, after whatever shader patch it already has. Safe to call twice (the second does nothing). */
 export function addSnow<T extends THREE.Material>(mat: T): T {
   const m = mat as unknown as Patched;
   if (m.userData.snowy) return mat;
@@ -60,6 +61,11 @@ export function addSnow<T extends THREE.Material>(mat: T): T {
     sh.uniforms.uSnow = snowUniform;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSnowWP;').replace('#include <project_vertex>', VERT + '\n#include <project_vertex>');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + DECL).replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + FRAG);
+    // and the cloud shadows (clouds.ts), which want a world position too; the ground has its own already (groundtex.ts)
+    if (!sh.fragmentShader.includes('cloudShade') && sh.fragmentShader.includes('#include <aomap_fragment>')) {
+      cloudUniforms(sh);
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + CLOUD_DECL).replace('#include <aomap_fragment>', cloudApply('cloudShade(vSnowWP.xz)'));
+    }
   };
   // three caches compiled shaders by this key: it must tell apart every combination of the earlier patch with the snow
   m.customProgramCacheKey = () => key + '|snow';

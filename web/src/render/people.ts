@@ -518,6 +518,8 @@ export class People {
     }
   }
 
+  /** Where everyone on the move is now (for the worn ground: wear.ts). */
+  forWalkers(f: (x: number, z: number) => void) { if (this.hidden) return; for (const a of this.agents) if (a.pace > 0.2) f(a.x, a.z); }
   get count() { return this.agents.length; }
   positions() { return this.agents.map(a => ({ x: a.x, z: a.z })); }
   roster(): VillagerEntry[] {

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { CLOUD_DECL, cloudApply, cloudUniforms } from './clouds';
 import type { Terrain } from './terrain';
 import { GROUNDS } from './groundpaint';
 
@@ -24,8 +25,8 @@ function clumpGeometry(): THREE.BufferGeometry {
     const h = 0.55 + rnd() * 0.45, lean = 0.12 + rnd() * 0.3;
     const cx = Math.cos(a) * r, cz = Math.sin(a) * r, tx = Math.cos(a + 1.57), tz = Math.sin(a + 1.57);
     pos.push(cx - tx * w, 0, cz - tz * w, cx + tx * w, 0, cz + tz * w, cx + Math.cos(a) * lean, h, cz + Math.sin(a) * lean);
-    const tip = 0.95 + rnd() * 0.3;
-    col.push(0.45, 0.45, 0.45, 0.45, 0.45, 0.45, tip * 1.12, tip * 1.08, tip * 0.78);
+    const tip = 0.85 + rnd() * 0.2;   // (brighter tips read as neon from eye level: the ground they stand on is darker than its colour, see patchGround)
+    col.push(0.45, 0.45, 0.45, 0.45, 0.45, 0.45, tip * 1.06, tip * 1.03, tip * 0.84);
     nor.push(0, 1, 0, 0, 1, 0, 0, 1, 0);
   }
   const g = new THREE.BufferGeometry();
@@ -48,16 +49,18 @@ export class GrassTufts {
   private radius = 0;
   private clear: Disc[] = []; private lines: Trail[] = [];
   private dirty = true;
-  private m = new THREE.Matrix4(); private q = new THREE.Quaternion(); private p = new THREE.Vector3(); private s = new THREE.Vector3(); private c = new THREE.Color();
+  private m = new THREE.Matrix4(); private q = new THREE.Quaternion(); private p = new THREE.Vector3(); private s = new THREE.Vector3(); private c = new THREE.Color(); private grey = new THREE.Color();
   private up = new THREE.Vector3(0, 1, 0);
 
   constructor(private terrain: Terrain, max = 9000) {
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
     mat.onBeforeCompile = sh => {
-      sh.uniforms.uTime = this.uTime;
-      sh.vertexShader = 'uniform float uTime;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      sh.uniforms.uTime = this.uTime; cloudUniforms(sh);
+      sh.fragmentShader = 'varying float vCloud;\n' + sh.fragmentShader.replace('#include <aomap_fragment>', cloudApply('vCloud'));
+      sh.vertexShader = 'uniform float uTime; varying float vCloud;\n' + CLOUD_DECL + '\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
         {
           vec2 ip = vec2(instanceMatrix[3][0], instanceMatrix[3][2]);
+          vCloud = cloudShade(ip);   // one shade per clump (clouds.ts)
           float k = transformed.y;   // 0 at the root, about 1 at the tip
           float gust = sin(uTime * 1.6 + ip.x * 0.23 + ip.y * 0.19) * 0.5 + 0.5;
           transformed.x += k * k * (0.10 + 0.14 * gust) * sin(uTime * 2.1 + ip.x * 0.7);
@@ -119,7 +122,8 @@ export class GrassTufts {
       // the ground's own colour, a little brighter; dry meadow straw-coloured
       if (g) this.c.setHex(g.hex);
       if (kind === 2) this.c.lerp(new THREE.Color(0xd8c870), 0.35);
-      this.c.multiplyScalar(0.95 + hash(i, j, 7) * 0.2);
+      { const l = this.c.r * 0.2126 + this.c.g * 0.7152 + this.c.b * 0.0722; this.c.lerp(this.grey.setRGB(l, l, l), 0.18); }   // a touch less saturated, as the shaded ground under it
+      this.c.multiplyScalar(0.9 + hash(i, j, 7) * 0.16);
       this.mesh.setColorAt(n, this.c);
       n++;
     }

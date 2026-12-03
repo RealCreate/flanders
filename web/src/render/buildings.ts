@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { WIND } from './clouds';
 import { packFlag, ROOFS, type Flag } from '../flag';
 import { flagTexture } from './flagtex';
 import { drawnUp } from '../defence';
@@ -2526,8 +2527,9 @@ export class Effects {
           this.v.copy(s).applyEuler(g.rotation).add(g.position);
           const { x, y, z } = this.v;
           if (visible && !visible.includes(x, y + 4, z, 10)) continue;
+          const lean = 0.3 + Math.random() * 0.3;   // (leaning with the wind the clouds drift on: clouds.ts)
           this.smoke.emit(x + (Math.random() - 0.5) * 0.2, y, z + (Math.random() - 0.5) * 0.2,
-            0.25 + Math.random() * 0.3, 0.9 + Math.random() * 0.5, (Math.random() - 0.5) * 0.3, 5, 0.8, 5.3, 0.62, 0.6, 0.58, 0.5);
+            WIND.x * lean + (Math.random() - 0.5) * 0.15, 0.9 + Math.random() * 0.5, WIND.z * lean + (Math.random() - 0.5) * 0.15, 5, 0.8, 5.3, 0.62, 0.6, 0.58, 0.5);
         }
       }
     }

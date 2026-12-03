@@ -15,7 +15,7 @@ import { initDevice, deviceClass, touchDefaults, touchLimits, isTouchDevice } fr
 import { seedMobilePrefs, initMobileUi } from './ui/mobile';
 { const c = initDevice(); if (c !== 'desktop') seedMobilePrefs(c === 'phone'); initViewport(); }   // marks <body> as mobile/phone/tablet before the interface is built (the stylesheet follows those classes)
 import * as THREE from 'three';
-import init, { World, Ai, effect_radii, tier_pace_of, beds_of, amenities_flat, station_of, forester_zone_of, flammability_of, upgrade_cost_flat, road_resurface_cost_flat, village_sites, tunnels_flat, footprint_of, door_info, warm_navigation_step, world_restore, terrain_land_rows, trees_in_rows, trees_in_row_count, state_hash_part_names, rules_fingerprint, ledger_extra_names, military_upgrades } from './wasm/game_core.js';
+import init, { World, Ai, natural_river_level, effect_radii, tier_pace_of, beds_of, amenities_flat, station_of, forester_zone_of, flammability_of, upgrade_cost_flat, road_resurface_cost_flat, village_sites, tunnels_flat, footprint_of, door_info, warm_navigation_step, world_restore, terrain_land_rows, trees_in_rows, trees_in_row_count, state_hash_part_names, rules_fingerprint, ledger_extra_names, military_upgrades } from './wasm/game_core.js';
 import { icon, unitIcon, type IconName } from './ui/icons';
 import { CommandScreen } from './ui/commandscreen';
 import { CompanyControl, type CoBattle, type CoOrder } from './companyui';
@@ -46,6 +46,8 @@ import { WorldShips } from './render/ships';
 import { Terrain, HALF, STEP, NV } from './render/terrain';
 import { Atmosphere } from './render/sky';
 import { cloudShadows } from './render/groundtex';
+import { Birds } from './render/birds';
+import { Mist } from './render/mist';
 import { installGrade, gradeInstalled } from './render/look';
 import { PostChain } from './render/post';
 import { snowCover, snowUniform } from './render/snow';
@@ -188,6 +190,10 @@ let computerVillages = false;
 installGrade();   // the colour grade goes into the shader library before any material compiles (see render/look.ts)
 let post!: PostChain;
 let grass: GrassTufts | null = null;
+/** Flocks crossing the sky by day (birds.ts). */
+let birds: Birds | null = null;
+/** Morning mist over the low ground (mist.ts). */
+const mist = new Mist();
 let renderer!: THREE.WebGLRenderer, scene!: THREE.Scene, terrain!: Terrain, forest!: Forest, atmo!: Atmosphere, rig!: CameraRig;
 let bigMap!: Minimap;
 let penPreview!: PenPreview;
@@ -1817,6 +1823,7 @@ async function startGame(name: string, username: string, pve = false) {
   forest = new Forest(seedBig, terrain, treeData); scene.add(forest.group);
   ui.progress(50, 'Waking the animals…'); await nextFrame();
   grass = new GrassTufts(terrain); scene.add(grass.mesh);
+  birds = new Birds(terrain); scene.add(birds.mesh); scene.add(mist.group); mist.setBase(natural_river_level());
   wildlife = new Wildlife(seedBig, terrain, forest.all, Array.from(village_sites(seedBig))); scene.add(wildlife.group);
   crowd = new Crowd(); scene.add(crowd.group);
   travellers = new Travellers(terrain); scene.add(travellers.group);
@@ -4740,12 +4747,15 @@ function frame(now: number) {
   // villagers and soldiers are only drawn near the camera target (`view` below): a village whose edge is well beyond that moves its people a few times a second, not every frame
   const crowdView = Math.max(90, rig.dist * 1.7 + 50) + 60;
   perf.start('villages (people, army)'); all.forEach(v => v.frame(v === replay?.target ? replayDt : worldDt, v === lv ? speed : 1, rig.cam.position, detailRange, drawCrowd, Math.hypot(v.ox - rig.target.x, v.oz - rig.target.z) - v.radius < crowdView)); perf.stop('villages (people, army)');
+  if (worldDt > 0 && drawCrowd) { const wdt = Math.min(worldDt, 0.25); lv.people.forWalkers((x, z) => terrain.wear.tread(x, z, wdt)); terrain.wear.update(wdt); }   // the grass wears where your villagers walk (wear.ts)
   perf.start('animals');
   camps.update(now / 1000, rig.target.x, rig.target.z);
   deposits.cull(rig.target.x, rig.target.z, Math.max(160, rig.dist * 1.7 + 120));   // deposits far from the camera are not drawn or traversed
   if (now - scareT > 250) { scareT = now; scares = all.flatMap(v => [...v.people.positions(), ...v.army.positions()]); }
   const view = Math.max(90, rig.dist * 1.7 + 50);        // simulate and draw crowds and animals only around the camera
   wildlife.update(worldDt, scares, rig.target.x, rig.target.z, view);
+  mist.update(atmo.phase, now / 1000, rig.target.x, rig.target.z, (scene.fog as THREE.FogExp2).color); if (showroom) mist.group.visible = false;
+  birds?.update(Math.min(dt, 0.1), now / 1000, rig.target.x, rig.target.z, atmo.night, settings().crowds && !showroom);
   perf.stop('animals');
   perf.start('crowd upload');
   travellers.update(worldDt, sceneTime, travellerVillages());
@@ -4817,7 +4827,7 @@ function debugPlace(kind: number, dx: number, dy: number, r = 0) {
 if (DEBUG_HOOKS) (window as any).__game = {
   get worldShips() { return worldShips; }, selectDets, runShowcaseVillage, startReplay, stopReplay, get replay() { return replay; }, debugPlace, runModelVillage, selectBuilding, toggleMulti, selectWallRun, selectRuin, KIND_ICON, setSpeed, selectKind, frame, updateGhost,
   get renderer() { return renderer; }, get forest() { return forest; }, get atmo() { return atmo; }, get post() { return post; }, toggleShowroom, setSnow(v: number | null) { snowOverride = v; }, get scene() { return scene; }, get terrain() { return terrain; }, get rig() { return rig; },
-  get paintTool() { return paintTool; }, syncPaint, get grass() { return grass; }, cloudShadows,
+  get paintTool() { return paintTool; }, syncPaint, get grass() { return grass; }, get birds() { return birds; }, cloudShadows,
   get perf() { return perf; }, get world() { return lv.world; }, get lv() { return lv; }, get rivals() { return rivals; }, get wildlife() { return wildlife; }, get fx() { return fx; }, get crowd() { return crowd; }, ui, afterLocalChange, refreshTerrain,
   /** (testing) run n whole ticks of the live game at once: your village and, in a PVE game, the computer's. */
   stepTicks(n: number) { for (let i = 0; i < n; i++) stepLocal(); lv.afterTick(); },

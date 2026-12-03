@@ -11,7 +11,10 @@ export const RELEASES: Release[] = [
       'Peddlers come to market: a mule and its covered cart stand by a grown market and on the square of a third-tier hall, with piles of sacks, crates and apples beside them.',
       'Miniature blur (Settings, Display, Image): blurs the top and bottom of the picture, as in a photo of a model village. Off by default.',
       'A night sky: stars come out after dusk, twinkle, and the moon rises where the night light comes from.',
-      'Cloud shadows drift over the land by day.',
+      'Cloud shadows drift over the land, the houses and the trees by day, and chimney smoke leans with the same wind.',
+      'Birds: flocks cross the sky by day, and gulls over the water.',
+      'Morning mist lies over the rivers and the low land at dawn and burns off as the sun climbs.',
+      'Worn paths: where your villagers walk most, the grass wears to trodden earth, and grows back when left alone.',
     ],
     changed: [
       'The camera tilts much lower, down to eye height: tilt towards the horizon (right-drag, or the tilt keys) and zoom in to walk the streets and look out over the land.',

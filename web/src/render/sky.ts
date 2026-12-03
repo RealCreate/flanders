@@ -53,6 +53,8 @@ export class Atmosphere {
   private skyDir = new THREE.Vector3();
   /** 0 in full day .. 1 at night: what lanterns and windows follow. */
   night = 0;
+  /** The time of day last set (`setClock`): 0 midnight, 0.25 sunrise, 0.5 noon. */
+  phase = 0;
   private fogCol = new THREE.Color(0xb9cde0);
 
   constructor(private scene: THREE.Scene, private renderer: THREE.WebGLRenderer) {
@@ -88,7 +90,7 @@ export class Atmosphere {
   /** The light for a time of day (see daycycle.ts): the sun crosses the sky, sets, and a dim blue moonlight takes over; the sky, fog, ambient light and exposure follow. */
   setClock(phase: number) {
     const elev = sunElevation(phase), n = nightFactor(phase), az = 90 + (phase - 0.25) * 360;
-    this.night = n;
+    this.night = n; this.phase = phase;
     this.skyDir.setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - elev), THREE.MathUtils.degToRad(az));
     this.sky.material.uniforms.sunPosition.value.copy(this.skyDir);
     const lightElev = elev > 3 ? elev : 3 + (3 - elev) * 0.5;   // below the horizon the moon stands in, rising as the sun sinks

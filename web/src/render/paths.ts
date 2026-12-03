@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { CLOUD_DECL, cloudApply, cloudUniforms } from './clouds';
 import type { Terrain } from './terrain';
 import { buildRoadMesh } from './roadmesh';
 import { ROAD_MATERIALS, ROAD_HALF, roadPixels, APRON_RGB, APRON_ALPHA } from './roadlook';
@@ -35,11 +36,13 @@ export class Paths {
   constructor(private terrain: Terrain) {
     this.mat.onBeforeCompile = sh => {
       sh.uniforms.uTick = this.uTick; sh.uniforms.uRoadTex = { value: this.textures };
+      cloudUniforms(sh);   // the cloud shadows pass over the roads as over the ground under them (clouds.ts)
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aRoad;\nvarying vec3 vRoad;\nvarying vec2 vRU;\nvarying vec2 vWP;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoad = aRoad; vRU = uv; vWP = (modelMatrix * vec4(transformed, 1.0)).xz;');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
         uniform float uTick; uniform highp sampler2DArray uRoadTex;
         varying vec3 vRoad; varying vec2 vRU; varying vec2 vWP;
+        ${CLOUD_DECL}
         float rh21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
         float rvn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(rh21(i), rh21(i + vec2(1.0, 0.0)), f.x), mix(rh21(i + vec2(0.0, 1.0)), rh21(i + vec2(1.0, 1.0)), f.x), f.y); }
         float rnoise(vec2 p) { return rvn(p * 2.1) * 0.5 + rvn(p * 5.3 + 7.1) * 0.3 + rvn(p * 11.7 + 3.3) * 0.2; }
@@ -76,7 +79,7 @@ export class Paths {
         }
         float grow = clamp((uTick - vRoad.x) / 240.0, 0.0, 1.0);
         diffuseColor.a *= 1.0 - smoothstep(grow * 1.2 - 0.2, grow * 1.2, vRoad.y);
-`);
+`).replace('#include <aomap_fragment>', cloudApply('cloudShade(vWP)'));
     };
     this.mat.customProgramCacheKey = () => 'paths' + this.mat.id;   // one program per village: each has its own clock uniform (see patchWater)
     // Transparent, double-sided materials are drawn twice by three.js (back faces, then front faces), and it flags the material for a shader check each time: twice the

@@ -5,6 +5,7 @@ import { patchWater, waterNormalTexture, type WaterSurface } from './water';
 import { freeze } from './static';
 import { groundDetailTexture, patchGround } from './groundtex';
 import { GROUND_COLOURS, GroundPaint, paintAt, strokeBox } from './groundpaint';
+import { WearMap } from './wear';
 import { renderedRiverAt, riverFootprint, riverGrid, riverStageAt, seaGrid, triangleHeight } from './rivergrid';
 
 export const HALF = 1200;
@@ -73,6 +74,8 @@ export class Terrain {
   scorch: Float32Array = new Float32Array(0); // burnt ground discs [x, z, r, ...] from every village
   /** Painted ground round your village, read by the ground shader (groundpaint.ts). */
   readonly paint = new GroundPaint();
+  /** Worn ground round your village, where the villagers walk most (wear.ts): centred with the paint map. */
+  readonly wear = new WearMap();
   /** Every village's paint strokes [x, z, half_w, half_h, rot, kind, ...]: where the map of `paint` does not reach, they tint the vertex colours. Set with `setPaints`. */
   private paintsAll: Float32Array = new Float32Array(0);
   private paintsBox = [0, 0, -1, -1];
@@ -112,7 +115,7 @@ export class Terrain {
       this.riverStages[k] = raw[k * 2 + 1];
     }
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, map: grainTexture(), roughness: 0.96, metalness: 0 });
-    patchGround(mat, groundDetailTexture(), this.paint);
+    patchGround(mat, groundDetailTexture(), this.paint, this.wear);
     addSnow(mat);   // (after the ground's own patch: see snow.ts)
     this.mesh = new THREE.Group();
     const S = CHUNK + 1;   // vertices per chunk side
@@ -262,7 +265,7 @@ export class Terrain {
   /** The paint strokes of every village (`all`), and yours with your hall at (x, z), which the shader's map holds. Returns the world box whose ground needs redrawing
    *  ([x0, z0, x1, z1]), or null when nothing changed. */
   setPaints(all: Float32Array, own: Float32Array, x: number, z: number): [number, number, number, number] | null {
-    this.paint.set(own, x, z);
+    this.paint.set(own, x, z); this.wear.centre(x, z);
     // only the strokes the map does not wholly hold tint the vertices
     const far: number[] = [];
     for (let o = 0; o + 5 < all.length; o += 6) { const b = strokeBox(all, o); if (!this.paint.covers(b[0], b[1]) || !this.paint.covers(b[2], b[3])) for (let k = 0; k < 6; k++) far.push(all[o + k]); }

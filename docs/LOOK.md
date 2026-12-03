@@ -124,13 +124,26 @@ before (`HEAD_SCALE`, `HEAD_LIFT`, `TORSO_ROUND`).
   castle, a cobbled street round the castle, lanes out to the east and west towers, and outside a road from the gate over the drawbridge that forks round
   the moat towards the farms. Its towers are turned so their batteries face out.
 
+### Phase 11: weather and life
+
+- Cloud shadows on everything (`render/clouds.ts`): the noise moved into one module and is applied by the snow patch (so every building, wall, prop and near
+  tree), the roads (`paths.ts`), the distant crowns (per vertex, `trees.ts`) and the grass tufts (one shade per clump), as well as the ground. Most of the
+  daylight here is the sky's (the sun alone is a few percent of the picture), so a cloud takes the full amount from the sun and half of it from the sky.
+  Smaller, sparser patches than in phase 9 (about a third of the land in shade).
+- Wind (`WIND` in `clouds.ts`): the clouds drift with it, and chimney smoke and the smoke of fires lean with it.
+- Worn ground (`render/wear.ts`): a 256 x 256 map of 2.5-unit cells round your hall counts where your villagers walk (`People.forWalkers`) and fades slowly
+  (half in about six minutes); `patchGround` turns grass to trodden earth where it builds up, with a ragged edge, and thins the blades and flowers there.
+  Cosmetic only: a loaded game starts with fresh grass.
+- Birds (`render/birds.ts`): four flocks in loose V's cross the sky round the camera by day, dark birds over land and white gulls when a flock starts over
+  water; wings beat and glide in the vertex shader. They roost at night and hide with the crowds setting.
+- Morning mist (`render/mist.ts`): three faint layers of drifting noise just above the rivers' natural level, wrapping the low land round the rivers at dawn
+  (`mistAt`: gathers before sunrise, gone by mid-morning; a new game starts on a misty morning).
+- Grass tufts toned down: dimmer tips and a little less saturation, so they no longer read neon from eye level.
+
 ## Next
 
-Ideas from the survey after Phase 9, roughly by value:
+Ideas still open:
 
-- Worn paths: where villagers walk most, the grass wears to earth (a low-resolution trodden map fed into the ground paint).
-- Birds: small flocks crossing the sky by day, and gulls over the coast.
-- Cloud shadows on buildings and trees as well as the ground (the same noise in the shared building materials).
-- Dawn and dusk: mist in the valleys and over rivers in the early morning.
-- Chimney smoke that leans with the same wind as the cloud shadows.
-- Grass colour at eye level: the tufts are a little saturated when seen from low down; tone them toward the ground's colour with distance.
+- Soft edges where the mist sheets meet rising ground (a depth fade, which needs the scene depth in the mist shader).
+- Wear for rival villages too (one map per village, or a coarser shared one).
+- Rain or a passing shower under the darkest clouds.

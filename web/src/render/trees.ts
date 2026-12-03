@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { addSnow, snowUniform } from './snow';
+import { CLOUD_DECL, cloudUniforms } from './clouds';
 import { freeze, freezeSubtree } from './static';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { trees_in } from '../wasm/game_core.js';
@@ -296,16 +297,16 @@ export class Forest {
     addSnow(this.mat);   // snow on the crowns in winter (snow.ts; the distant crowns, lit per vertex, get their own below)
     // Distant crowns take the sun and sky into account per vertex, without the point-light loop of a lit material.
     this.farMat.onBeforeCompile = sh => {
-      sh.uniforms.uSnow = snowUniform; sh.uniforms.uForestSun = this.uSun; sh.uniforms.uForestDaylight = this.uDaylight; sh.uniforms.uForestSky = this.uSkyLight;
-      sh.vertexShader = 'uniform vec3 uForestSun, uForestDaylight, uForestSky; uniform float uSnow;\n' + sh.vertexShader.replace('#include <color_vertex>', `
+      cloudUniforms(sh); sh.uniforms.uSnow = snowUniform; sh.uniforms.uForestSun = this.uSun; sh.uniforms.uForestDaylight = this.uDaylight; sh.uniforms.uForestSky = this.uSkyLight;
+      sh.vertexShader = 'uniform vec3 uForestSun, uForestDaylight, uForestSky; uniform float uSnow;\n' + CLOUD_DECL + '\n' + sh.vertexShader.replace('#include <color_vertex>', `
         #include <color_vertex>
         #ifdef USE_INSTANCING_COLOR
           vec3 n = normalize(mat3(instanceMatrix) * normal);
-          float sun = max(dot(n, uForestSun), 0.0);
+          float cloudS = cloudShade(instanceMatrix[3].xz), sun = max(dot(n, uForestSun), 0.0) * (1.0 - cloudS);   // (under a cloud's shadow: clouds.ts)
           // snow on the upper side of the crown (snow.ts's amount; a little patchy from tree to tree), before the light, so it is shaded like the leaves
           float flake = fract(sin(dot(instanceMatrix[3].xz, vec2(12.9898, 78.233))) * 43758.5453);
           vColor.rgb = mix(vColor.rgb, vec3(0.93, 0.95, 0.98), smoothstep(0.05, 0.6, n.y + (flake - 0.5) * 0.3) * smoothstep(0.0, 0.5, uSnow - flake * 0.3) * 0.85);
-          vColor.rgb *= uForestSky + uForestDaylight * (0.22 + 0.66 * sun);
+          vColor.rgb *= (uForestSky + uForestDaylight * (0.22 + 0.66 * sun)) * (1.0 - cloudS * 0.5);
         #endif`);
     };
     // the forest's containers never move (every instance is in world coordinates): frozen, they no longer force thousands of tree meshes to recompute world matrices every frame
