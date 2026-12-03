@@ -10,8 +10,16 @@ test('a normal command passes and comes back with only known fields', () => {
   assert.deepEqual(c, { op: 'place', tick: 5, n: 1, kind: 3, x: -12, y: 40, rot: 2 });
 });
 test('every op the client sends is accepted', () => {
-  const required = { turnback: { kind: 1, x: 5, to: KEY }, carhome: { kind: 1, x: 5, idx: 3 }, level: { x: 0, y: 0, kind: 8 }, restart: { e: 1, tick: 0, n: 0 }, workers: { idx: 3, kind: 2 }, research: { kind: 2 }, armybridge: { kind: 1 }, battleorder: { kind: 2, idx: 1, x: 15, y: -21 }, coorder: { idx: 3, kind: 1, x: 15, y: -21, angle: 1.5, rot: 10 }, reserve: { x: 25, y: 50 }, plant: { x: 5, y: -5, kind: 4 }, zone: { idx: 3, x: 10, y: -10 }, rally: { kind: 0, x: 12.5, y: -30 }, sendaid: { idx: 4, to: KEY, units: [5, 0, 0, 0, 0, 0] }, host: { from: KEY, tag: 9, units: [5, 0, 0, 0, 0, 0] }, unhost: { to: KEY, tag: 9, units: [5, 0, 0, 0, 0, 0] }, recallaid: { to: KEY }, ask: { to: KEY, kind: 1 } };
+  const required = { turnback: { kind: 1, x: 5, to: KEY }, carhome: { kind: 1, x: 5, idx: 3 }, level: { x: 0, y: 0, kind: 8 }, restart: { e: 1, tick: 0, n: 0 }, workers: { idx: 3, kind: 2 }, research: { kind: 2 }, armybridge: { kind: 1 }, battleorder: { kind: 2, idx: 1, x: 15, y: -21 }, coorder: { idx: 3, kind: 1, x: 15, y: -21, angle: 1.5, rot: 10 }, reserve: { x: 25, y: 50 }, plant: { x: 5, y: -5, kind: 4 }, zone: { idx: 3, x: 10, y: -10 }, rally: { kind: 0, x: 12.5, y: -30 }, sendaid: { idx: 4, to: KEY, units: [5, 0, 0, 0, 0, 0] }, host: { from: KEY, tag: 9, units: [5, 0, 0, 0, 0, 0] }, unhost: { to: KEY, tag: 9, units: [5, 0, 0, 0, 0, 0] }, recallaid: { to: KEY }, ask: { to: KEY, kind: 1 }, paint: { x: 5, y: -5, kind: 3, units: [4, 0] } };
   for (const op of PEER_OPS) assert.ok(ok({ op, ...required[op] }), op);
+});
+
+test('ground paint: a known ground, a disc or a rectangle in range, a whole turn', () => {
+  assert.ok(ok({ op: 'paint', x: 5, y: -5, kind: 0, units: [16, 0] }), 'a wipe');
+  assert.ok(ok({ op: 'paint', x: 5, y: -5, kind: 8, units: [60, 1], rot: 355 }), 'a long thin rectangle, turned');
+  for (const bad of [{ kind: 9, units: [4, 0] }, { kind: -1, units: [4, 0] }, { kind: 3, units: [17, 0] }, { kind: 3, units: [0, 0] }, { kind: 3, units: [61, 4] }, { kind: 3, units: [4, 4], rot: 360 }, { kind: 3, units: [4] }, { kind: 3 }, { kind: 3, units: [4.5, 0] }])
+    assert.equal(ok({ op: 'paint', x: 1, y: 1, ...bad }), null, JSON.stringify(bad));
+  assert.equal(ok({ op: 'paint', x: 2001, y: 1, kind: 3, units: [4, 0] }), null);
 });
 
 test('reserves require both stock limits as bounded whole numbers', () => {

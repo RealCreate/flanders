@@ -42,6 +42,8 @@ export const KIND_ICON = KIND_ICON_NAMES;
 export const LEVEL_TOOL = 99;
 /** The planting brush: a tool like Level Ground, with no building behind it. */
 export const PLANT_TOOL = 98;
+/** Paint Ground: give the ground another surface (op `paint`, see painttool.ts). */
+export const PAINT_TOOL = 97;
 
 /** Kinds without a levelled pad under them (walls, fences, gates, drawbridges, moats). */
 export const NOPAD = new Set([2, 21, 22, 23, 24, 32, 33, 34, 37, 38]);

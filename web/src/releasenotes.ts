@@ -4,6 +4,17 @@ export interface Release { version: string; date: string; title: string; added: 
 
 export const RELEASES: Release[] = [
   {
+    version: '0.10.0', date: '2026-12-03', title: 'Paint the ground, tall grass and a camera at eye height',
+    added: [
+      'Paint Ground (Build, Land): give your land another surface: lush grass, dry meadow, packed earth, gravel, sand, a flower meadow, forest floor or mud. Paint with a brush, or choose Area and drag a rectangle from one corner to the other: it is fitted to the box you drag, square to your view. Wipe brings back the natural ground. It is free and other players see it.',
+      'Tall grass: clumps of blades sway in the meadows round the camera (on the High and Medium display presets). They keep off roads, buildings, fields and painted bare ground, and a painted dry meadow grows them tall and straw-coloured.',
+    ],
+    changed: [
+      'The camera tilts much lower, down to eye height: tilt towards the horizon (right-drag, or the tilt keys) and zoom in to walk the streets and look out over the land.',
+    ],
+    fixed: [],
+  },
+  {
     version: '0.9.0', date: '2026-11-29', title: 'Crossbows, guns, ramparts and the Library',
     added: [
       'Crossbow and gun batteries for watchtowers (late game): a heavy crossbow shoots armour-piercing bolts 54 far, even through a boss\'s plate; a bronze gun throws a ball 64 far that smashes everyone where it lands and burns a charcoal a shot. A crossbow needs a Barracks that trains knights, a gun one that builds catapults. One battery per tower.',

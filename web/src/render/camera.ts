@@ -11,6 +11,14 @@ import { cachedRect, DragCounter, Glide, grabShift, rayOnPlane, TOUCH_DRAG_PIXEL
  *  far plane itself (three's Sky shader puts it at depth 1), so it is not cut off. Was 4,000. */
 export const VIEW_FAR = 1600;
 
+/** How far the camera tilts: from nearly level with the ground (a walk through the village at eye height) to looking straight down. Was 0.18 (about 10 degrees). */
+export const PITCH_MIN = 0.03, PITCH_MAX = 1.45;
+/** How near the camera may come to what it looks at: 12 from above, and at a low tilt down to 4, so you can stand in the street. */
+export function minDistFor(pitch: number) { return 4 + 8 * Math.min(1, Math.max(0, (pitch - 0.12) / 0.4)); }
+/** At a low tilt the camera looks out over the land rather than down at the ground at its feet: the point it looks at is lifted (up to about head height above
+ *  the ground near, more when far) so the horizon sits in the picture. 0 from 0.45 up. */
+export function lookLift(pitch: number, dist: number) { const low = Math.min(1, Math.max(0, (0.45 - pitch) / 0.4)); return low * low * (1.4 + dist * 0.06); }
+
 /** RTS camera. Keys come from the shared bindings (WASD, ZQSD and arrows move). Right-drag turns it, middle-drag or Shift-drag grabs the ground (the spot under the pointer stays
  *  under the pointer), and the wheel zooms towards the pointer. A right-click that wobbles a few pixels is still a click.
  *  Touch: one finger drags the ground (and it glides on after a quick swipe); two fingers pinch to zoom, pan, and turn once twisted past about 10°; two fingers slid
@@ -35,6 +43,8 @@ export class CameraRig {
   private glide = new Glide();
   /** A short rumble, e.g. when a heavy building lands. */
   shake(a: number) { this.shakeAmt = Math.min(1.2, this.shakeAmt + a); }
+  /** The nearest the camera may come at the tilt it is going to. */
+  private minDist() { return minDistFor(this.goal.pitch); }
 
   constructor(private dom: HTMLElement, private terrain: Terrain, touchDrawing: (e: { clientX: number; clientY: number }) => boolean = () => false) {
     this.cam = new THREE.PerspectiveCamera(45, viewW() / viewH(), 0.5, VIEW_FAR);
@@ -106,12 +116,12 @@ export class CameraRig {
         }
         if (after.distance && twoMode === 'tilt') {
           // both fingers up or down together: tilt, the same way a right-drag tilts (fingers up = towards the horizon)
-          this.goal.pitch = this.pitch = THREE.MathUtils.clamp(this.pitch + (after.center.clientY - before.center.clientY) * 0.005, 0.18, 1.45);
+          this.goal.pitch = this.pitch = THREE.MathUtils.clamp(this.pitch + (after.center.clientY - before.center.clientY) * 0.005, PITCH_MIN, PITCH_MAX);
           this.place();
           return;
         }
         if (after.distance) {
-          this.dist = this.goal.dist = THREE.MathUtils.clamp(this.dist * before.distance / after.distance, 12, 260);
+          this.dist = this.goal.dist = THREE.MathUtils.clamp(this.dist * before.distance / after.distance, this.minDist(), 260);
           const turn = twist.step(Math.atan2(Math.sin(after.angle - before.angle), Math.cos(after.angle - before.angle)));
           this.yaw = this.goal.yaw = this.yaw + turn;
           this.place();
@@ -132,7 +142,7 @@ export class CameraRig {
       this.drag.x = e.clientX; this.drag.y = e.clientY; this.counter.add(dx, dy);
       if (this.drag.mode === 'rot') {
         this.goal.yaw -= dx * 0.006;
-        this.goal.pitch = THREE.MathUtils.clamp(this.goal.pitch + dy * 0.005, 0.18, 1.45);
+        this.goal.pitch = THREE.MathUtils.clamp(this.goal.pitch + dy * 0.005, PITCH_MIN, PITCH_MAX);
       } else if (this.grab) {
         // grab the ground: move the camera so the spot that was under the pointer is under it again, at once (not eased), so the world sticks to the pointer
         const ray = aim(e), now = rayOnPlane(ray.origin, ray.direction, this.grabY);
@@ -155,7 +165,7 @@ export class CameraRig {
     dom.addEventListener('lostpointercapture', end);
     dom.addEventListener('wheel', e => {
       e.preventDefault();
-      const old = this.goal.dist, next = THREE.MathUtils.clamp(old * Math.exp(e.deltaY * 0.0012), 12, 260), ratio = next / old;
+      const old = this.goal.dist, next = THREE.MathUtils.clamp(old * Math.exp(e.deltaY * 0.0012), this.minDist(), 260), ratio = next / old;
       const hit = this.tracked ? null : terrain.pick(aim(e));   // a tracked villager stays in the centre when zooming
       if (hit && ratio !== 1) { const t = zoomAbout({ x: this.goal.x, z: this.goal.z }, { x: hit.x, z: hit.z }, ratio); this.goal.x = t.x; this.goal.z = t.z; }
       this.goal.dist = next;
@@ -167,7 +177,7 @@ export class CameraRig {
       e.preventDefault();
       if (touches.size) return;   // fingers on the screen: the pointer handlers above already zoom
       const scale = (e as Event & { scale?: number }).scale ?? 1; if (!(scale > 0)) return;
-      this.goal.dist = THREE.MathUtils.clamp(this.goal.dist * gestureScale / scale, 12, 260); gestureScale = scale;
+      this.goal.dist = THREE.MathUtils.clamp(this.goal.dist * gestureScale / scale, this.minDist(), 260); gestureScale = scale;
     });
     addEventListener('resize', () => { this.cam.aspect = viewW() / viewH(); this.cam.updateProjectionMatrix(); });
   }
@@ -202,16 +212,17 @@ export class CameraRig {
     if (keys.isDown('panRight')) this.pan(sp, 0);
     if (keys.isDown('rotLeft')) this.goal.yaw += dt * 1.6 * k;
     if (keys.isDown('rotRight')) this.goal.yaw -= dt * 1.6 * k;
-    if (keys.isDown('tiltUp')) this.goal.pitch = THREE.MathUtils.clamp(this.goal.pitch + dt * 0.9 * k, 0.18, 1.45);
-    if (keys.isDown('tiltDown')) this.goal.pitch = THREE.MathUtils.clamp(this.goal.pitch - dt * 0.9 * k, 0.18, 1.45);
-    if (keys.isDown('zoomIn')) this.goal.dist = THREE.MathUtils.clamp(this.goal.dist * Math.exp(-dt * 1.4 * k), 12, 260);
-    if (keys.isDown('zoomOut')) this.goal.dist = THREE.MathUtils.clamp(this.goal.dist * Math.exp(dt * 1.4 * k), 12, 260);
+    if (keys.isDown('tiltUp')) this.goal.pitch = THREE.MathUtils.clamp(this.goal.pitch + dt * 0.9 * k, PITCH_MIN, PITCH_MAX);
+    if (keys.isDown('tiltDown')) this.goal.pitch = THREE.MathUtils.clamp(this.goal.pitch - dt * 0.9 * k, PITCH_MIN, PITCH_MAX);
+    if (keys.isDown('zoomIn')) this.goal.dist = THREE.MathUtils.clamp(this.goal.dist * Math.exp(-dt * 1.4 * k), this.minDist(), 260);
+    if (keys.isDown('zoomOut')) this.goal.dist = THREE.MathUtils.clamp(this.goal.dist * Math.exp(dt * 1.4 * k), this.minDist(), 260);
     if (this.glide.moving) { const d = this.glide.advance(dt); this.goal.x += d.x; this.goal.z += d.z; this.target.x += d.x; this.target.z += d.z; }
     if (this.tracked) {
       const point = this.tracked.read();
       if (point) { this.goal.x = point.x; this.goal.z = point.z; }
       else this.stopFollowing();
     }
+    if (this.goal.dist < this.minDist()) this.goal.dist = this.minDist();   // tilted up from street level: back off to the nearest allowed
     this.goal.x = THREE.MathUtils.clamp(this.goal.x, -HALF + 30, HALF - 30);
     this.goal.z = THREE.MathUtils.clamp(this.goal.z, -HALF + 30, HALF - 30);
     const a = 1 - Math.exp(-dt * 10);
@@ -232,10 +243,13 @@ export class CameraRig {
       this.target.y + Math.sin(this.pitch) * this.dist,
       this.target.z + Math.cos(this.yaw) * cp * this.dist,
     );
-    // keep the camera above the ground
-    const g = this.terrain.heightAt(this.cam.position.x, this.cam.position.z, true) + 2.5;
+    // keep the camera above the ground (lower at a low tilt: about eye height)
+    const g = Math.max(0, this.terrain.heightAt(this.cam.position.x, this.cam.position.z, true)) + (this.pitch < 0.3 ? 1.6 + this.pitch * 3 : 2.5);
     if (this.cam.position.y < g) this.cam.position.y = g;
     if (dt > 0 && this.shakeAmt > 0.002) { this.cam.position.x += (Math.random() - 0.5) * this.shakeAmt; this.cam.position.y += (Math.random() - 0.5) * this.shakeAmt * 0.6; this.cam.position.z += (Math.random() - 0.5) * this.shakeAmt; this.shakeAmt *= Math.exp(-dt * 9); }
-    this.cam.lookAt(this.target);
+    const lift = lookLift(this.pitch, this.dist);
+    this.look.set(this.target.x, this.target.y + lift, this.target.z);
+    this.cam.lookAt(this.look);
   }
+  private look = new THREE.Vector3();
 }

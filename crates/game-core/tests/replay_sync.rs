@@ -8,7 +8,7 @@ enum C {
     Place(u8, i32, i32, u8), Upgrade(u32), Demolish(u32), Train(u8, u32), Cheat(u8, i32, i32), Form([u32; 5]), March(u32, f32, f32), Recall(u32), Halt(u32),
     Link(f32, f32), Bridge(u32, bool), Gate(u32, bool), Raid(f32, [u32; 5], i32), Batch(Vec<i32>), Split(u32, [u32; 5]), Defend(u32), Choose(u8),
     Buy(u8, i32), Road(Vec<i32>), Rel(i32, i32), Journey(u8, i32, i32, f32), Caravan(u8, i32, i32, f32, u32), Restart, Workers(u32, i32), Bribe,
-    Level(i32, i32, i32, f32), Flatten(u32, f32),
+    Level(i32, i32, i32, f32), Flatten(u32, f32), Paint(i32, i32, i32, i32, i32, i32),
 }
 
 fn apply(w: &mut World, c: &C) {
@@ -40,6 +40,7 @@ fn apply(w: &mut World, c: &C) {
         C::Bribe => { w.bribe(); }
         C::Level(x, y, r, h) => { w.level_ground(*x, *y, *r, *h); }
         C::Flatten(r, h) => { w.flatten(*r, *h); }
+        C::Paint(k, x, y, a, b, t) => { w.paint_ground(*k, *x, *y, *a, *b, *t); }
     }
 }
 
@@ -90,6 +91,7 @@ fn session(seed: u64, ox: i32, oy: i32, ticks: u64, mut rng: Rng, watch: bool) -
                 29..=31 => { let ang = rng.below(628) as f32 / 100.0; let r = rng.range(6, 40) as f32; let n = rng.range(2, 6); C::Road((0..n).flat_map(|i| { let a = ang + i as f32 * 0.25; let rr = r + i as f32 * 6.0; [(a.cos() * rr) as i32, (a.sin() * rr) as i32] }).collect()) }   // a curved road, laid outwards
                 32 => C::Workers(rng.below(n) as u32, rng.range(-2, 5)),   // some of these are out of range on purpose
                 33 | 34 => { let ang = rng.below(628) as f32 / 100.0; let r = rng.range(8, 50) as f32; C::Level((ang.cos() * r) as i32, (ang.sin() * r) as i32, rng.range(3, 14), [-1.0, 1.0, 3.5, 6.0, 9.5, 12.0, 24.0][rng.below(7) as usize]) }   // levelled at explicit heights too (some of them refused)
+                36 => { let ang = rng.below(628) as f32 / 100.0; let r = rng.range(5, 45) as f32; C::Paint(rng.range(0, 9), (ang.cos() * r) as i32, (ang.sin() * r) as i32, rng.range(1, 12), [0, 0, 3, 9][rng.below(4) as usize], rng.range(0, 360)) }   // ground paint: discs and rectangles, wipes too
                 35 => C::Flatten(rng.range(10, 70) as u32, [-1.0, 2.0, 5.0, 11.5][rng.below(4) as usize]),
                 _ => C::Raid(rng.below(628) as f32 / 100.0, [3, 2, 1, 0, 0], 7),
             };

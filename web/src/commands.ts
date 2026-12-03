@@ -28,6 +28,7 @@ export function applyCmd(w: World, c: Cmd): number[] | undefined {
     case 'bridge': w.drawbridge_set(c.idx!, (c.kind ?? 0) === 1); break;
     case 'option': if (c.y === 2) w.set_all_road_options(c.kind ?? 0, (c.x ?? 1) === 1); else if (c.y === 1) w.set_road_option(c.idx!, c.kind ?? 0, (c.x ?? 1) === 1); else w.set_option(c.idx!, c.kind ?? 0, (c.x ?? 1) === 1); break;   // y 1: along the whole stretch of road
     case 'level': w.level_ground(c.x!, c.y!, c.kind ?? 0, c.h ?? -1); break;   // x, y the middle, kind the radius, h the height (absent in older logs: Auto, the land round it)
+    case 'paint': { const u = c.units ?? []; w.paint_ground(c.kind ?? 0, c.x!, c.y!, u[0] ?? 0, u[1] ?? 0, c.rot ?? 0); break; }   // kind the ground (0 wipes), units [half width, half height] (0: a disc of radius half width), rot degrees
     case 'plant': w.plant_trees(c.x!, c.y!, c.kind ?? 4); break;   // x, y the middle, kind the brush radius
     case 'rally': w.set_rally((c.kind ?? 0) & 1, c.x ?? 0, c.y ?? 0, (c.kind ?? 0) >= 2); break;   // kind 0 the barracks, 1 the castle; 2 and 3 clear the point the player chose
     case 'zone': w.set_plant_zone(c.idx!, c.x ?? 0, c.y ?? 0); break;   // idx a forester, x, y where it plants, from the forester itself

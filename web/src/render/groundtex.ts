@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { tileableNoise } from './water';
+import { GROUND_COLOURS, PAINT_BODY, PAINT_HEAD, type GroundPaint } from './groundpaint';
 
 /** A small seamless detail texture for the ground: R is fine grain (grass blades, grit), G is mid-size patchiness, B is ridged cracks. R doubles as the bump height. */
 export function groundDetailTexture(size = 512): THREE.DataTexture {
@@ -15,14 +16,15 @@ export function groundDetailTexture(size = 512): THREE.DataTexture {
 /** Give the ground fine detail close up that fades out with distance: three layers of the detail texture sampled in world space (so there is no repeating grid and no seams between
  *  terrain chunks), grass blades on green ground, grit and cracks on dirt and rock, and a bump on the light so the surface catches the sun. Beyond about 150 units it is the
  *  plain ground colour again, so a zoomed-out view is not noisy and costs nothing extra to look at. */
-export function patchGround(mat: THREE.MeshStandardMaterial, detail: THREE.Texture) {
+export function patchGround(mat: THREE.MeshStandardMaterial, detail: THREE.Texture, paint?: GroundPaint) {
   mat.bumpMap = detail; mat.bumpScale = 0.9;
   mat.onBeforeCompile = sh => {
     sh.uniforms.uDetail = { value: detail };
+    if (paint) Object.assign(sh.uniforms, paint.uniforms, { uGroundCol: { value: GROUND_COLOURS } });
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;').replace('#include <begin_vertex>', '#include <begin_vertex>\n vWP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     const bump = THREE.ShaderChunk.bumpmap_pars_fragment.replaceAll('vBumpMapUv', '(vWP.xz * 1.15)').replace('return vec2( dBx, dBy );', 'return vec2( dBx, dBy ) * (1.0 - smoothstep(30.0, 120.0, length(vViewPosition)));');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWP; uniform sampler2D uDetail;\nfloat gHash(vec2 p) { p = fract(p * vec2(234.34, 435.345)); p += dot(p, p + 34.23); return fract(p.x * p.y); }')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWP; uniform sampler2D uDetail;\nfloat gHash(vec2 p) { p = fract(p * vec2(234.34, 435.345)); p += dot(p, p + 34.23); return fract(p.x * p.y); }' + (paint ? PAINT_HEAD : ''))
       .replace('#include <bumpmap_pars_fragment>', bump)
       .replace('#include <color_fragment>', `#include <color_fragment>
         {
@@ -32,7 +34,8 @@ export function patchGround(mat: THREE.MeshStandardMaterial, detail: THREE.Textu
           vec3 d3 = texture2D(uDetail, vWP.xz * 0.065 + vec2(0.71, 0.13)).rgb;
           float blades = texture2D(uDetail, vec2(vWP.x * 3.4 + vWP.z * 0.5, vWP.z * 0.42)).r;
           vec3 c = diffuseColor.rgb;
-          float grass = smoothstep(0.0, 0.05, c.g - max(c.r, c.b) + 0.02);
+          ${paint ? PAINT_BODY : 'float pGrass = 0.0, pBare = 0.0, pFlowers = 0.0;'}
+          float grass = max(smoothstep(0.0, 0.05, c.g - max(c.r, c.b) + 0.02) * (1.0 - pBare), pGrass);
           // patchiness at three scales is always there (it breaks the flat look from far away); the fine grain only up close
           float broad = (0.9 + 0.2 * d3.g) * (0.94 + 0.12 * d2.g);
           float fineAmt = (0.84 + 0.32 * d1.r) * (0.9 + 0.2 * blades * grass);
@@ -53,7 +56,7 @@ export function patchGround(mat: THREE.MeshStandardMaterial, detail: THREE.Textu
             vec2 o = vec2(gHash(cell + 3.0), gHash(cell + 7.0)) * 0.5 - 0.25;
             float dot1 = 1.0 - smoothstep(0.07, 0.11, length(f - o));
             vec3 bloom = pick < 0.45 ? vec3(0.95, 0.93, 0.85) : pick < 0.8 ? vec3(0.98, 0.82, 0.25) : vec3(0.92, 0.55, 0.68);
-            float show = step(0.93, h) * dot1 * grass * smoothstep(0.0, 0.4, near) * smoothstep(0.3, 0.6, d2.g);
+            float show = step(mix(0.93, 0.62, pFlowers), h) * dot1 * grass * smoothstep(0.0, 0.4, near) * mix(smoothstep(0.3, 0.6, d2.g), 1.0, pFlowers);
             c = mix(c, bloom * 0.85, show);
           }
           diffuseColor.rgb = c;

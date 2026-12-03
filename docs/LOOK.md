@@ -62,9 +62,22 @@ crowns (lit per vertex), and the building test hall's platform.
 rounder, and the same for the distant two-part figures. Only the part shapes changed: joints, gait, poses and the hats, tools and shields hung on them are as
 before (`HEAD_SCALE`, `HEAD_LIFT`, `TORSO_ROUND`).
 
+**Phase 7: painted ground, tall grass, eye-level camera.**
+- Paint Ground (`src/painttool.ts`, core `paint.rs`, op `paint`): strokes `[x, y, half_w, half_h, rot, kind]` (half_h 0: a disc), eight ground kinds and Wipe. A Brush
+  lays discs along a drag; Area drags a rectangle square to the view. A stroke that wholly covers an older one drops it, so the list stays short (at most 6,000).
+  The strokes are part of the state hash only once a village has painted (a village that never painted hashes as before) and travel in snapshot layout I.
+- `src/render/groundpaint.ts`: your village's strokes are drawn into a 1024² byte map (0.625 units a cell, 640 units round the hall) that the ground shader reads
+  (four cells blended, edges roughened by the detail noise, a darker worn rim where bare ground meets other ground). Painted grass gets the grass treatment,
+  painted bare ground the grit; flower meadow grows the flower dots thickly. Strokes outside the map (another village's) tint the vertex colours instead.
+- `src/render/grasstufts.ts`: clumps of single-triangle blades within 70 units of the camera target (42 on Medium, none on Low), swaying in a vertex-shader wind,
+  lit as if facing up so they read as part of the ground. They keep off what keeps the forest off (buildings, roads, fields), off non-green ground, water,
+  steep slopes, snow and painted bare ground.
+- `src/render/camera.ts`: the tilt goes down to 0.03 (was 0.18); at a low tilt the camera may come to 4 units and looks at a point lifted above the ground
+  (`lookLift`), so the horizon is in the picture, and it keeps about eye height off the ground.
+
 ## Next
 
-**Phase 7: new items from the concept sheets.** A three-tier weigh house (wooden scale frame → covered stone yard → stone merchant's house with copper roofs),
+**Phase 8: new items from the concept sheets.** A three-tier weigh house (wooden scale frame → covered stone yard → stone merchant's house with copper roofs),
 peddler carts with a mule, signposts and goods piles. They need two more painters in `painted.ts`: copper verdigris (teal, standing seams, pale streaks) and
 striped canvas. The copper roof is a good top-tier marker elsewhere too.
 
