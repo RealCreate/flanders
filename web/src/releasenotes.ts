@@ -6,6 +6,8 @@ export const RELEASES: Release[] = [
   {
     version: '0.10.0', date: '2026-12-03', title: 'Paint the ground, tall grass and a camera at eye height',
     added: [
+      'Autumn: the broad-leaved trees turn gold, orange and red late in the year, the grass dries, and leaves drift down round the camera. The conifers stay green.',
+      'Sounds of the place you look at: a river\'s rush, the hum and voices of a busy street, carts, a smith\'s hammer, axes and saws, masons\' chisels, birdsong in the fields, crickets and an owl at night, and more wind the higher you look from.',
       'Paint Ground (Build, Land): give your land another surface: lush grass, dry meadow, packed earth, gravel, sand, a flower meadow, forest floor or mud. Paint with a brush, or choose Area and drag a rectangle from one corner to the other: it is fitted to the box you drag, square to your view. Wipe brings back the natural ground. It is free and other players see it.',
       'Tall grass: clumps of blades sway in the meadows round the camera (on the High and Medium display presets). They keep off roads, buildings, fields and painted bare ground, and a painted dry meadow grows them tall and straw-coloured.',
       'Peddlers come to market: a mule and its covered cart stand by a grown market and on the square of a third-tier hall, with piles of sacks, crates and apples beside them.',

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { tileableNoise } from './water';
 import { CLOUD_DECL, cloudApply, cloudUniforms } from './clouds';
-import type { PatchFn } from './snow';
+import { autumnUniform, type PatchFn } from './snow';
 export { cloudShadows } from './clouds';
 import { WEAR_BODY, WEAR_HEAD, type WearMap } from './wear';
 import { GROUND_COLOURS, PAINT_BODY, PAINT_HEAD, type GroundPaint } from './groundpaint';
@@ -23,7 +23,7 @@ export function groundDetailTexture(size = 512): THREE.DataTexture {
 export function patchGround(mat: THREE.MeshStandardMaterial, detail: THREE.Texture, paint?: GroundPaint, wear?: WearMap) {
   mat.bumpMap = detail; mat.bumpScale = 0.9;
   mat.onBeforeCompile = sh => {
-    sh.uniforms.uDetail = { value: detail }; cloudUniforms(sh);
+    sh.uniforms.uDetail = { value: detail }; sh.uniforms.uAutumn = autumnUniform; cloudUniforms(sh);
     if (paint) Object.assign(sh.uniforms, paint.uniforms, { uGroundCol: { value: GROUND_COLOURS } });
     if (wear) Object.assign(sh.uniforms, wear.uniforms);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;').replace('#include <begin_vertex>', '#include <begin_vertex>\n vWP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
@@ -38,7 +38,7 @@ export function patchGround(mat: THREE.MeshStandardMaterial, detail: THREE.Textu
 		vec3 vGrad = sign( fDet ) * ( dHdxy.x * R1 + dHdxy.y * R2 ), bent = abs( fDet ) * surf_norm - vGrad;
 		return dot( bent, bent ) > 1e-12 ? normalize( bent ) : surf_norm;`);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWP; uniform sampler2D uDetail;\n' + CLOUD_DECL + '\nfloat gHash(vec2 p) { p = fract(p * vec2(234.34, 435.345)); p += dot(p, p + 34.23); return fract(p.x * p.y); }' + (paint ? PAINT_HEAD : '') + (wear ? WEAR_HEAD : ''))
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWP; uniform sampler2D uDetail; uniform float uAutumn;\n' + CLOUD_DECL + '\nfloat gHash(vec2 p) { p = fract(p * vec2(234.34, 435.345)); p += dot(p, p + 34.23); return fract(p.x * p.y); }' + (paint ? PAINT_HEAD : '') + (wear ? WEAR_HEAD : ''))
       .replace('#include <bumpmap_pars_fragment>', bump)
       .replace('#include <color_fragment>', `#include <color_fragment>
         {
@@ -60,6 +60,8 @@ export function patchGround(mat: THREE.MeshStandardMaterial, detail: THREE.Textu
           c *= broad * mix(1.0, fineAmt, near);
           // grass leans to yellow-green in dry patches and deep green in damp ones; bare ground gets grit and cracks
           c = mix(c, c * vec3(1.08, 1.04, 0.82), grass * smoothstep(0.55, 0.85, d2.g) * 0.6);
+          // autumn: the grass dries towards straw, more in the dry patches (snow.ts)
+          c = mix(c, c * vec3(1.26, 0.98, 0.5), grass * uAutumn * (0.45 + 0.35 * d2.g));
           c = mix(c, c * vec3(0.84, 0.95, 0.88), grass * smoothstep(0.45, 0.1, d2.g) * 0.5);
           c *= mix(1.0, 0.8 + 0.3 * d1.b, near * (1.0 - grass) * 0.7);
           // painted grass: big soft swathes of warmer and cooler green (seen from any distance), and close up, clumps: lit tops and shaded hollows

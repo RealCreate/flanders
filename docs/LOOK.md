@@ -172,6 +172,17 @@ before (`HEAD_SCALE`, `HEAD_LIFT`, `TORSO_ROUND`).
   shadow pass to 180 + 145).
 - The warm-up behind the loading screen (S5, `warmUp` in `main.ts`) also compiles a speck of every shared building material
   (`warmBuildingMaterials`), so a kind of building that is not on the map yet does not stall a frame the first time it is built.
+- Autumn (`autumnCover` and `AUTUMN_GLSL` in `snow.ts`, one shared `uAutumn`): over the first half of autumn the broad-leaved crowns turn gold, orange
+  and rust, each tree its own mix (picked by its position, the same near and far); conifers stay green (told apart by colour: their greens are bluer,
+  blue/green above about a half). Materials of crowns say so with `userData.leaves` (the forest's near crowns, the yard trees' `foliage`); the distant
+  crowns tint per vertex. The grass dries towards straw (ground patch and tufts). The leaves fall in the first days of winter.
+- Falling leaves (`render/leaves.ts`): 120 small leaves round what the camera looks at, tumbling and drifting with the wind, all in the vertex shader on a
+  lattice that repeats every 40 units (they stay put in the world and wrap round the camera). As many show as the autumn is deep; none from high up.
+  Muted colours: bright ones against the sky read as confetti.
+- A soundscape round the camera (`soundscape.ts` listens, `Sound` in `audio.ts` plays, four times a second): running water near rivers and the sea (a
+  hiss with gurgles), the hum of a village with muffled voices and the odd cart, hammer on anvil at a working smithy, smelter or mint, axe and saw at
+  the woodcutter, sawmill, forester and builders, a chisel at quarries, brickworks and mines, birdsong in open country by day, crickets and an owl at
+  night, and a wind that grows as the camera rises (when the near sounds fade). All synthesised: no audio files.
 
 ## Next
 

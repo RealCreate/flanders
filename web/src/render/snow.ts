@@ -17,6 +17,24 @@ export function snowCover(tick: number): number {
   return smooth(3.0, 3.15, w) * (1 - smooth(3.8, 4.1, w));
 }
 
+/** How far autumn has coloured the leaves (0..1) at a tick: they turn over the first half of autumn, hold, and fall in the first days of winter (the forest
+ *  is then green again under the snow: its crowns stand for evergreen masses as much as for single trees). */
+export function autumnCover(tick: number): number {
+  const y = (((tick % YEAR) + YEAR) % YEAR) / (SEASON_DAYS * DAY_TICKS);
+  return smooth(2.05, 2.5, y) * (1 - smooth(3.05, 3.3, y));
+}
+/** The shared amount of autumn colour, read by the leaves (forest crowns, yard trees), the grass and the falling leaves. */
+export const autumnUniform = { value: 0 };
+/** Autumn colour for a leaf colour `c`: only broad-leaved greens turn (the conifers' greens are bluer, b/g above about half, and stay), each tree to its own
+ *  mix of gold, orange and rust by `seed` (0..1). Needs `uniform float uAutumn;`. */
+export const AUTUMN_GLSL = `
+vec3 autumnTint(vec3 c, float seed) {
+  float bg = c.b / max(c.g, 0.001), leafy = step(0.001, uAutumn) * smoothstep(0.53, 0.47, bg) * smoothstep(0.0, 0.04, c.g - c.r);
+  float lum = dot(c, vec3(0.3, 0.59, 0.11)) * 1.45;
+  vec3 turned = mix(mix(vec3(1.18, 0.98, 0.32), vec3(1.3, 0.62, 0.2), smoothstep(0.25, 0.7, seed)), vec3(1.15, 0.4, 0.22), smoothstep(0.75, 1.0, seed)) * lum;
+  return mix(c, turned, uAutumn * leafy * (0.55 + 0.45 * fract(seed * 7.13)));
+}`;
+
 /** The shared amount of snow, as a uniform every patched material reads. */
 export const snowUniform = { value: 0 };
 
@@ -59,10 +77,24 @@ export function addSnow<T extends THREE.Material>(mat: T): T {
   const m = mat as unknown as Patched;
   if (m.userData.snowy) return mat;
   m.userData.snowy = true;
-  const before = m.onBeforeCompile, key = m.customProgramCacheKey();
+  const before = m.onBeforeCompile, key = m.customProgramCacheKey(), leaves = !!m.userData.leaves;   // (leaves: a material of tree crowns, which turn in autumn)
   m.onBeforeCompile = (sh, renderer) => {
     before.call(m, sh, renderer);
     sh.uniforms.uSnow = snowUniform;
+    if (leaves) {   // autumn colour, before the snow and the light (one shade per tree: its position)
+      sh.uniforms.uAutumn = autumnUniform;
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uAutumn;' + AUTUMN_GLSL)
+        .replace('#include <common>', '#include <common>\nvarying vec2 vLeafP;')
+        .replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.rgb = autumnTint(diffuseColor.rgb, fract(sin(dot(floor(vLeafP * 0.25), vec2(12.9898, 78.233))) * 43758.5453));');
+      // the tree's own position picks its shade (an instanced forest tree; a yard tree, merged into a batch, goes by the four-unit square it stands in)
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vLeafP;').replace('#include <project_vertex>', `
+        #ifdef USE_INSTANCING
+          vLeafP = (modelMatrix * instanceMatrix[3]).xz;
+        #else
+          vLeafP = (modelMatrix * vec4(transformed, 1.0)).xz;
+        #endif
+        #include <project_vertex>`);
+    }
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSnowWP;').replace('#include <project_vertex>', VERT + '\n#include <project_vertex>');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + DECL).replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + FRAG);
     // and the cloud shadows (clouds.ts), which want a world position too; the ground has its own already (groundtex.ts)
@@ -74,7 +106,7 @@ export function addSnow<T extends THREE.Material>(mat: T): T {
   // (the batches fold surfaces whose patches do the same: this one is the earlier patch plus the snow, whichever material it was made for)
   (m.onBeforeCompile as PatchFn).patchOf = before;
   // three caches compiled shaders by this key: it must tell apart every combination of the earlier patch with the snow
-  m.customProgramCacheKey = () => key + '|snow';
+  m.customProgramCacheKey = () => key + (leaves ? '|snow|leaves' : '|snow');
   m.needsUpdate = true;
   return mat;
 }

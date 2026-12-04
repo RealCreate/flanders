@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { autumnUniform } from './snow';
 import { CLOUD_DECL, cloudApply, cloudUniforms } from './clouds';
 import type { Terrain } from './terrain';
 import { GROUNDS } from './groundpaint';
@@ -56,7 +57,9 @@ export class GrassTufts {
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
     mat.onBeforeCompile = sh => {
       sh.uniforms.uTime = this.uTime; cloudUniforms(sh);
-      sh.fragmentShader = 'varying float vCloud;\n' + sh.fragmentShader.replace('#include <aomap_fragment>', cloudApply('vCloud'));
+      sh.uniforms.uAutumn = autumnUniform;   // (dry, straw-coloured blades in autumn: snow.ts)
+      sh.fragmentShader = 'varying float vCloud; uniform float uAutumn;\n' + sh.fragmentShader.replace('#include <aomap_fragment>', cloudApply('vCloud'))
+        .replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.32, 1.02, 0.5), uAutumn * 0.55);');
       sh.vertexShader = 'uniform float uTime; varying float vCloud;\n' + CLOUD_DECL + '\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
         {
           vec2 ip = vec2(instanceMatrix[3][0], instanceMatrix[3][2]);

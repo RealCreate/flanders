@@ -107,7 +107,7 @@ function makeMats() {
     glow: col(0xff8a2a, { emissive: 0xff6a10, emissiveIntensity: 2.4 }),
     hay: col(0xd9b95a),
     log: col(0x8a6842),
-    foliage: col(0xc4ccbc, { roughness: 0.95 }),   // the forest's trees (treemodels.ts) carry their colour in the vertices
+    foliage: Object.assign(col(0xc4ccbc, { roughness: 0.95 }), { userData: { leaves: true } }),   // the forest's trees (treemodels.ts) carry their colour in the vertices
     rock: col(0x8d8a85, { roughness: 1 }),
     lead: col(0x7a8390, { metalness: 0.5 }),
     stained: col(0x4a7ad8, { emissive: 0x2244aa, emissiveIntensity: 0.9 }),

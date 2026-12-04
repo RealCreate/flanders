@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { addSnow, snowUniform } from './snow';
+import { addSnow, snowUniform, autumnUniform, AUTUMN_GLSL } from './snow';
 import { CLOUD_DECL, cloudUniforms } from './clouds';
 import { freeze, freezeSubtree } from './static';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -193,17 +193,19 @@ export class Forest {
           transformed.z += sw * position.y * position.y * 0.1;
         #endif`);
     };
+    this.mat.userData.leaves = true;   // (autumn colour on the broad-leaved crowns: snow.ts)
     addSnow(this.mat);   // snow on the crowns in winter (snow.ts; the distant crowns, lit per vertex, get their own below)
     // Distant crowns take the sun and sky into account per vertex, without the point-light loop of a lit material.
     this.farMat.onBeforeCompile = sh => {
-      cloudUniforms(sh); sh.uniforms.uSnow = snowUniform; sh.uniforms.uForestSun = this.uSun; sh.uniforms.uForestDaylight = this.uDaylight; sh.uniforms.uForestSky = this.uSkyLight;
-      sh.vertexShader = 'uniform vec3 uForestSun, uForestDaylight, uForestSky; uniform float uSnow;\n' + CLOUD_DECL + '\n' + sh.vertexShader.replace('#include <color_vertex>', `
+      cloudUniforms(sh); sh.uniforms.uSnow = snowUniform; sh.uniforms.uAutumn = autumnUniform; sh.uniforms.uForestSun = this.uSun; sh.uniforms.uForestDaylight = this.uDaylight; sh.uniforms.uForestSky = this.uSkyLight;
+      sh.vertexShader = 'uniform vec3 uForestSun, uForestDaylight, uForestSky; uniform float uSnow, uAutumn;\n' + CLOUD_DECL + AUTUMN_GLSL + '\n' + sh.vertexShader.replace('#include <color_vertex>', `
         #include <color_vertex>
         #ifdef USE_INSTANCING_COLOR
           vec3 n = normalize(mat3(instanceMatrix) * normal);
           float cloudS = cloudShade(instanceMatrix[3].xz), sun = max(dot(n, uForestSun), 0.0) * (1.0 - cloudS);   // (under a cloud's shadow: clouds.ts)
           // snow on the upper side of the crown (snow.ts's amount; a little patchy from tree to tree), before the light, so it is shaded like the leaves
           float flake = fract(sin(dot(instanceMatrix[3].xz, vec2(12.9898, 78.233))) * 43758.5453);
+          vColor.rgb = autumnTint(vColor.rgb, fract(sin(dot(floor(instanceMatrix[3].xz * 0.25), vec2(12.9898, 78.233))) * 43758.5453));   // (the same shade as the near crown: snow.ts)
           vColor.rgb = mix(vColor.rgb, vec3(0.93, 0.95, 0.98), smoothstep(0.05, 0.6, n.y + (flake - 0.5) * 0.3) * smoothstep(0.0, 0.5, uSnow - flake * 0.3) * 0.85);
           vColor.rgb *= (uForestSky + uForestDaylight * (0.22 + 0.66 * sun)) * (1.0 - cloudS * 0.5);
         #endif`);
