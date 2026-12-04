@@ -156,6 +156,17 @@ before (`HEAD_SCALE`, `HEAD_LIFT`, `TORSO_ROUND`).
   use a new painted `castmetal` texture (turning marks, hammer dents, casting pits, tarnish and bright scuffs; grey, tinted per part) with some
   metalness; wall pieces now carry their own normals so these smooth parts shade round.
 
+### Phase 12: review fixes (`docs/REVIEW-2026-12-04-look-and-speed.md`)
+
+- The sawmill's saw is a round blade (`castmetal`, 18 teeth on its upper half, a wooden hub) half sunk in the bench through a slotted lip, with a log
+  half sawn; the stacked boards beside it are `wood`, a little uneven, not white plaster boxes.
+- Yard trees are the forest's own models (`render/treemodels.ts`, shared with `trees.ts`; `B.tree(type, scale, ...)`): the forester's saplings (scaled
+  to about a metre), the park's oaks and birch, the graveyard's yews (conifers), orchard trees on farms, the plaza's corner trees and the castle's
+  garden. No more ball-on-a-stick trees. They draw with one white vertex-coloured material (`foliage`), so they fold into the batches.
+- The plaza is no longer a helipad: cobbles inside the kerb, a cross of flagstones between the road nodes, trodden earth round the kerb and wider where
+  the roads come in, and a market cross on three octagonal steps in the middle (the fountain option takes the steps into its basin and the cross rises
+  from it).
+
 ## Next
 
 Ideas still open:

@@ -10,6 +10,7 @@ import { makeBoat } from './field';
 import { tileableNoise } from './water';
 import { painted, PAINTERS } from './painted';
 import { batteryParts } from './battery';
+import { treeModel } from './treemodels';
 import { chamferBox, bevelFor } from './chamfer';
 import { addSnow, keepSnow } from './snow';
 import { groundMaterial } from './groundtex';
@@ -106,6 +107,7 @@ function makeMats() {
     glow: col(0xff8a2a, { emissive: 0xff6a10, emissiveIntensity: 2.4 }),
     hay: col(0xd9b95a),
     log: col(0x8a6842),
+    foliage: col(0xc4ccbc, { roughness: 0.95 }),   // the forest's trees (treemodels.ts) carry their colour in the vertices
     rock: col(0x8d8a85, { roughness: 1 }),
     lead: col(0x7a8390, { metalness: 0.5 }),
     stained: col(0x4a7ad8, { emissive: 0x2244aa, emissiveIntensity: 0.9 }),
@@ -239,6 +241,8 @@ class B {
     const geo = new THREE.SphereGeometry(r, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2); geo.scale(1, sy, 1);
     return this.add(new THREE.Mesh(geo, mat), x, y, z);
   }
+  /** One of the forest's trees (0 conifer, 1 oak, 2 birch), `s` times its forest size (about 6.5 tall), turned by `ry`. */
+  tree(type: number, s: number, x = 0, y = 0, z = 0, ry = 0) { const t = this.add(new THREE.Mesh(treeModel(type).clone(), M().foliage), x, y, z); t.scale.setScalar(s); t.rotation.y = ry; return t; }
   sphere(r: number, mat: THREE.Material, x = 0, y = 0, z = 0) { return this.add(new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1), mat), x, y, z); }
   window(x: number, y: number, z: number, ry = 0, w = 0.5, h = 0.65) {
     const m = this.add(new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.12), M().glass), x, y, z); m.rotation.y = ry;
@@ -463,10 +467,10 @@ const woodcutter: Model = b => {
 
 /** A forester's hut: a small timber cabin with a sapling bed, a wheelbarrow and a few young trees. */
 const forester: Model = b => {
-  const t = b.t, m = M(), leaf = new THREE.MeshStandardMaterial({ color: 0x4c8c42, roughness: 0.9 });
+  const t = b.t, m = M();
   b.box(2.8, 1.8, 2.3, t >= 1 ? m.timber : m.wood, -0.3, 0, -0.4); b.gable(2.8, 2.3, 1.2 + t * 0.2, t >= 1 ? m.tile : m.thatch, -0.3, 1.8, -0.4, 0.35);
   b.box(0.7, 1.3, 0.12, m.door, -0.3, 0, 0.78);
-  for (let i = 0; i < 4; i++) { b.cyl(0.05, 0.07, 0.7 + (i % 2) * 0.25, m.log, 1.9 + (i % 2) * 0.5, 0, -1 + i * 0.55, 5); b.sphere(0.3 + (i % 2) * 0.08, leaf, 1.9 + (i % 2) * 0.5, 0.95 + (i % 2) * 0.25, -1 + i * 0.55); }
+  for (let i = 0; i < 4; i++) b.tree(i % 3, 0.17 + (i % 2) * 0.05, 1.9 + (i % 2) * 0.5, 0, -1 + i * 0.55, i * 1.7);   // young trees of the forest's kinds
   b.box(0.9, 0.35, 0.6, m.wood, -2.3, 0.3, 1.5); b.cyl(0.22, 0.22, 0.08, m.iron, -2.3, 0.22, 1.9, 10).rotation.x = Math.PI / 2; b.box(0.08, 0.08, 0.9, m.darkwood, -2.3, 0.5, 2.2);
   if (t >= 2) b.chimney(0.6, 2.2, -0.9);
 };
@@ -475,9 +479,15 @@ const sawmill: Model = b => {
   const t = b.t, m = M();
   for (const [x, z] of [[-2.4, -1.6], [2.4, -1.6], [-2.4, 1.6], [2.4, 1.6]]) b.box(0.35, 2.6, 0.35, m.darkwood, x, 0, z);
   b.gable(5.4, 4, 1.6, t >= 1 ? m.tile : m.thatch, 0, 2.6, 0, 0.5);
-  b.box(4.4, 0.7, 1, m.wood, 0, 0, 0); b.box(0.2, 1.1, 1.3, m.iron, 0.4, 0.7, 0);
+  b.box(4.4, 0.7, 1, m.wood, 0, 0, 0);
+  // the saw: a round blade half sunk in the bench through a slot, with its teeth and hub, and a log half way through it
+  const blade = b.cyl(0.62, 0.62, 0.04, m.castmetal, 0.4, 0, 0, 28); blade.rotation.x = Math.PI / 2; blade.position.y = 0.72;
+  for (let k = 0; k < 18; k++) { const a = (k / 18) * Math.PI; const tooth = b.box(0.07, 0.1, 0.045, m.castmetal, 0.4 + Math.cos(a) * 0.65, 0.72 + Math.sin(a) * 0.65 - 0.05, 0); tooth.rotation.z = a + 0.5; }
+  const hub = b.cyl(0.12, 0.12, 0.16, m.darkwood, 0.4, 0, 0, 10); hub.rotation.x = Math.PI / 2; hub.position.y = 0.72;
+  b.box(0.5, 0.08, 0.2, m.darkwood, 0.4, 0.7, 0);   // the slot's lips
+  b.logH(1.6, 0.24, m.log, -0.55, 0.94, 0.02, 'x');
   for (let i = 0; i < 3; i++) { b.logH(3.4, 0.35, m.log, -3.2, 0.35 + (i % 2) * 0.62, -2 + i * 0.7, 'x'); }
-  for (let i = 0; i < 5; i++) b.box(2.6, 0.12, 0.8, m.plaster, 3.2, 0.1 + i * 0.14, 2.2);
+  for (let i = 0; i < 5; i++) b.box(2.6 - (i % 2) * 0.3, 0.12, 0.8 - (i % 3) * 0.08, m.wood, 3.2 + (i % 2) * 0.12, 0.1 + i * 0.14, 2.2 + ((i * 7) % 3 - 1) * 0.05).rotation.y = ((i * 5) % 3 - 1) * 0.04;   // sawn boards, stacked
   if (t >= 1) { const wheel = new THREE.Group(); const rim = new THREE.Mesh(new THREE.TorusGeometry(1.5, 0.12, 6, 16), m.darkwood); wheel.add(rim); for (let i = 0; i < 6; i++) { const sp = new THREE.Mesh(new THREE.BoxGeometry(0.1, 3, 0.1), m.darkwood); sp.rotation.z = i * Math.PI / 3; wheel.add(sp); } wheel.rotation.y = Math.PI / 2; wheel.position.set(3.8, 1.6, -1); b.g.add(wheel); b.spin.push(wheel); }
 };
 
@@ -876,7 +886,7 @@ const townhall: Model = b => {
     for (let k = 0; k < 7; k++) b.box(0.12, 1.1, 0.12, m.darkwood, -17.8 + k * 1.2, Y, 12.4); b.box(7.2, 0.1, 0.1, m.darkwood, -14.2, 0.7, 12.4); b.box(7.2, 0.1, 0.1, m.darkwood, -14.2, 0.35, 12.4);
     b.cone(1.1, 1.5, m.hay, -20, Y, 5.4, 8); b.cone(0.9, 1.2, m.hay, -19.4, Y, 12.0, 8);
     for (let r = 0; r < 3; r++) for (let c = 0; c < 2; c++) b.box(3.0, 0.3, 1.1, m.field, -9 - c * 3.6, Y, 13.8 + r * 1.5);
-    for (const [x, z] of [[-19.4, 16.4], [-16.4, 16.8], [-8.0, 17.4]]) { b.cyl(0.2, 0.28, 1.8, m.darkwood, x, Y, z, 6); b.sphere(1.2, leaf, x, Y + 2.5, z); }
+    for (const [x, z] of [[-19.4, 16.4], [-16.4, 16.8], [-8.0, 17.4]]) b.tree(1, 0.55, x, Y, z, x);
     // ---- the outer ward, east: the smithy, a training yard and the well
     b.box(5.4, 3.2, 4.2, m.timber, 15, 0, 7.6); b.gable(5.4, 4.2, 1.7, m.tile, 15, 3.2, 7.6, 0.35); b.chimney(16.8, 4.0, 7.0, 2.0); b.box(1.1, 1.9, 0.1, m.door, 15, 0, 9.74); b.box(0.9, 0.5, 0.9, m.glow, 17.8, Y, 8.0);
     for (const x of [12.6, 14.4]) { b.cyl(0.04, 0.04, 1.6, m.darkwood, x, Y, 15.2, 6); b.cyl(0.3, 0.32, 0.7, m.hay, x, 0.95, 15.2, 8); b.sphere(0.22, m.hay, x, 1.8, 15.2); }
@@ -1107,10 +1117,10 @@ const garden: Model = b => {
 };
 // Park: gravel paths, trees, benches and a fountain.
 const park: Model = b => {
-  const t = b.t, m = M(), pale = new THREE.MeshStandardMaterial({ color: 0xcfc3a4, roughness: 1 }), leaf = [0x3f7a2f, 0x58903a, 0x2f6a3a].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.9 }));
+  const t = b.t, m = M(), pale = new THREE.MeshStandardMaterial({ color: 0xcfc3a4, roughness: 1 });
   b.cyl(4.6, 4.8, 0.06, groundMaterial(0x6f9a4a), 0, 0, 0, 24);
   b.box(8.6, 0.08, 1.1, pale, 0, 0.04, 0); b.box(1.1, 0.08, 8.6, pale, 0, 0.04, 0);
-  for (const [x, z, k] of [[-2.8, -2.8, 0], [2.9, -2.6, 1], [-2.7, 2.9, 2], [3.0, 2.8, 0]] as const) { b.cyl(0.18, 0.26, 1.6 + (t > 0 ? 0.6 : 0), m.log, x, 0, z, 7); b.sphere(1.2 + t * 0.15, leaf[k], x, 2.0 + t * 0.4, z); }
+  for (const [x, z, k] of [[-2.8, -2.8, 0], [2.9, -2.6, 1], [-2.7, 2.9, 2], [3.0, 2.8, 0]] as const) b.tree(k === 1 ? 2 : 1, 0.42 + t * 0.07, x, 0, z, x * 1.3 + z);
   b.cyl(1.0, 1.1, 0.5, m.stone, 0, 0, 0, 14); b.cyl(0.9, 0.9, 0.1, new THREE.MeshStandardMaterial({ color: 0x4a8ab0, roughness: 0.15 }), 0, 0.5, 0, 14); b.cyl(0.14, 0.18, 1.2, m.stone, 0, 0.5, 0, 8); b.sphere(0.28, m.stone, 0, 1.8, 0);
   for (const [x, z, r] of [[0, 1.9, 0], [0, -1.9, Math.PI], [1.9, 0, Math.PI / 2], [-1.9, 0, -Math.PI / 2]] as const) { const bn = b.box(1.1, 0.12, 0.4, m.wood, x, 0.45, z); bn.rotation.y = r; b.box(1.1, 0.4, 0.08, m.wood, x, 0.55, z).rotation.y = r; }
   for (let i = 0; i < 6; i++) { const a = i * 1.05 + 0.3; b.sphere(0.16, [new THREE.MeshStandardMaterial({ color: 0xd9505a }), new THREE.MeshStandardMaterial({ color: 0xe8c04a }), new THREE.MeshStandardMaterial({ color: 0xb07ad0 })][i % 3], Math.cos(a) * 3.6, 0.2, Math.sin(a) * 3.6); }
@@ -1171,16 +1181,22 @@ const toll: Model = b => {
 /** The ghost of a road piece: a patch of beaten earth. */
 /** A plaza: a paved square with a node on each of its four sides (a post on either hand of each) where roads join it, and a medallion in the middle. Its benches, trees, fountain and lanterns are options. */
 const plaza: Model = b => {
-  const m = M(), paving = new THREE.MeshStandardMaterial({ color: 0xb9b2a0, roughness: 1 }), slab = new THREE.MeshStandardMaterial({ color: 0xcfc8b4, roughness: 1 });
+  const m = M();
+  // worn ground round the kerb (feet and carts leave the grass bare where the square meets it), widest where the roads come in
+  b.box(10.9, 0.03, 10.9, m.trampled, 0, 0, 0);
+  for (const [x, z] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) b.box(x ? 1.2 : 3.4, 0.035, z ? 1.2 : 3.4, m.trampled, x * 5.7, 0, z * 5.7);
   b.box(10.2, 0.12, 10.2, m.stone, 0, 0, 0);                               // the kerb all round
-  b.box(9.6, 0.16, 9.6, paving, 0, 0, 0);
-  b.box(2.6, 0.2, 9.6, slab, 0, 0, 0); b.box(9.6, 0.2, 2.6, slab, 0, 0, 0);   // the cross of lighter slabs between the nodes
-  b.cyl(1.2, 1.2, 0.24, m.stone, 0, 0, 0, 24); b.cyl(0.9, 0.9, 0.28, slab, 0, 0, 0, 24);   // the medallion
+  b.box(9.6, 0.16, 9.6, m.cobble, 0, 0, 0);                               // cobbles
+  b.box(2.2, 0.18, 9.6, m.stone, 0, 0, 0); b.box(9.6, 0.18, 2.2, m.stone, 0, 0, 0);   // a cross of flagstones between the nodes, where the carts go
+  // the market cross in the middle: three octagonal steps, a shaft and a cross head (a fountain, an option, takes the steps into its basin)
+  b.cyl(1.3, 1.35, 0.2, m.stone, 0, 0.12, 0, 8); b.cyl(0.95, 1.0, 0.2, m.stone, 0, 0.32, 0, 8); b.cyl(0.6, 0.65, 0.2, m.darkstone, 0, 0.52, 0, 8);
+  b.cyl(0.13, 0.17, 2.5, m.stone, 0, 0.72, 0, 8); b.box(0.2, 0.62, 0.2, m.stone, 0, 3.15, 0); b.box(0.7, 0.18, 0.18, m.stone, 0, 3.4, 0);
   for (const [x, z] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {   // the node of this side: a low post on either hand, where the road comes in
     const px = x ? x * 5.3 : 0, pz = z ? z * 5.3 : 0, sx = x ? 0 : 1.5, sz = z ? 1.5 : 0;
     for (const s of [-1, 1]) { b.box(0.5, 0.7, 0.5, m.stone, px + sx * s, 0, pz + sz * s); b.box(0.62, 0.12, 0.62, m.darkstone, px + sx * s, 0.7, pz + sz * s); }
   }
 };
+
 const pastureGrass = groundMaterial(0x788d4b, { vertexColors: true });
 const livestockPen = (pigs: boolean): Model => b => {
   const m = M(), x = PEN_HALF_WIDTH, z = PEN_HALF_DEPTH;
@@ -1380,7 +1396,7 @@ const hospital: Model = b => {
 };
 // Graveyard: a low wall round rows of headstones and crosses, a lych-gate and yew trees.
 const graveyard: Model = b => {
-  const t = b.t, m = M(), R = 4.2 + t * 0.8, leaf = new THREE.MeshStandardMaterial({ color: 0x2f5a2f, roughness: 0.9 });
+  const t = b.t, m = M(), R = 4.2 + t * 0.8;
   b.cyl(R + 0.4, R + 0.4, 0.05, groundMaterial(0x5f7f40), 0, 0, 0, 24);
   for (const [x, z, w, d] of [[0, -R, R * 2, 0.3], [0, R, R * 2, 0.3], [-R, 0, 0.3, R * 2], [R, 0, 0.3, R * 2]] as const) b.box(w, 0.7, d, t >= 1 ? m.stone : m.wood, x, 0, z);
   const rows = 3 + t;
@@ -1391,7 +1407,7 @@ const graveyard: Model = b => {
     b.box(0.5, 0.1, 1.0, m.earth, x, 0, z + 0.7);
   }
   b.box(0.2, 2.2, 0.2, m.darkwood, -0.9, 0, R); b.box(0.2, 2.2, 0.2, m.darkwood, 0.9, 0, R); b.gable(2.4, 1.4, 0.7, t >= 1 ? m.tile : m.thatch, 0, 2.2, R, 0.25);
-  for (const [x, z] of [[-R + 0.5, -R + 0.5], [R - 0.5, -R + 0.5]] as const) { b.cyl(0.2, 0.3, 1.8, m.log, x, 0, z, 7); b.cone(0.9, 2.6, leaf, x, 1.0, z, 8); }
+  for (const [x, z] of [[-R + 0.5, -R + 0.5], [R - 0.5, -R + 0.5]] as const) b.tree(0, 0.55, x, 0, z, x);
   if (t >= 2) { b.box(0.5, 1.6, 0.5, m.stone, 0, 0, 0); b.box(1.1, 0.25, 0.25, m.stone, 0, 1.2, 0); }
 };
 let _fishSilver: THREE.MeshStandardMaterial | null = null, _fishNet: THREE.MeshStandardMaterial | null = null, _fishSmoked: THREE.MeshStandardMaterial | null = null;
@@ -1916,7 +1932,7 @@ function addOption(b: B, kind: number, bit: number, c: OptionCtx) {
       // second tier: windmill, granary, orchard, bee skeps
       if (has(4)) { const p = spot(2.6, 2.6, 5.4); if (p) { b.cyl(0.9, 1.3, 3.0, m.plaster, p[0], 0, p[1], 10); b.cone(1.1, 1.0, m.thatch, p[0], 3.0, p[1], 10); for (const a of [0.5, 0.5 + Math.PI / 2]) { const bl = b.box(0.22, 3.6, 0.05, m.wood, p[0], 2.6 - 1.8, p[1] + 1.15); bl.rotation.z = a; } b.cyl(0.1, 0.1, 0.4, m.darkwood, p[0], 2.5, p[1] + 1.0, 6).rotation.x = Math.PI / 2; b.box(0.7, 1.1, 0.1, m.door, p[0], 0, p[1] + 1.25); } }
       if (has(5)) { const p = spot(2.2, 1.8, 2.6); if (p) { for (const dx of [-0.8, 0.8]) for (const dz of [-0.55, 0.55]) b.cyl(0.18, 0.22, 0.45, m.stone, p[0] + dx, 0, p[1] + dz, 8); b.box(2.0, 1.2, 1.6, m.wood, p[0], 0.45, p[1]); b.gable(2.2, 1.8, 0.8, m.thatch, p[0], 1.65, p[1], 0.3); b.box(0.6, 0.8, 0.1, m.door, p[0], 0.45, p[1] + 0.82); } }
-      if (has(6)) for (let i = 0; i < 3; i++) { const p = spot(1.5, 1.5, 2.6); if (p) { b.cyl(0.1, 0.15, 1.1, m.darkwood, p[0], 0, p[1], 6); b.sphere(0.85, new THREE.MeshStandardMaterial({ color: 0x4f8a3c, roughness: 1 }), p[0], 1.35, p[1]); for (let k = 0; k < 4; k++) b.sphere(0.1, new THREE.MeshStandardMaterial({ color: 0xd8402f }), p[0] + Math.cos(k * 1.6) * 0.7, 1.4 + (k % 2) * 0.35, p[1] + Math.sin(k * 1.6) * 0.7); } }
+      if (has(6)) for (let i = 0; i < 3; i++) { const p = spot(1.5, 1.5, 2.6); if (p) { b.tree(1, 0.3, p[0], 0, p[1], i * 2.3); for (let k = 0; k < 4; k++) b.sphere(0.1, new THREE.MeshStandardMaterial({ color: 0xd8402f }), p[0] + Math.cos(k * 1.6) * 0.7, 1.4 + (k % 2) * 0.35, p[1] + Math.sin(k * 1.6) * 0.7); } }
       if (has(7)) { const p = spot(1.9, 0.9, 1.3); if (p) { b.box(1.8, 0.1, 0.6, m.wood, p[0], 0.55, p[1]); for (const dx of [-0.8, 0.8]) b.box(0.1, 0.55, 0.5, m.darkwood, p[0] + dx, 0, p[1]); for (let k = 0; k < 3; k++) { b.dome(0.28, m.hay, p[0] - 0.55 + k * 0.55, 0.65, p[1], 1.1); b.cyl(0.1, 0.1, 0.1, m.hay, p[0] - 0.55 + k * 0.55, 0.9, p[1], 6); } } }
       break;
     case 3: case 26: { // tower, keep
@@ -2035,15 +2051,14 @@ function addOption(b: B, kind: number, bit: number, c: OptionCtx) {
     case 40: { // graveyard: chapel of rest, memorial cross, yews, charnel house
       if (has(0)) { const p = spot(3.0, 2.4, 2.8); if (p) { b.box(2.8, 1.8, 2.2, m.stone, p[0], 0, p[1]); b.gable(2.8, 2.2, 1.0, m.slate, p[0], 1.8, p[1], 0.25); b.box(0.8, 1.3, 0.1, m.door, p[0], 0, p[1] + 1.12); b.box(0.1, 0.9, 0.1, m.gold, p[0], 2.6, p[1]); b.box(0.5, 0.1, 0.1, m.gold, p[0], 3.05, p[1]); } }
       if (has(1)) { const p = spot(1.2, 1.2, 4.2); if (p) { b.box(1.2, 0.5, 1.2, m.stone, p[0], 0, p[1]); b.box(0.7, 0.5, 0.7, m.stone, p[0], 0.5, p[1]); b.box(0.28, 3.0, 0.28, m.stone, p[0], 1.0, p[1]); b.box(1.3, 0.28, 0.28, m.stone, p[0], 2.3, p[1]); } }
-      if (has(2)) { const leaf = new THREE.MeshStandardMaterial({ color: 0x23472a, roughness: 0.95 }); for (let i = 0; i < 2; i++) { const p = spot(2.0, 2.0, 3.4); if (p) { b.cyl(0.2, 0.3, 1.6, m.log, p[0], 0, p[1], 7); b.cone(1.0, 3.0, leaf, p[0], 0.9, p[1], 9); } } }
+      if (has(2)) { for (let i = 0; i < 2; i++) { const p = spot(2.0, 2.0, 3.4); if (p) b.tree(0, 0.62, p[0], 0, p[1], i * 2.1); } }
       if (has(3)) { const p = spot(2.4, 1.8, 1.8); if (p) { b.box(2.2, 1.2, 1.6, m.darkstone, p[0], 0, p[1]); b.gable(2.4, 1.8, 0.7, m.slate, p[0], 1.2, p[1], 0.2); b.box(0.7, 0.9, 0.1, m.door, p[0], 0, p[1] + 0.84); }
       }
       break;
     }
     case 44: { // plaza: benches, trees, a fountain, lanterns (at fixed places, clear of the roads that come in at the middle of each side)
-      const leaf = new THREE.MeshStandardMaterial({ color: 0x4a8a38, roughness: 0.95 });
       if (has(0)) for (const [x, z, r] of [[0, 4.3, 0], [0, -4.3, Math.PI], [4.3, 0, Math.PI / 2], [-4.3, 0, -Math.PI / 2]] as const) for (const o of [-2.6, 2.6]) { const px = x ? x : o, pz = z ? z : o; const bn = b.box(1.4, 0.12, 0.45, m.wood, px, 0.4, pz); bn.rotation.y = r; const bk = b.box(1.4, 0.4, 0.08, m.wood, px + (x ? Math.sign(x) * 0.2 : 0), 0.5, pz + (z ? Math.sign(z) * 0.2 : 0)); bk.rotation.y = r; b.box(0.12, 0.4, 0.12, m.stone, px, 0, pz); }
-      if (has(1)) for (const sx of [-1, 1]) for (const sz of [-1, 1]) { b.cyl(0.2, 0.28, 1.8, m.log, sx * 3.9, 0, sz * 3.9, 7); b.sphere(1.3, leaf, sx * 3.9, 2.4, sz * 3.9); }
+      if (has(1)) for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.tree(1, 0.55, sx * 3.9, 0, sz * 3.9, sx + 2 * sz);
       if (has(2)) { b.cyl(1.7, 1.8, 0.45, m.stone, 0, 0.3, 0, 20); b.cyl(1.45, 1.45, 0.12, new THREE.MeshStandardMaterial({ color: 0x4a8ab0, roughness: 0.15 }), 0, 0.7, 0, 20); b.cyl(0.18, 0.24, 1.4, m.stone, 0, 0.7, 0, 8); b.sphere(0.34, m.stone, 0, 2.2, 0); }   // (it stands on the medallion, not through it)
       if (has(3)) for (const [x, z] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) for (const s of [-1, 1]) { const px = x ? x * 5.3 : s * 1.5, pz = z ? z * 5.3 : s * 1.5; b.cyl(0.05, 0.06, 1.5, m.darkwood, px, 0.8, pz, 6); b.box(0.24, 0.3, 0.24, m.glow, px, 2.3, pz); b.pyramid(0.34, 0.34, 0.2, m.iron, px, 2.6, pz); }
       break;
