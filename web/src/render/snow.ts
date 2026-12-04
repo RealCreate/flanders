@@ -51,6 +51,10 @@ const VERT = `
 
 type Patched = THREE.Material & { userData: { snowy?: boolean } };
 /** Add the snow (and the cloud shadows) to a material, after whatever shader patch it already has. Safe to call twice (the second does nothing). */
+/** A shader patch that says what it does: `patchOf` (the patch it adds to) or `patchTag` (a name shared by every patch made the same way), so that
+ *  materials made one by one with the same patch can share one batch (see `foldKey` in buildings.ts). */
+export type PatchFn = THREE.Material['onBeforeCompile'] & { patchOf?: THREE.Material['onBeforeCompile']; patchTag?: string };
+
 export function addSnow<T extends THREE.Material>(mat: T): T {
   const m = mat as unknown as Patched;
   if (m.userData.snowy) return mat;
@@ -67,6 +71,8 @@ export function addSnow<T extends THREE.Material>(mat: T): T {
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + CLOUD_DECL).replace('#include <aomap_fragment>', cloudApply('cloudShade(vSnowWP.xz)'));
     }
   };
+  // (the batches fold surfaces whose patches do the same: this one is the earlier patch plus the snow, whichever material it was made for)
+  (m.onBeforeCompile as PatchFn).patchOf = before;
   // three caches compiled shaders by this key: it must tell apart every combination of the earlier patch with the snow
   m.customProgramCacheKey = () => key + '|snow';
   m.needsUpdate = true;

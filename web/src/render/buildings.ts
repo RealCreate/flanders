@@ -12,7 +12,7 @@ import { painted, PAINTERS } from './painted';
 import { batteryParts } from './battery';
 import { treeModel } from './treemodels';
 import { chamferBox, bevelFor } from './chamfer';
-import { addSnow, keepSnow } from './snow';
+import { addSnow, keepSnow, type PatchFn } from './snow';
 import { groundMaterial } from './groundtex';
 
 // ---------- procedural textures & materials ----------
@@ -125,6 +125,19 @@ const PLAIN = new Set([2, 21, 22, 24, 32, 33, 34, 37, 38]);
 export const wallMats = (): THREE.MeshStandardMaterial[] => [M().wood, M().timber, M().stone, M().stone];
 /** Cast and worked metal (a neutral grey that vertex colours make bronze or iron): the guns and ironwork on the walls. */
 export const metalMat = (): THREE.MeshStandardMaterial => M().castmetal;
+/** A speck of every shared building material, for the warm-up behind the loading screen: their shaders are compiled there, so the first smithy, copper
+ *  roof or cannon built later does not stall a frame while its shader compiles. Add it to the scene for the compile, then take it out. */
+export function warmBuildingMaterials(): THREE.Group {
+  const g = new THREE.Group(), geo = new THREE.BufferGeometry(), seen = new Set<THREE.Material>();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0.01, 0, 0, 0, 0.01, 0], 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1], 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1], 2));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute([1, 1, 1, 1, 1, 1, 1, 1, 1], 3));
+  const add = (v: unknown) => { if (!(v instanceof THREE.Material) || seen.has(v)) return; seen.add(v); const m = new THREE.Mesh(geo, v); m.frustumCulled = false; g.add(m); };
+  for (const v of Object.values(M())) if (Array.isArray(v)) v.forEach(add); else add(v);
+  glassVariants.forEach(add);
+  return g;
+}
 
 /** Snow in winter (snow.ts) on every opaque surface of a building that does not glow (lit windows, fires and coloured glass stay clear). */
 function snowOn(mat: THREE.Material | THREE.Material[]) {
@@ -325,6 +338,8 @@ export function applyVariant(g: THREE.Object3D, v: number) {
 // roughness, metalness, glow, sides...) shares one material. The picture is the same; the CPU prepares far fewer draws each frame.
 const foldIds = new WeakMap<object, number>(); let foldNext = 1;
 const idOf = (o: object | null | undefined) => { if (!o) return 0; let n = foldIds.get(o); if (!n) { n = foldNext++; foldIds.set(o, n); } return n; };
+/** What a shader patch does, as a key: patches made one material at a time that do the same thing share it (`PatchFn`). */
+const patchId = (fn: PatchFn): string => fn.patchOf ? patchId(fn.patchOf) + '|snow' : fn.patchTag ?? String(idOf(fn));
 const foldedMats = new Map<string, THREE.MeshStandardMaterial>();
 /** The surface a material draws, without its base colour; null when its parts must keep their own material (anything that changes while the game runs: glass glows at night). */
 function foldKey(mat: THREE.Material): string | null {
@@ -333,7 +348,7 @@ function foldKey(mat: THREE.Material): string | null {
   return ['std', idOf(m.map), idOf(m.normalMap), idOf(m.roughnessMap), idOf(m.emissiveMap), idOf(m.aoMap), idOf(m.metalnessMap), idOf(m.bumpMap), idOf(m.alphaMap), idOf(m.lightMap),
     idOf(m.envMap), idOf(m.displacementMap), m.envMapIntensity, m.normalScale.x, m.normalScale.y, m.bumpScale, m.aoMapIntensity, m.wireframe ? 1 : 0, m.toneMapped ? 1 : 0, m.shadowSide ?? '',
     m.roughness, m.metalness, m.emissive.getHexString(), m.emissiveIntensity, m.side, m.flatShading ? 1 : 0,
-    m.fog ? 1 : 0, m.depthWrite ? 1 : 0, m.depthTest ? 1 : 0, m.colorWrite ? 1 : 0, m.polygonOffset ? `${m.polygonOffsetFactor}/${m.polygonOffsetUnits}` : '', idOf(m.onBeforeCompile), m.customProgramCacheKey ? m.customProgramCacheKey() : ''].join('|');
+    m.fog ? 1 : 0, m.depthWrite ? 1 : 0, m.depthTest ? 1 : 0, m.colorWrite ? 1 : 0, m.polygonOffset ? `${m.polygonOffsetFactor}/${m.polygonOffsetUnits}` : '', patchId(m.onBeforeCompile), m.customProgramCacheKey ? m.customProgramCacheKey() : ''].join('|');
 }
 /** One shared material per surface: the first material's settings with a white base colour, drawing the vertex colours. */
 function foldedMaterial(key: string, like: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
@@ -2152,8 +2167,9 @@ const SCAFFOLD_WOOD = new THREE.MeshStandardMaterial({ color: 0x8a6a3e, roughnes
 const SCAFFOLD_POLE = new THREE.BoxGeometry(0.14, 1, 0.14), SCAFFOLD_PLANK = new THREE.BoxGeometry(1, 0.1, 0.5), SCAFFOLD_BEAM = new THREE.BoxGeometry(1, 0.1, 0.1);
 /** Kinds that are put up piece by piece or are only ground work: no scaffold for these. */
 const NO_SCAFFOLD = new Set([2, 21, 22, 24, 32, 33, 34, 37, 38, 23]);
-/** Static parts are merged per square of this many units, so a change re-merges one square (not the whole village) and the GPU can skip squares that are off screen. */
-const CELL = 36;
+/** Static parts are merged per square of this many units, so a change re-merges one square (not the whole village) and the GPU can skip squares that are off screen.
+ *  72 rather than 36: a third fewer draws in a grown village, for a re-merge of about 10-25 ms after an edit in the busiest square (measured in a slow container). */
+const CELL = 72;
 const cellOf = (x: number, z: number) => `${Math.floor(x / CELL)}:${Math.floor(z / CELL)}`;
 
 /** Beyond this many times the detail range a square draws its houses as simple proxies (`farHouses`). */

@@ -166,6 +166,12 @@ before (`HEAD_SCALE`, `HEAD_LIFT`, `TORSO_ROUND`).
 - The plaza is no longer a helipad: cobbles inside the kerb, a cross of flagstones between the road nodes, trodden earth round the kerb and wider where
   the roads come in, and a market cross on three octagonal steps in the middle (the fountain option takes the steps into its basin and the cross rises
   from it).
+- Fewer draws (S2): the building batches fold surfaces whose shader patches do the same even when each material got its own copy of the patch (the
+  snow patch and the plain ground patch name themselves, `PatchFn` in `snow.ts`; before, every material made in a model counted as its own surface),
+  and the batch squares are 72 units instead of 36. The showcase's wide view went from about 1,093 draws to 770 (batched buildings 382 + 272 in the
+  shadow pass to 180 + 145).
+- The warm-up behind the loading screen (S5, `warmUp` in `main.ts`) also compiles a speck of every shared building material
+  (`warmBuildingMaterials`), so a kind of building that is not on the map yet does not stall a frame the first time it is built.
 
 ## Next
 

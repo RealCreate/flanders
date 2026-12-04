@@ -17,6 +17,7 @@ export const RELEASES: Release[] = [
       'Worn paths: where your villagers walk most, the grass wears to trodden earth, and grows back when left alone.',
     ],
     changed: [
+      'Smoother in big villages: buildings are drawn in about a third fewer batches, and the loading screen prepares every building material, so the first building of a new kind no longer makes the picture hitch.',
       'The sawmill saws with a round blade, and its boards are wood. Yard trees (the forester\'s saplings, parks, graveyards, orchards, plazas) are the forest\'s own trees instead of balls on sticks. The plaza is cobbled, worn at the edges, and has a market cross in the middle.',
       'Cannons and crossbows on walls and towers are new, detailed models: a turned bronze barrel on a wheeled carriage with a pile of shot and a rammer, and a great crossbow on a trestle with curved limbs, a string, a windlass and a fletched bolt. Their metal has a cast, hammered look.',
       'Stone walls look like real curtain walls: instead of a tall post at every piece, towers stand at the ends, at junctions and sharp corners, and every four or five pieces along a run, with the battlements running on unbroken between them. A rounded corner or a bastion gets one tower, not one at every bend, and the pieces beside a gate stay plain.',

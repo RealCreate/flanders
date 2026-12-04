@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { tileableNoise } from './water';
 import { CLOUD_DECL, cloudApply, cloudUniforms } from './clouds';
+import type { PatchFn } from './snow';
 export { cloudShadows } from './clouds';
 import { WEAR_BODY, WEAR_HEAD, type WearMap } from './wear';
 import { GROUND_COLOURS, PAINT_BODY, PAINT_HEAD, type GroundPaint } from './groundpaint';
@@ -82,6 +83,7 @@ export function patchGround(mat: THREE.MeshStandardMaterial, detail: THREE.Textu
       .replace('#include <aomap_fragment>', cloudApply('cloudShade(vWP.xz)'));
   };
   mat.needsUpdate = true;
+  if (!paint && !wear) (mat.onBeforeCompile as PatchFn).patchTag = 'ground';   // (every plain ground patch does the same: see `PatchFn`)
 }
 
 let sharedDetail: THREE.DataTexture | null = null;

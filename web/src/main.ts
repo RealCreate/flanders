@@ -37,7 +37,7 @@ import { OVER_WATER_KINDS } from './render/ringheight';
 import { buildShowroom } from './render/showroom';
 import { settings, onSettings, pixelRatio, wantAntialias, setSettings, playerChoseSettings, type Settings } from './settings';
 import { rendererName, isSoftwareRenderer, isIntegratedGpu } from './gpucheck';
-import { auditModel, setNightLight } from './render/buildings';
+import { auditModel, setNightLight, warmBuildingMaterials } from './render/buildings';
 import { subdivide, curve, type Pt } from './roadtool';
 import { LEVEL_SIZES, DEFAULT_LEVEL_SIZE, nextLevelSize, LEVEL_AUTO, LEVEL_HEIGHT_STEP, clampLevelHeight, levelHeightLabel, levelWork, isEarthwork } from './leveltool';
 import { LEVEL_HEIGHT } from './net/validate';
@@ -1963,7 +1963,9 @@ async function warmUp() {
   ui.progress(72, 'Compiling shaders…'); await nextFrame();
   fx.warm(true); effects.warm(true);
   // both versions of every shader: with the lamps and fire light (night, fires) and without them (day); see lightLamps()
+  const specks = warmBuildingMaterials(); specks.position.copy(rig.target); scene.add(specks);   // (and the building materials not yet on the map)
   try { setPointLights(true); await renderer.compileAsync(scene, rig.cam); setPointLights(false); await renderer.compileAsync(scene, rig.cam); } catch { /* older drivers: the warm-up frames below compile instead */ }
+  scene.remove(specks);
   fx.warm(false); effects.warm(false);
   ui.progress(86, 'Baking shadows…'); await nextFrame();
   const view = Math.max(90, rig.dist * 1.7 + 50);
