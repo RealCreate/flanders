@@ -54,7 +54,7 @@ impl World {
         for b in &self.bridges { for v in b { mix(v.to_bits() as u64); } }
         for b in self.buildings.iter().filter(|b| b.kind == DRAWBRIDGE || b.kind == GATE) { mix((b.status as u64) << 1 | (b.progress > 0) as u64); }
         mix(self.battle.is_some() as u64);
-        if let Some((st, o)) = &*self.mem_cache.borrow() { if *st == h { return o.clone(); } }
+        if let Some((_, o)) = self.mem_cache.borrow().iter().flatten().find(|(st, _)| *st == h) { return o.clone(); }
         let mut o = Obst { solids: HashMap::new(), decks: vec![], lendable: vec![] };
         for b in &self.buildings {
             match b.kind {
@@ -94,7 +94,7 @@ impl World {
             if c.down { o.decks.push(deck); } else if c.lendable { o.lendable.push(deck); }
         }
         let o = Rc::new(o);
-        *self.mem_cache.borrow_mut() = Some((h, o.clone()));
+        { let mut c = self.mem_cache.borrow_mut(); c[1] = c[0].take(); c[0] = Some((h, o.clone())); }   // (two kept: a battle substep asks with the battle both in the world and taken out of it, and one slot made each ask throw the other's away)
         o
     }
 

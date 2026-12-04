@@ -25,6 +25,7 @@ const PARAPET = [0, 0.5, 0.7, 0.9];       // height of the parapet on each side 
 const PARA_W = 0.24;                     // thickness of a parapet
 const FLOOR = [0.74, 0.68, 0.6];          // colour of the flagstones of the wall walk, darker than the stone round them
 const STEP_RUN = 0.34;                    // one stair step
+const STAIR_GAP = 1.4;                   // the inner parapet is open this far along a run from a post with stairs: the stair's landing fills it
 
 interface Range { start: number; end: number; idx: number }
 interface Builder { pos: number[]; uv: number[]; col: number[]; nrm: number[]; ranges: Range[]; cur: number[] }
@@ -127,8 +128,8 @@ export class Walls {
       const pA = batSpot[i], pB = batSpot[j];
       if (pA && pA.j === j) ports.push([pA.at - 0.75, pA.at + 0.75]);
       if (pB && pB.j === i) ports.push([Lr - pB.at - 0.75, Lr - pB.at + 0.75]);
-      if (A.kind === WALL && A.opts & 1) gaps.push([0, 1.4]);
-      if (B.kind === WALL && B.opts & 1) gaps.push([Lr - 1.4, Lr]);
+      if (A.kind === WALL && A.opts & 1) gaps.push([0, STAIR_GAP]);
+      if (B.kind === WALL && B.opts & 1) gaps.push([Lr - STAIR_GAP, Lr]);
       // a run between two rampart pieces is a rampart; one between a rampart and a plain wall is plain (the rampart's own post makes the step)
       this.wide = A.kind === WALL && B.kind === WALL && (A.opts & RAMPART) !== 0 && (B.opts & RAMPART) !== 0 ? RAMPART_WIDE : 1;
       if (Math.hypot(bx - ax, bz - az) > 0.4 && (A.kind !== GATE || B.kind !== GATE)) this.segment(b[t], ax, az, bx, bz, t, idx, inner, gaps, mA, mB, ports);
@@ -271,37 +272,41 @@ export class Walls {
     b.ranges.push({ start, end: b.pos.length / 9, idx });
   }
 
-  /** A flight of stone steps built against the village side of a wall, running along it and rising towards the post at (x, z); the top step is level with the wall walk. */
+  /** A flight of stone steps built against the village side of a wall, running along it and rising towards the post at (x, z). It ends in a landing level with the wall walk,
+   *  where the inner parapet is left open (the first STAIR_GAP of the run), so a guard at the top turns onto the walk instead of stepping off into the air. */
   private stairs(bs: Builder[], x: number, z: number, ux: number, uz: number, inner: number, tier: number, idx: number) {
-    // a body of darker dressed stone (not the wall's own masonry), an oak plank on each step, and a timber railing on the open side
+    // a body of darker dressed stone (not the wall's own masonry), an oak plank on each step and on the landing, and a timber railing on the open side
     const stone = bs[6], wood = bs[0], H = HEIGHT[tier], th = this.thk(tier) / 2, nx = -uz * inner, nz = ux * inner, n = Math.ceil(H / 0.34), off = th + 0.62;
     const s0 = stone.pos.length / 9, w0 = wood.pos.length / 9, gTop = this.gy(x, z) + H;
-    const at = (k: number) => 0.4 + k * STEP_RUN + STEP_RUN / 2, topOf = (k: number, g: number) => Math.max(g + 0.1, gTop - k * (H / n));
-    for (let k = 0; k < n; k++) {
+    const at = (k: number) => STAIR_GAP + (k - 1) * STEP_RUN + STEP_RUN / 2, topOf = (k: number, g: number) => Math.max(g + 0.1, gTop - k * (H / n));
+    // the landing: from the post's footing to the end of the parapet's gap, reaching right back to the wall's face so it joins the wall walk
+    {
+      const a = 0.4, e = STAIR_GAP, inA = th - 0.02, outA = off + 0.56, mid = (a + e) / 2, across = (inA + outA) / 2;
+      const cx = x + ux * mid + nx * across, cz = z + uz * mid + nz * across, g = Math.min(this.gy(cx, cz), this.gy(x + ux * e + nx * outA, z + uz * e + nz * outA));
+      stone.cur = [0.92, 0.9, 0.88]; this.obox(stone, cx, cz, ux, uz, (e - a) / 2 + 0.005, (outA - inA) / 2, g - 0.5, gTop - 0.06);
+      wood.cur = [0.7, 0.55, 0.4]; this.obox(wood, cx, cz, ux, uz, (e - a) / 2 + 0.01, (outA - inA) / 2 + 0.02, gTop - 0.06, gTop + 0.02);
+    }
+    for (let k = 1; k < n; k++) {
       const s = at(k), cx = x + ux * s + nx * off, cz = z + uz * s + nz * off, g = this.gy(cx, cz), top = topOf(k, g);
       stone.cur = [0.92, 0.9, 0.88]; this.obox(stone, cx, cz, ux, uz, STEP_RUN / 2 + 0.005, 0.56, g - 0.5, top - 0.06);
       // the tread: a plank a little proud of the riser, darker towards the worn middle of the stair
       wood.cur = k % 2 ? [0.78, 0.62, 0.46] : [0.72, 0.57, 0.42]; this.obox(wood, cx + ux * 0.02, cz + uz * 0.02, ux, uz, STEP_RUN / 2 + 0.03, 0.6, top - 0.06, top + 0.03);
     }
-    // the railing: a post every few steps and at the foot, and a handrail along their heads
-    const ro = off + 0.6 - 0.07, rh = 0.9, posts: number[] = [];
-    for (let k = 1; k < n; k += 3) posts.push(k); if (posts[posts.length - 1] !== n - 1) posts.push(n - 1);
+    // the railing: level along the landing's open edge, then down the flight with a post every few steps and at the foot
+    const ro = off + 0.6 - 0.07, rh = 0.9;
     wood.cur = [0.55, 0.42, 0.3];
-    const heads: [number, number, number][] = [];
-    for (const k of posts) {
-      const s = at(k), cx = x + ux * s + nx * ro, cz = z + uz * s + nz * ro, g = this.gy(cx, cz), top = topOf(k, g);
-      this.obox(wood, cx, cz, ux, uz, 0.06, 0.06, top - 0.1, top + rh);
-      heads.push([cx, top + rh, cz]);
-    }
-    // the handrail runs from the wall walk's edge down to the foot post
-    const t0 = [x + ux * 0.45 + nx * ro, gTop + rh, z + uz * 0.45 + nz * ro] as [number, number, number];
-    const rail = [t0, ...heads];
+    const rail: [number, number, number][] = [];
+    const post = (s: number, top: number) => { const cx = x + ux * s + nx * ro, cz = z + uz * s + nz * ro; this.obox(wood, cx, cz, ux, uz, 0.06, 0.06, top - 0.1, top + rh); rail.push([cx, top + rh, cz]); };
+    post(0.45, gTop); post(STAIR_GAP - 0.06, gTop);
+    const steps: number[] = []; for (let k = 3; k < n; k += 3) steps.push(k); if (n > 1 && steps[steps.length - 1] !== n - 1) steps.push(n - 1);
+    for (const k of steps) { const s = at(k); post(s, topOf(k, this.gy(x + ux * s + nx * ro, z + uz * s + nz * ro))); }
     for (let r = 0; r < rail.length - 1; r++) this.beam(wood, rail[r], rail[r + 1], 0.05);
-    for (let r = 1; r < rail.length - 1; r++) this.beam(wood, [rail[r][0], rail[r][1] - rh * 0.5, rail[r][2]], [rail[r + 1][0], rail[r + 1][1] - rh * 0.5, rail[r + 1][2]], 0.035);   // a lower rail
+    for (let r = 0; r < rail.length - 1; r++) this.beam(wood, [rail[r][0], rail[r][1] - rh * 0.5, rail[r][2]], [rail[r + 1][0], rail[r + 1][1] - rh * 0.5, rail[r + 1][2]], 0.035);   // a lower rail
     wood.cur = [1, 1, 1]; stone.cur = [1, 1, 1];
     stone.ranges.push({ start: s0, end: stone.pos.length / 9, idx }); wood.ranges.push({ start: w0, end: wood.pos.length / 9, idx });
-    const bx = x + ux * (0.4 + n * STEP_RUN) + nx * off, bz = z + uz * (0.4 + n * STEP_RUN) + nz * off;
-    return { foot: [bx, bz, this.gy(bx, bz)] as [number, number, number], top: [x + ux * 0.55 + nx * off, z + uz * 0.55 + nz * off, gTop] as [number, number, number] };
+    const foot = STAIR_GAP + (n - 1) * STEP_RUN, bx = x + ux * foot + nx * off, bz = z + uz * foot + nz * off;
+    // (a guard comes up onto the middle of the landing, then turns in to the wall walk)
+    return { foot: [bx, bz, this.gy(bx, bz)] as [number, number, number], top: [x + ux * (0.4 + STAIR_GAP) / 2 + nx * off, z + uz * (0.4 + STAIR_GAP) / 2 + nz * off, gTop] as [number, number, number] };
   }
 
   /** A square timber from `p` to `q`, `w` its half thickness (a handrail: it may slope). */

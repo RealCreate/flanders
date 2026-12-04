@@ -209,6 +209,8 @@ before (`HEAD_SCALE`, `HEAD_LIFT`, `TORSO_ROUND`).
   material, so they turn gold and rust in autumn with the trees.
 - Wall stairs (wall option bit 0) no longer use the wall's own masonry: a body of darker dressed stone (`stairMat`), an oak plank tread on each step
   and a timber railing on the open side, posts every few steps with a sloped handrail and a lower rail (`stairs` and `beam` in `walls.ts`).
+  The flight ends in a landing level with the wall walk, from the post's footing to the end of the open stretch of the inner parapet (`STAIR_GAP`) and
+  reaching back to the wall's face, with the railing running level along it; the guards' route comes up onto the landing (`top`) and turns onto the walk.
 
 ## Next
 
