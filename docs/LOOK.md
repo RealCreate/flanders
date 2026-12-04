@@ -195,6 +195,9 @@ before (`HEAD_SCALE`, `HEAD_LIFT`, `TORSO_ROUND`).
   winter): the sun all but goes, a grey haze closes in (denser fog) and an overcast dome of the haze's colour hides the blue sky (`Atmosphere.rain`);
   streaks fall round the camera (`render/rain.ts`, lines on a repeating lattice like the leaves); surfaces get wet (`uWet` in the snow patch: darker,
   and glossier where they face up) in a few seconds and dry over a minute or so; and the soundscape gets a hiss and drops, and the birds go quiet.
+- Archers on the walls in a raid (`defendWalls` in `render/army.ts`): the wall-walk guards take bows; each walks along its walkway to the point
+  nearest the closest raider within 48 units (the second guard of a stretch a few points along), turns to it and looses an arrow every two seconds or
+  so (`fx.arrowAt`). Only a picture, like the guards themselves: the core's battle does the fighting.
 
 ## Next
 

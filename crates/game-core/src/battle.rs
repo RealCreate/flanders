@@ -274,6 +274,7 @@ impl World {
                 for u in units.iter_mut().filter(|u| u.side == 0 && (u.from_army || u.kind == MILITIA) && u.kind != 4) {
                     let archer = u.kind == 1;
                     let (p, k) = if archer && !high.is_empty() { let k = ka; ka += 1; (high[k % high.len()], k) } else { let k = ko; ko += 1; (posts[k % posts.len()], k) };
+                    let p = if u.kind == 3 { (p.0, p.1, p.2, 0.0) } else { p };   // (a horseman cannot ride up onto a wall walk: he holds the ground behind it)
                     let a = k as f32 * 2.4 + 0.5; let ring = 1.0 + (k / posts.len().max(1)) as f32 * 0.5;
                     if p.3 > 0.0 { u.hx = p.1 + a.cos() * 1.2 * ring; u.hy = p.2 + a.sin() * 1.2 * ring; }
                     else { let (hx, hy) = (hall.0 - p.1, hall.1 - p.2); let l = (hx * hx + hy * hy).sqrt().max(0.1); u.hx = p.1 + hx / l * (2.6 + ring) + a.cos() * 0.8; u.hy = p.2 + hy / l * (2.6 + ring) + a.sin() * 0.8; }

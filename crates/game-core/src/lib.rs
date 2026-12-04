@@ -4308,6 +4308,21 @@ mod tests {
     }
 
     #[test]
+    fn horsemen_hold_the_ground_behind_the_wall_not_its_walk() {
+        let mut w = World::new(1337, 0, 0);
+        w.stock = [3000; N_RES]; w.population = 20;
+        let (hx, hy) = (w.buildings[0].x, w.buildings[0].y);
+        for i in 0..8 { put(&mut w, WALL, hx + 24.0, hy - 21.0 + i as f32 * 6.0, 0); let n = w.buildings.len() - 1; w.buildings[n].tier = 2; w.buildings[n].hp = battle::max_hp(WALL, 2); }
+        w.army = [4, 6, 4, 4, 0, 0];
+        w.begin_battle([6, 0, 0, 0, 0, 0], 0.0, 0);
+        for _ in 0..40 {
+            w.step();
+            let Some(b) = w.battle.as_ref() else { break };
+            assert!(b.units.iter().filter(|u| u.side == 0 && u.kind == 3).all(|u| u.elev <= 0.0 && u.pelev <= 0.0), "no horse on the wall walk");
+        }
+    }
+
+    #[test]
     fn better_buildings_need_more_workers_and_make_more() {
         let mut w = World::new(1337, 0, 0);
         w.stock = [500; N_RES]; w.population = 40; w.sick = 0;

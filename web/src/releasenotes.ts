@@ -6,6 +6,7 @@ export const RELEASES: Release[] = [
   {
     version: '0.10.0', date: '2026-12-03', title: 'Paint the ground, tall grass and a camera at eye height',
     added: [
+      'In a raid the guards on your wall walks take up bows, hurry to the battlements nearest the raiders and shoot at them.',
       'Rain: now and then a shower passes, most often in spring and autumn. The sky greys over, rain streaks down, roofs and roads go dark and glossy and dry again afterwards, and you hear it.',
       'Photo mode (F9) has a light slider, to take your picture at dawn, noon, dusk or by night, and a switch for the miniature blur.',
       'Autumn: the broad-leaved trees turn gold, orange and red late in the year, the grass dries, and leaves drift down round the camera. The conifers stay green.',
@@ -38,6 +39,7 @@ export const RELEASES: Release[] = [
       'Lit windows glow candle-orange at night, with a soft halo when Glow is on.',
     ],
     fixed: [
+      'Horsemen no longer ride up onto the wall walks in a raid: they hold the ground behind the wall, and the walks are left to soldiers on foot.',
       'Crossbows and cannons on ramparts always face out of the walls, also on a bastion\'s flanks, where they used to point back inside. They stand clear of the towers, fire through a gap in the battlements, and the cannon\'s barrel is bronze instead of wood-grained.',
     ],
   },
