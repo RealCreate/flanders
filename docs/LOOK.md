@@ -149,6 +149,12 @@ before (`HEAD_SCALE`, `HEAD_LIFT`, `TORSO_ROUND`).
   not away from the town hall, so a bastion's flanks fire out of the bastion. It stands in the middle of the clearest stretch of walk on either of its
   piece's runs (clear of tower posts and gates), fires through an embrasure cut in the outer parapet, and its iron and bronze are drawn in a plain metal
   material (the wood texture was showing through the barrel). Stairs and hoardings use the same inside test.
+- New battery models (`render/battery.ts`), on rampart walks and tower platforms alike: a bronze cannon turned on a lathe (cascabel, base and reinforce
+  rings, chase, muzzle swell and a dark bore) on a garrison carriage (stepped cheeks with iron bolts, a bed and quoin, four trucks with iron tyres and
+  hubs, cap-squares over the trunnions), with a pile of shot and a rammer; and a springald on a splayed trestle (iron pivot, grooved stock, an iron-bound
+  bow head with tapering limbs swept back, the string drawn to the nut, a windlass, and a bolt with an iron head and three vanes). Their iron and bronze
+  use a new painted `castmetal` texture (turning marks, hammer dents, casting pits, tarnish and bright scuffs; grey, tinted per part) with some
+  metalness; wall pieces now carry their own normals so these smooth parts shade round.
 
 ## Next
 

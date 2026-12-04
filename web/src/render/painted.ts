@@ -335,6 +335,33 @@ function normalFromHeight(src: HTMLCanvasElement, strength: number) {
   return t;
 }
 
+/** Cast and worked metal, for guns and ironwork (a neutral grey: the vertex colour makes it bronze or iron): faint turning marks round the piece (along u),
+ *  hammer dents and casting pits, darker tarnish where hands and rain have not worn it and a few bright scuffs where they have. */
+function castMetal(p: Paint) {
+  const s = p.s, g = p.col, h = p.hgt;
+  p.fill([196, 196, 196], 0.55);
+  // turning marks: thin bands across v, a shade lighter or darker each
+  for (let y = 0; y < s; y += 2) { const k = p.r(-1, 1); g.fillStyle = k > 0 ? `rgba(255,255,255,${0.05 * k})` : `rgba(0,0,0,${-0.06 * k})`; g.fillRect(0, y, s, 2); }
+  // tarnish: big soft dark patches
+  for (let i = 0; i < 26; i++) {
+    const r = p.r(s * 0.06, s * 0.2), x = p.r(0, s), y = p.r(0, s);
+    p.wrap(x - r, y - r, r * 2, r * 2, (xx, yy) => { const gr = g.createRadialGradient(xx + r, yy + r, 0, xx + r, yy + r, r); gr.addColorStop(0, 'rgba(30,26,22,0.22)'); gr.addColorStop(1, 'rgba(30,26,22,0)'); g.fillStyle = gr; g.fillRect(xx, yy, r * 2, r * 2); });
+  }
+  // hammer dents: shallow round hollows, lit on one rim
+  for (let i = 0; i < 140; i++) {
+    const r = p.r(2, 6), x = p.r(0, s), y = p.r(0, s);
+    p.wrap(x - r, y - r, r * 2, r * 2, (xx, yy) => {
+      const cx = xx + r, cy = yy + r;
+      const gh = h.createRadialGradient(cx, cy, 0, cx, cy, r); gh.addColorStop(0, grey(0.38)); gh.addColorStop(1, grey(0.55, 0)); h.fillStyle = gh; h.fillRect(xx, yy, r * 2, r * 2);
+      g.strokeStyle = 'rgba(255,255,255,0.12)'; g.lineWidth = 1; g.beginPath(); g.arc(cx, cy, r * 0.8, Math.PI * 1.1, Math.PI * 1.7); g.stroke();
+    });
+  }
+  // casting pits: tiny dark specks
+  for (let i = 0; i < 900; i++) { const x = p.r(0, s), y = p.r(0, s), r = p.r(0.5, 1.4); g.fillStyle = 'rgba(20,18,16,0.45)'; g.fillRect(x, y, r, r); h.fillStyle = grey(0.3); h.fillRect(x, y, r, r); }
+  // bright scuffs: short strokes where the metal is worn
+  for (let i = 0; i < 40; i++) { const x = p.r(0, s), y = p.r(0, s), len = p.r(6, 22); g.strokeStyle = 'rgba(255,250,235,0.25)'; g.lineWidth = p.r(0.8, 2); g.beginPath(); g.moveTo(x, y); g.lineTo(x + len, y + p.r(-3, 3)); g.stroke(); }
+}
+
 function finish(p: Paint, name: string, strength: number): Painted {
   const map = new THREE.CanvasTexture(p.colCanvas); map.wrapS = map.wrapT = THREE.RepeatWrapping; map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8; map.name = name;
   map.userData.canvas = p.colCanvas;
@@ -425,6 +452,7 @@ export const PAINTERS: Record<string, () => Painted> = {
   canvasBlue: () => { const p = new Paint(256, 29); canvasPaint(p, [48, 100, 164], [236, 226, 200], 8); mottle(p, 0.1, 119); return finish(p, 'canvasBlue', 3); },
   canvasGreen: () => { const p = new Paint(256, 30); canvasPaint(p, [76, 134, 60], [236, 226, 200], 8); mottle(p, 0.1, 120); return finish(p, 'canvasGreen', 3); },
   canvasGold: () => { const p = new Paint(256, 31); canvasPaint(p, [214, 160, 48], [240, 232, 210], 8); mottle(p, 0.1, 121); return finish(p, 'canvasGold', 3); },
+  castmetal: () => { const p = new Paint(256, 33); castMetal(p); mottle(p, 0.2, 123); return finish(p, 'castmetal', 4); },
   copper: () => { const p = new Paint(SIZE, 32); copperPaint(p, [74, 124, 112], [138, 90, 54], 5); mottle(p, 0.18, 122); return finish(p, 'copper', 6); },
   // half-timbered panel: oak frame, middle post and two braces over plaster infill (one panel per tile, as before)
   timber: () => {

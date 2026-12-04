@@ -9,6 +9,7 @@ import { PEN_HALF_DEPTH, PEN_HALF_WIDTH } from '../pasture';
 import { makeBoat } from './field';
 import { tileableNoise } from './water';
 import { painted, PAINTERS } from './painted';
+import { batteryParts } from './battery';
 import { chamferBox, bevelFor } from './chamfer';
 import { addSnow, keepSnow } from './snow';
 import { groundMaterial } from './groundtex';
@@ -80,6 +81,7 @@ function makeMats() {
     tile: pt('tile'),
     slate: pt('slate'),
     copper: pt('copper', { roughness: 0.72, metalness: 0.1 }),
+    castmetal: pt('castmetal', { roughness: 0.42, metalness: 0.55, normalScale: new THREE.Vector2(0.6, 0.6) }),
     canvas: (['canvasRed', 'canvasBlue', 'canvasGreen', 'canvasGold'] as const).map(n => pt(n, { roughness: 0.95, side: THREE.DoubleSide })),
     trampled: std(grainTile([96, 75, 56], (_u, _v, wear, grit) => 0.96 + 0.62 * wear + 0.25 * grit)),
     wallow: std(grainTile([85, 68, 54], (u, v, wear, grit) => 0.97 + 0.43 * wear + 0.10 * grit + 0.05 * wave(u * 2 - v * 3)), { roughness: 0.67 }),
@@ -119,6 +121,8 @@ const SACK = new THREE.MeshStandardMaterial({ color: 0xb39a6c, roughness: 1, fla
 /** Kinds drawn by something else (walls, fences and gates by the Walls mesh, moats by the terrain): an empty placeholder keeps the indices lined up. */
 const PLAIN = new Set([2, 21, 22, 24, 32, 33, 34, 37, 38]);
 export const wallMats = (): THREE.MeshStandardMaterial[] => [M().wood, M().timber, M().stone, M().stone];
+/** Cast and worked metal (a neutral grey that vertex colours make bronze or iron): the guns and ironwork on the walls. */
+export const metalMat = (): THREE.MeshStandardMaterial => M().castmetal;
 
 /** Snow in winter (snow.ts) on every opaque surface of a building that does not glow (lit windows, fires and coloured glass stay clear). */
 function snowOn(mat: THREE.Material | THREE.Material[]) {
@@ -158,6 +162,15 @@ class B {
     geo.setAttribute('color', new THREE.BufferAttribute(c, 3));
   }
   private add<T extends THREE.Object3D>(o: T, x: number, y: number, z: number) { o.position.set(x, y, z); o.traverse(c => { const m = c as THREE.Mesh; m.castShadow = true; m.receiveShadow = true; if (m.isMesh) { this.shade(m.geometry, y); if (this.roof && m.material === M().tile) m.material = roofTile(this.roof); snowOn(m.material); } }); this.g.add(o); return o; }
+  /** A battery's gun (battery.ts): its timber parts in `wood`, its iron and bronze in `metal`, each tinted by its own colour, scaled by `k`, facing +x. */
+  weapon(gun: boolean, wood: THREE.Material, metal: THREE.Material, x: number, y: number, z: number, k: number) {
+    for (const part of batteryParts(gun)) {
+      const geo = part.geo.clone(), n = geo.attributes.position.count, c = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) c.set(part.col, i * 3);
+      geo.setAttribute('color', new THREE.BufferAttribute(c, 3));
+      this.add(new THREE.Mesh(geo, part.metal ? metal : wood), x, y, z).scale.setScalar(k);
+    }
+  }
   box(w: number, h: number, d: number, mat: THREE.Material, x = 0, y = 0, z = 0, ry = 0) {
     // soft edges on anything big enough to show them (see chamfer.ts); small trim stays a plain box
     const r = bevelFor(w, h, d), geo = r > 0 ? chamferBox(w, h, d, r, TILE) : new THREE.BoxGeometry(w, h, d);
@@ -1959,18 +1972,10 @@ function addOption(b: B, kind: number, bit: number, c: OptionCtx) {
           }
           b.box(0.14, 0.7, wide, m.wood, x1 - 0.07, wt, 0);                                              // a plank breastwork at the front
         }
-        const gx = wall + 0.75;   // the weapon's pivot, on the platform
-        if (bit(5)) {   // the gun: a carriage on two wheels and a bronze barrel run out over the breastwork
-          b.box(1.4, 0.45, 0.9, m.darkwood, gx, wt, 0);
-          for (const dz of [-0.52, 0.52]) b.box(0.66, 0.66, 0.12, m.iron, gx + 0.25, wt, dz);
-          b.logH(2.2, 0.22, m.gold, gx + 0.85, wt + 0.72, 0, 'x');
-          b.cyl(0.27, 0.27, 0.1, m.iron, gx + 1.95, wt + 0.5, 0, 10);
-        } else {        // the crossbow: a stand, the stock, the bow across it and a bolt
-          b.cyl(0.18, 0.24, 0.85, m.darkwood, gx, wt, 0, 8);
-          b.box(1.9, 0.22, 0.3, m.wood, gx + 0.4, wt + 0.85, 0);
-          b.logH(2.4, 0.07, m.darkwood, gx + 1.15, wt + 0.97, 0, 'z');
-          b.box(1.5, 0.05, 0.05, m.iron, gx + 0.65, wt + 1.09, 0);
-        }
+        // the weapon on the platform (the same models as on a rampart's walk, battery.ts): the cannon on its carriage with its barrel run out over the
+        // breastwork, or the great crossbow on its trestle
+        if (bit(5)) b.weapon(true, m.wood, m.castmetal, wall + 1.0, wt, 0, 1.1);
+        else b.weapon(false, m.wood, m.castmetal, wall + 0.9, wt, 0, 1.0);
       }
       break;
     }

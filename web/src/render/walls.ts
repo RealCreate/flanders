@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Terrain } from './terrain';
-import { wallMats } from './buildings';
+import { wallMats, metalMat } from './buildings';
+import { batteryParts } from './battery';
 import { addSnow } from './snow';
 import { linkWalls, towerPosts, insideSide, GATE_HALF } from './wallgraph';
 
@@ -25,7 +26,7 @@ const FLOOR = [0.74, 0.68, 0.6];          // colour of the flagstones of the wal
 const STEP_RUN = 0.34;                    // one stair step
 
 interface Range { start: number; end: number; idx: number }
-interface Builder { pos: number[]; uv: number[]; col: number[]; ranges: Range[]; cur: number[] }
+interface Builder { pos: number[]; uv: number[]; col: number[]; nrm: number[]; ranges: Range[]; cur: number[] }
 interface Node { x: number; z: number; tier: number; rot: number; idx: number; kind: number; opts: number; shut?: boolean }
 /** A walk along the top of a connected stretch of wall, reached by a stair: guards use it. Points are [x, z, y]; `stair` is the foot of the stair, its top step, then the wall walk itself. */
 export interface WallWalk { stair: [number, number, number][]; walk: [number, number, number][] }
@@ -44,7 +45,7 @@ export class Walls {
   walks: WallWalk[] = [];
   private hall: [number, number] = [0, 0];
   private pending: { idx: number; foot: [number, number, number]; topStep: [number, number, number] }[] = [];
-  private mats = [...wallMats(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.35 })].map(m => { const c = m.clone(); c.side = THREE.DoubleSide; c.onBeforeCompile = m.onBeforeCompile; c.customProgramCacheKey = m.customProgramCacheKey; c.userData = { ...m.userData }; addSnow(c); return c; });   // (a clone drops the shader patches: copy them, and snow on the wall tops and walks)
+  private mats = [...wallMats(), metalMat()].map(m => { const c = m.clone(); c.side = THREE.DoubleSide; c.onBeforeCompile = m.onBeforeCompile; c.customProgramCacheKey = m.customProgramCacheKey; c.userData = { ...m.userData }; addSnow(c); return c; });   // (a clone drops the shader patches: copy them, and snow on the wall tops and walks)
 
   constructor(private terrain: Terrain) {
     for (let t = 0; t < 5; t++) {
@@ -100,7 +101,7 @@ export class Walls {
       return best;
     });
     this.pending = [];
-    const b: Builder[] = [0, 1, 2, 3, 4].map(() => ({ pos: [], uv: [], col: [], ranges: [], cur: [1, 1, 1] }));
+    const b: Builder[] = [0, 1, 2, 3, 4].map(() => ({ pos: [], uv: [], col: [], nrm: [], ranges: [], cur: [1, 1, 1] }));
     for (const [i, j] of edges) {
       const A = nodes[i], B = nodes[j], idx = Math.min(A.idx, B.idx);
       if (A.kind === FENCE) { this.fenceRun(b[0], A.x, A.z, B.x, B.z, idx); continue; }
@@ -153,7 +154,7 @@ export class Walls {
       g.setAttribute('position', new THREE.Float32BufferAttribute(b[t].pos, 3));
       g.setAttribute('uv', new THREE.Float32BufferAttribute(b[t].uv, 2));
       g.setAttribute('color', new THREE.Float32BufferAttribute(b[t].col, 3));   // the materials use vertex colours; without any the wall renders black
-      g.computeVertexNormals();
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(b[t].nrm, 3));
       this.meshes[t].geometry.dispose(); this.meshes[t].geometry = g; this.ranges[t] = b[t].ranges;
     }
   }
@@ -186,7 +187,18 @@ export class Walls {
 
   private gy(x: number, z: number) { return Math.max(-0.3, this.terrain.heightAt(x, z)); }
 
-  private tri(b: Builder, p: number[][], uv: number[][]) { for (let k = 0; k < 3; k++) { b.pos.push(...p[k]); b.uv.push(...uv[k]); b.col.push(...b.cur); } }
+  private tri(b: Builder, p: number[][], uv: number[][]) {
+    // a flat face: its normal as three's computeVertexNormals gives one, (c - b) x (a - b)
+    const [a, q, c] = p, ex = c[0] - q[0], ey = c[1] - q[1], ez = c[2] - q[2], fx = a[0] - q[0], fy = a[1] - q[1], fz = a[2] - q[2];
+    let nx = ey * fz - ez * fy, ny = ez * fx - ex * fz, nz = ex * fy - ey * fx; const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
+    for (let k = 0; k < 3; k++) { b.pos.push(...p[k]); b.uv.push(...uv[k]); b.col.push(...b.cur); b.nrm.push(nx, ny, nz); }
+  }
+  /** Add a ready-made (smooth-shaded) geometry, moved by `m`, in the colour `col`. */
+  private addGeo(b: Builder, geo: THREE.BufferGeometry, m: THREE.Matrix4, col: number[]) {
+    const g = (geo.index ? geo.toNonIndexed() : geo.clone()).applyMatrix4(m), P = g.attributes.position, N = g.attributes.normal, U = g.attributes.uv;
+    for (let i = 0; i < P.count; i++) { b.pos.push(P.getX(i), P.getY(i), P.getZ(i)); b.nrm.push(N.getX(i), N.getY(i), N.getZ(i)); b.uv.push(U.getX(i), U.getY(i)); b.col.push(...col); }
+    g.dispose();
+  }
   private quad(b: Builder, a: number[], bb: number[], c: number[], d: number[], ua: number[], ub: number[], uc: number[], ud: number[]) {
     this.tri(b, [a, bb, c], [ua, ub, uc]); this.tri(b, [a, c, d], [ua, uc, ud]);
   }
@@ -350,21 +362,8 @@ export class Walls {
   /** A battery on a rampart: a heavy crossbow on its stand, or a cannon on its carriage, on the walk and pointing out over the parapet. */
   private battery(wood: Builder, metal: Builder, x: number, y: number, z: number, ox: number, oz: number, gun: boolean) {
     const k = 1.7;   // (drawn larger than life: it must read from the game's camera)
-    let b = wood;
-    const along = (len: number, w: number, h: number, y0: number, at: number) => this.obox(b, x + ox * at * k, z + oz * at * k, ox, oz, len * k / 2, w * k / 2, y + y0 * k, y + (y0 + h) * k);   // (obox takes half sizes)
-    const across = (len: number, w: number, h: number, y0: number, at: number, side = 0) => this.obox(b, x + ox * at * k - oz * side * k, z + oz * at * k + ox * side * k, -oz, ox, len * k / 2, w * k / 2, y + y0 * k, y + (y0 + h) * k);
-    if (gun) {
-      b.cur = [0.32, 0.22, 0.14]; along(1.6, 1.0, 0.5, 0, -0.2);                           // the carriage
-      b = metal; b.cur = [0.16, 0.16, 0.18]; for (const sd of [-0.55, 0.55]) across(0.12, 0.7, 0.62, 0, -0.2, sd);   // its wheels, seen edge on
-      b.cur = [0.42, 0.29, 0.12]; along(2.4, 0.42, 0.42, 0.5, 0.5);                         // the bronze barrel, out over the parapet
-      b.cur = [0.1, 0.1, 0.1]; along(0.12, 0.3, 0.3, 0.56, 1.72);                          // its mouth
-    } else {
-      b.cur = [0.32, 0.22, 0.14]; along(0.35, 0.35, 0.8, 0, 0);                            // the stand
-      b.cur = [0.5, 0.36, 0.22]; along(1.9, 0.3, 0.22, 0.8, 0.35);                         // the stock
-      b.cur = [0.25, 0.18, 0.12]; across(2.6, 0.14, 0.14, 0.86, 1.1);                      // the bow, across it
-      b = metal; b.cur = [0.75, 0.72, 0.66]; along(1.5, 0.05, 0.05, 1.04, 0.55);                      // a bolt in the groove
-    }
-    wood.cur = [1, 1, 1]; metal.cur = [1, 1, 1];
+    const m = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(-oz, ox)), new THREE.Vector3(k, k, k));
+    for (const part of batteryParts(gun)) this.addGeo(part.metal ? metal : wood, part.geo, m, part.col);
   }
   /** An iron fire basket on a post. */
   private brazier(b: Builder, x: number, y: number, z: number) {
