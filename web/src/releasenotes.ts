@@ -23,6 +23,7 @@ export const RELEASES: Release[] = [
     ],
     changed: [
       'Wall stairs are built of darker dressed stone with oak treads and a wooden railing, so they stand out from the wall.',
+      'Wall stairs end in a flat landing level with the wall walk, so guards turn onto the wall instead of stepping off the top step into the air.',
       'New design option for stone walls and towers: Ivy. It climbs the stone in ragged patches and turns gold and red in autumn.',
       'Walls and buildings weather: dark grime along their foot where rain splashes up, moss in patches on stone and brick near the ground, and faint rain streaks down stone walls.',
       'Round towers\' stones are the size of the walls\' (they were twice as wide); thatch is a weathered grey-brown; rivers are darker in the middle with a wet edge at the bank, and water mirrors the sky when seen from low down.',
