@@ -42,7 +42,7 @@ export class Particles {
       transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
       uniforms: { projectionScale: { value: projectionScale } },
       vertexShader: 'uniform float projectionScale; attribute float aSize; attribute vec4 aCol; varying vec4 vC; void main(){ vC=aCol; vec4 mv=modelViewMatrix*vec4(position,1.); gl_PointSize=clamp(aSize*projectionScale/max(-mv.z,1.),1.,80.); gl_Position=projectionMatrix*mv; }',
-      fragmentShader: 'varying vec4 vC; void main(){ float d=length(gl_PointCoord-.5)*2.; float a=smoothstep(1.,.15,d)*vC.a; if(a<.01) discard; gl_FragColor=vec4(vC.rgb,a); }',
+      fragmentShader: 'varying vec4 vC; void main(){ float d=length(gl_PointCoord-.5)*2.; float a=(1.-smoothstep(.15,1.,d))*vC.a; if(a<.01) discard; gl_FragColor=vec4(vC.rgb,a); }',
     });
     this.points = new THREE.Points(g, mat); this.points.frustumCulled = false; this.points.renderOrder = 5; this.points.visible = false;
   }

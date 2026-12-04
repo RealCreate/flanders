@@ -50,7 +50,7 @@ export class NightSky {
           if (vMoon > 0.5) {
             float disc = 1.0 - smoothstep(0.34, 0.38, r);
             // a few darker "seas" on the face
-            float seas = smoothstep(0.16, 0.0, length(d - vec2(-0.05, 0.06))) * 0.25 + smoothstep(0.1, 0.0, length(d - vec2(0.08, -0.05))) * 0.2;
+            float seas = (1.0 - smoothstep(0.0, 0.16, length(d - vec2(-0.05, 0.06)))) * 0.25 + (1.0 - smoothstep(0.0, 0.1, length(d - vec2(0.08, -0.05)))) * 0.2;
             float halo = pow(1.0 - smoothstep(0.3, 1.0, r), 2.0) * 0.12;
             a = disc * (1.0 - seas) * 1.25 + halo;
           } else {

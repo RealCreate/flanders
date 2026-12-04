@@ -24,7 +24,7 @@ export interface PaintHost {
 }
 
 const BRUSH_SIZES = [1, 2, 3, 5, 8, 12, 16];
-const ERRORS: Record<number, string> = { [-2]: 'Only your own land can be painted.', [-24]: 'That is too big to paint in one go.', [-30]: 'This village holds as much paint as it can: paint over old strokes or wipe some.' };
+const ERRORS: Record<number, string> = { [-2]: 'Only your own land can be painted: keep the whole stroke inside the border.', [-24]: 'That is too big to paint in one go.', [-30]: 'This village holds as much paint as it can: paint over old strokes or wipe some.' };
 
 export class PaintTool {
   kind = 3;              // the ground kind (1..8), 0 wipes

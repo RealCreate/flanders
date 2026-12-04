@@ -34,6 +34,14 @@ fn covers_point(p: &[f32; 6], x: f32, y: f32) -> bool {
     u.abs() <= p[2] + 1e-3 && v.abs() <= p[3] + 1e-3
 }
 
+/// Points round the edge of a stroke: twelve on a disc's rim; a rectangle's corners and the middles of its sides.
+fn outline(p: &[f32; 6]) -> Vec<(f32, f32)> {
+    if p[3] <= 0.0 { return (0..12).map(|k| { let a = k as f32 * std::f32::consts::PI / 6.0; (p[0] + p[2] * a.cos(), p[1] + p[2] * a.sin()) }).collect(); }
+    let a = p[4].to_radians(); let (s, c) = (a.sin(), a.cos());
+    [(-1.0, -1.0), (0.0, -1.0), (1.0, -1.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0), (-1.0, 1.0), (-1.0, 0.0)].iter()
+        .map(|&(i, j): &(f32, f32)| { let (u, v) = (i * p[2], j * p[3]); (p[0] + u * c - v * s, p[1] + u * s + v * c) }).collect()
+}
+
 /// Does `outer` wholly cover `inner`? (A disc inside a disc by distance; anything else by the corners of `inner`, or of the square round it: exact for a rectangle, on the safe side for a disc.)
 fn covers(outer: &[f32; 6], inner: &[f32; 6]) -> bool {
     if outer[3] <= 0.0 && inner[3] <= 0.0 { return (outer[0] - inner[0]).hypot(outer[1] - inner[1]) + inner[2] <= outer[2] + 1e-3; }
@@ -42,7 +50,7 @@ fn covers(outer: &[f32; 6], inner: &[f32; 6]) -> bool {
 
 #[wasm_bindgen]
 impl World {
-    /// 0 if a stroke could be painted, otherwise: -1 bad kind, -2 its middle is outside the village's land, -24 a size out of range, -30 the village holds too many strokes.
+    /// 0 if a stroke could be painted, otherwise: -1 bad kind, -2 it reaches outside the village's land, -24 a size out of range, -30 the village holds too many strokes.
     /// `dx`, `dy` the middle from the town hall; `hw` the radius of a disc (`hh` 0) or the half-sides of a rectangle turned by `rot` degrees.
     pub fn paint_check(&self, kind: i32, dx: i32, dy: i32, hw: i32, hh: i32, rot: i32) -> i32 { self.paint_plan(kind, dx, dy, hw, hh, rot).map_or_else(|c| c, |_| 0) }
 
@@ -80,6 +88,8 @@ impl World {
         let (x, y) = (self.ox.wrapping_add(dx) as f32, self.oy.wrapping_add(dy) as f32);
         if !self.in_territory(x, y) { return Err(-2); }
         let p = [x, y, hw as f32, hh as f32, if hh == 0 { 0.0 } else { rot as f32 }, kind as f32];
+        // the whole stroke must lie in the village's own land, not only its middle (it would colour the ground over the border); wiping may reach out
+        if kind != PAINT_ERASE && !outline(&p).iter().all(|&(px, py)| self.in_territory(px, py)) { return Err(-2); }
         if self.paints.len() >= MAX_PAINTS && !self.paints.iter().any(|q| covers(&p, q)) { return Err(-30); }
         Ok(p)
     }
@@ -93,6 +103,20 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stroke_must_stay_inside_the_village_land() {
+        let mut w = World::new(7, 0, 0);
+        let (hx, hy) = (w.buildings[0].x, w.buildings[0].y);
+        // walk out from the hall to the last spot that is still the village's land
+        let mut edge = 0; while w.in_territory(hx + (edge + 1) as f32, hy) { edge += 1; }
+        assert!(edge > 8, "the hall holds some land");
+        assert_eq!(w.paint_check(3, edge - 4, 0, 6, 0, 0), -2, "a disc with its middle inside but its rim over the border");
+        assert_eq!(w.paint_check(3, edge - 4, 0, 2, 0, 0), 0, "a smaller one that stays inside");
+        assert_eq!(w.paint_check(3, edge - 6, 0, 8, 2, 0), -2, "a long rectangle reaching over the border");
+        assert_eq!(w.paint_check(3, edge - 6, 0, 8, 2, 90), 0, "the same turned to run along it");
+        assert_eq!(w.paint_check(PAINT_ERASE, edge - 4, 0, 6, 0, 0), 0, "wiping may reach out");
+    }
 
     #[test]
     fn strokes_are_kept_checked_and_covered_ones_dropped() {

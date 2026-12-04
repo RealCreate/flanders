@@ -62,7 +62,7 @@ export function patchGround(mat: THREE.MeshStandardMaterial, detail: THREE.Textu
           c = mix(c, c * vec3(1.08, 1.04, 0.82), grass * smoothstep(0.55, 0.85, d2.g) * 0.6);
           // autumn: the grass dries towards straw, more in the dry patches (snow.ts)
           c = mix(c, c * vec3(1.26, 0.98, 0.5), grass * uAutumn * (0.45 + 0.35 * d2.g));
-          c = mix(c, c * vec3(0.84, 0.95, 0.88), grass * smoothstep(0.45, 0.1, d2.g) * 0.5);
+          c = mix(c, c * vec3(0.84, 0.95, 0.88), grass * (1.0 - smoothstep(0.1, 0.45, d2.g)) * 0.5);
           c *= mix(1.0, 0.8 + 0.3 * d1.b, near * (1.0 - grass) * 0.7);
           // painted grass: big soft swathes of warmer and cooler green (seen from any distance), and close up, clumps: lit tops and shaded hollows
           float sway = smoothstep(0.25, 0.75, d3.r * 0.6 + d2.g * 0.4);

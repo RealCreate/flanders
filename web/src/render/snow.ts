@@ -29,7 +29,7 @@ export const autumnUniform = { value: 0 };
  *  mix of gold, orange and rust by `seed` (0..1). Needs `uniform float uAutumn;`. */
 export const AUTUMN_GLSL = `
 vec3 autumnTint(vec3 c, float seed) {
-  float bg = c.b / max(c.g, 0.001), leafy = step(0.001, uAutumn) * smoothstep(0.53, 0.47, bg) * smoothstep(0.0, 0.04, c.g - c.r);
+  float bg = c.b / max(c.g, 0.001), leafy = step(0.001, uAutumn) * (1.0 - smoothstep(0.47, 0.53, bg)) * smoothstep(0.0, 0.04, c.g - c.r);
   float lum = dot(c, vec3(0.3, 0.59, 0.11)) * 1.45;
   vec3 turned = mix(mix(vec3(1.18, 0.98, 0.32), vec3(1.3, 0.62, 0.2), smoothstep(0.25, 0.7, seed)), vec3(1.15, 0.4, 0.22), smoothstep(0.75, 1.0, seed)) * lum;
   return mix(c, turned, uAutumn * leafy * (0.55 + 0.45 * fract(seed * 7.13)));
@@ -73,7 +73,7 @@ const GRIME = (moss: boolean) => `
     diffuseColor.rgb *= 1.0 - grime * ${moss ? '0.52' : '0.42'};
     ${moss ? `vec3 wN = inverseTransformDirection(normal, viewMatrix);
     float patches = smoothstep(0.42, 0.72, snowNoise(vSnowWP.xz * 0.8 + vSnowWP.y * 0.35 + 3.1) * 0.7 + snowNoise(vSnowWP.xz * 5.0 + vSnowWP.y * 2.0) * 0.3);
-    float moss = patches * (1.0 - smoothstep(0.4, 1.6 + rag, above)) * step(-0.6, above) * (0.55 + 0.45 * smoothstep(0.3, -0.4, dot(wN.xz, vec2(0.6, 0.8))));   // (more on the shady side)
+    float moss = patches * (1.0 - smoothstep(0.4, 1.6 + rag, above)) * step(-0.6, above) * (0.55 + 0.45 * (1.0 - smoothstep(-0.4, 0.3, dot(wN.xz, vec2(0.6, 0.8)))));   // (more on the shady side)
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.27, 0.1) * (0.7 + 0.6 * rag) * (0.6 + 0.6 * dot(diffuseColor.rgb, vec3(0.33))), moss * 0.88);
     // rain streaks down the faces of walls, faint
     float streak = snowNoise(vec2((vSnowWP.x + vSnowWP.z) * 3.1, vSnowWP.y * 0.12));

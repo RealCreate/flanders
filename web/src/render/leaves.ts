@@ -27,7 +27,7 @@ export class FallingLeaves {
         float a = uTime * (2.0 + 2.0 * seed.z) + seed.x * 20.0, b = uTime * 1.4 + seed.y * 17.0;
         mat3 spin = mat3(cos(a), sin(a), 0.0, -sin(a), cos(a), 0.0, 0.0, 0.0, 1.0) * mat3(1.0, 0.0, 0.0, 0.0, cos(b), sin(b), 0.0, -sin(b), cos(b));
         // as many as the autumn is deep; each shrinks away in the last stretch of its fall and the first of the next (so none pops)
-        float show = step(seed.z, uAmount) * smoothstep(0.0, 0.08, fall) * smoothstep(1.0, 0.85, fall);
+        float show = step(seed.z, uAmount) * smoothstep(0.0, 0.08, fall) * (1.0 - smoothstep(0.85, 1.0, fall));
         show *= 1.0 - smoothstep(0.3, 0.48, max(abs(p.x - uCentre.x), abs(p.z - uCentre.z)) / ${SPAN}.0);   // (thinner towards the lattice's edge: no hard border)
         vec4 mvPosition = viewMatrix * vec4(p + spin * transformed * show, 1.0);
         gl_Position = projectionMatrix * mvPosition;`);
