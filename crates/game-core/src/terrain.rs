@@ -479,7 +479,19 @@ pub fn trees_memo(seed: u64, memo: &mut TreeMemo, x0: f32, y0: f32, x1: f32, y1:
 }
 
 /// Average forest density within `rad` of a point (9 samples).
+/// A pure function of its arguments, so it is remembered: woodcutters and hunters ask it for the same fixed points every tick (`forest_left`: up to 25 points,
+/// each 9 samples of the terrain noise), which was most of the cost of a calm tick and so of replaying a long history when a village loads. The memo returns
+/// the very same bits a fresh call would, so the rules and the state hash cannot tell it is there.
 pub fn forest_near(seed: u64, x: f32, y: f32, rad: f32) -> f32 {
+    thread_local! { static MEMO: std::cell::RefCell<(u64, std::collections::HashMap<(u32, u32, u32), f32>)> = std::cell::RefCell::new((0, std::collections::HashMap::new())); }
+    let key = (x.to_bits(), y.to_bits(), rad.to_bits());
+    if let Some(v) = MEMO.with(|m| { let m = m.borrow(); if m.0 == seed { m.1.get(&key).copied() } else { None } }) { return v; }
+    let v = forest_near_uncached(seed, x, y, rad);
+    MEMO.with(|m| { let mut m = m.borrow_mut(); if m.0 != seed || m.1.len() > 200_000 { m.0 = seed; m.1.clear(); } m.1.insert(key, v); });   // (looked up, never iterated)
+    v
+}
+
+fn forest_near_uncached(seed: u64, x: f32, y: f32, rad: f32) -> f32 {
     let s = sites(seed);
     let mut sum = 0.0;
     let mut n = 0.0;
