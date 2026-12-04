@@ -30,7 +30,12 @@ Where the wide view's draws come from (visible meshes per system):
 
 The shadow pass draws the shadow casters again, so the wall count is about the scene count plus the casters.
 
-### S1. Merge the river water (small, about −180 draws)
+> **Correction after measuring with the draws attributed per draw call (not per visible mesh):** terrain and river chunks are already culled and
+> drawn at a coarser level of detail from afar; in the wide view terrain costs 12 draws and the river 4. Merging the river was tried and gave nothing
+> (1,099 → 1,093 draws, more triangles), so it was not kept. The real cost is the batched buildings: 382 scene draws plus 272 in the shadow pass,
+> out of about 1,093. S2 is the one that matters; S1 and S3 below are kept only as a record.
+
+### S1. Merge the river water (small, about −180 draws) — measured: not worth it
 `terrain.ts` makes one river mesh per terrain chunk (`riverGrid(..., i0, j0, i1, j1)` in the chunk loop). It never moves (`freeze`) and uses one
 material, so the pieces can be merged into one mesh, or a few large ones for culling. The 219 k triangles are also a lot for flat water; a coarser grid
 where the river is wide would halve them.
@@ -40,7 +45,7 @@ where the river is wide would halve them.
 merge far cells into one batch per surface (they are not edited while far away), make the cells larger, or move static building parts to
 `THREE.BatchedMesh` (one draw per material for the whole village, with per-building visibility for edits and the far-house proxies).
 
-### S3. Terrain chunks from afar (medium, about −150 draws, fewer triangles)
+### S3. Terrain chunks from afar — measured: already done (chunk level of detail and culling work)
 All 225 chunks are drawn at full resolution in the wide view. Group the chunks into 4 × 4 blocks with a coarser mesh beyond a distance (the ground
 is a height field: a level of detail per block is straightforward), or at least check the frustum culling works per chunk (their bounding volumes
 must follow height edits).

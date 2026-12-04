@@ -194,6 +194,8 @@ let grass: GrassTufts | null = null;
 let birds: Birds | null = null;
 /** Morning mist over the low ground (mist.ts). */
 const mist = new Mist();
+/** (the profiler) whether cloud shadows are drawn and the wear map is kept: the performance monitor switches them off to measure what they cost. */
+let cloudLayer = true, wearLayer = true;
 let renderer!: THREE.WebGLRenderer, scene!: THREE.Scene, terrain!: Terrain, forest!: Forest, atmo!: Atmosphere, rig!: CameraRig;
 let bigMap!: Minimap;
 let penPreview!: PenPreview;
@@ -4484,6 +4486,7 @@ function setupPerf() {
   perf = new Perf(document.body);
   perf.attachGpu(renderer.getContext() as WebGL2RenderingContext);
   const vis = (get: () => THREE.Object3D[]) => (on: boolean) => get().forEach(o => (o.visible = on));
+  const layer = (get: () => THREE.Object3D[]) => (on: boolean) => get().forEach(o => o.traverse(c => c.layers.set(on ? 0 : 31)));
   perf.setContext(() => { const s = settings(); return { version: VERSION, gpu: rendererName(), softwareRendering, quality: s.quality, shadows: s.shadows, pixelCap: s.pixelCap, drawDistance: s.drawDistance, antialias: s.antialias, fpsCap: effectiveFpsCap(), fpsCapChosen: s.fpsCap, autoCap30, adaptive: s.adaptive, resolutionScale: +resScale.toFixed(2), pixelRatio: renderer.getPixelRatio() }; });
   perf.setLayers([
     { name: 'Terrain', set: vis(() => [terrain.mesh]) },
@@ -4496,6 +4499,12 @@ function setupPerf() {
     { name: 'Fire, smoke and arrows', set: on => { fx.group.visible = effects.group.visible = on && settings().particles; } },
     { name: 'Shadows', set: on => { atmo.sun.castShadow = on && settings().shadows > 0; atmo.invalidateShadows(); } },
     { name: 'Sky', set: vis(() => [atmo.sky]) },
+    // (these set their own visibility every frame, so the profiler takes them off the camera's layer instead)
+    { name: 'Grass tufts', set: layer(() => grass ? [grass.mesh] : []) },
+    { name: 'Birds', set: layer(() => birds ? [birds.mesh] : []) },
+    { name: 'Morning mist', set: layer(() => [mist.group]) },
+    { name: 'Cloud shadows', set: on => { cloudLayer = on; } },
+    { name: 'Worn paths (tracking)', set: on => { wearLayer = on; } },
   ]);
 }
 
@@ -4747,7 +4756,7 @@ function frame(now: number) {
   // villagers and soldiers are only drawn near the camera target (`view` below): a village whose edge is well beyond that moves its people a few times a second, not every frame
   const crowdView = Math.max(90, rig.dist * 1.7 + 50) + 60;
   perf.start('villages (people, army)'); all.forEach(v => v.frame(v === replay?.target ? replayDt : worldDt, v === lv ? speed : 1, rig.cam.position, detailRange, drawCrowd, Math.hypot(v.ox - rig.target.x, v.oz - rig.target.z) - v.radius < crowdView)); perf.stop('villages (people, army)');
-  if (worldDt > 0 && drawCrowd) { const wdt = Math.min(worldDt, 0.25); lv.people.forWalkers((x, z) => terrain.wear.tread(x, z, wdt)); terrain.wear.update(wdt); }   // the grass wears where your villagers walk (wear.ts)
+  if (worldDt > 0 && drawCrowd && wearLayer) { const wdt = Math.min(worldDt, 0.25); lv.people.forWalkers((x, z) => terrain.wear.tread(x, z, wdt)); terrain.wear.update(wdt); }   // the grass wears where your villagers walk (wear.ts)
   perf.start('animals');
   camps.update(now / 1000, rig.target.x, rig.target.z);
   deposits.cull(rig.target.x, rig.target.z, Math.max(160, rig.dist * 1.7 + 120));   // deposits far from the camera are not drawn or traversed
@@ -4806,7 +4815,7 @@ function frame(now: number) {
   }
   perf.stop('labels + minimap');
   perf.start('render (CPU side)');
-  atmo.animateSky(now / 1000); cloudShadows.time.value = now / 1000; cloudShadows.strength.value = 1 - atmo.night;
+  atmo.animateSky(now / 1000); cloudShadows.time.value = now / 1000; cloudShadows.strength.value = cloudLayer ? 1 - atmo.night : 0;
   if (atmo.updateShadows(now, rig.target, rig.dist, drawCrowd && (speed > 0 || wildlife.visible > 0))) perf.tally('shadow redraws');
   perf.render(renderer, drawScene);
   perf.stop('render (CPU side)');
