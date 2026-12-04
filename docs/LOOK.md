@@ -145,6 +145,10 @@ before (`HEAD_SCALE`, `HEAD_LIFT`, `TORSO_ROUND`).
   than five pieces apart; stair heads and pieces beside a gate stay plain. Between towers the walk and its battlements run on over a low buttress; where a
   plain joint bends, the runs are mitred (`segment`'s `mA`/`mB`: the outer face carried on, the inner cut short) so the wall turns as one piece. Posts
   are squared to the wall. A wooden palisade keeps a post at each piece.
+- Wall batteries: a rampart's crossbow or cannon faces out of what the walls enclose (`insideSide` in `wallgraph.ts`: rays from the wall count crossings),
+  not away from the town hall, so a bastion's flanks fire out of the bastion. It stands in the middle of the clearest stretch of walk on either of its
+  piece's runs (clear of tower posts and gates), fires through an embrasure cut in the outer parapet, and its iron and bronze are drawn in a plain metal
+  material (the wood texture was showing through the barrel). Stairs and hoardings use the same inside test.
 
 ## Next
 

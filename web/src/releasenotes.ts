@@ -29,7 +29,9 @@ export const RELEASES: Release[] = [
       'Snow in winter now also lies on walls and fences, benches and stalls, bridges, rocks, camps and the distant forest.',
       'Lit windows glow candle-orange at night, with a soft halo when Glow is on.',
     ],
-    fixed: [],
+    fixed: [
+      'Crossbows and cannons on ramparts always face out of the walls, also on a bastion\'s flanks, where they used to point back inside. They stand clear of the towers, fire through a gap in the battlements, and the cannon\'s barrel is bronze instead of wood-grained.',
+    ],
   },
   {
     version: '0.9.0', date: '2026-11-29', title: 'Crossbows, guns, ramparts and the Library',

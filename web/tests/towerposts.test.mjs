@@ -57,3 +57,20 @@ test('the piece beside a gate stays plain: the gate ends the run', () => {
   const t = towerPosts(nodes, adj, nodes.map(() => false), nodes.map(n => n.kind !== 2));
   assert.equal(t[3], false); assert.equal(t[5], false); assert.equal(t[4], false);
 });
+
+import { insideSide } from '../src/render/wallgraph.ts';
+
+test('inside and outside: a square enclosure with a bastion pushed out at one corner', () => {
+  // a square from (0,0) to (40,40), whose corner at (40,40) is replaced by a bastion bulging out to (52,52)
+  const pts = [[0, 0], [40, 0], [40, 30], [48, 34], [52, 42], [50, 50], [42, 52], [34, 48], [30, 40], [0, 40]];
+  const segs = pts.map((p, i) => [...p, ...pts[(i + 1) % pts.length]]);
+  // the piece from (40,30) to (48,34) runs east: the inside of the bastion is to its south (+z), even though the square's middle lies to the north-west
+  assert.equal(insideSide(44, 32, 0, 1, segs), 1);
+  assert.equal(insideSide(44, 32, 0, -1, segs), -1);
+  // the main wall's west side: inside is east
+  assert.equal(insideSide(0, 20, 1, 0, segs), 1);
+  // the bastion's tip: inside is back towards the town
+  assert.equal(insideSide(51, 46, -1, 0, segs), 1);
+  // a lone straight wall encloses nothing
+  assert.equal(insideSide(5, 0, 0, 1, [[0, 0, 10, 0]]), 0);
+});

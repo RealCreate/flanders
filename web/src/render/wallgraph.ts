@@ -71,3 +71,28 @@ export function towerPosts(nodes: LinkNode[], adj: Set<number>[], fixed: boolean
   for (let i = 0; i < n; i++) if (free[i] && !seen[i]) place(runFrom(i, [...adj[i]][0]), true);
   return tower;
 }
+
+/** Which side of a wall is the inside of what it encloses: from (px, pz), on the wall's line, rays go out each way across it (along +n and -n, a few at
+ *  slightly different angles so one grazing a corner is outvoted) and count how often they cross the wall's runs (`segs`: [ax, az, bx, bz]). A side whose
+ *  rays cross an odd number of times lies inside. +1: inside is along +n; -1: along -n; 0: the wall does not enclose anything here (a line, or a gap). */
+export function insideSide(px: number, pz: number, nx: number, nz: number, segs: readonly (readonly number[])[]): number {
+  const cross = (ox: number, oz: number, dx: number, dz: number) => {
+    let c = 0;
+    for (const [ax, az, bx, bz] of segs) {
+      const ex = bx - ax, ez = bz - az, den = dx * ez - dz * ex;
+      if (Math.abs(den) < 1e-9) continue;
+      const t = ((ax - ox) * ez - (az - oz) * ex) / den, u = ((ax - ox) * dz - (az - oz) * dx) / den;
+      if (t > 0 && u >= 0 && u < 1) c++;
+    }
+    return c;
+  };
+  let vote = 0;
+  for (const a of [0, 0.21, -0.17]) {
+    const c = Math.cos(a), s = Math.sin(a);
+    for (const sg of [1, -1]) {
+      const dx = (nx * c - nz * s) * sg, dz = (nx * s + nz * c) * sg;
+      if (cross(px + dx * 0.3, pz + dz * 0.3, dx, dz) % 2 === 1) vote += sg;
+    }
+  }
+  return vote > 1 ? 1 : vote < -1 ? -1 : 0;
+}

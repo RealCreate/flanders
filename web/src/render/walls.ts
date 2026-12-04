@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Terrain } from './terrain';
 import { wallMats } from './buildings';
 import { addSnow } from './snow';
-import { linkWalls, towerPosts, GATE_HALF } from './wallgraph';
+import { linkWalls, towerPosts, insideSide, GATE_HALF } from './wallgraph';
 
 const S = 10;
 const TILE = 2;
@@ -38,16 +38,16 @@ export interface WallWalk { stair: [number, number, number][]; walk: [number, nu
 export class Walls {
   group = new THREE.Group();
   private meshes: THREE.Mesh[] = [];
-  private ranges: Range[][] = [[], [], [], []];
+  private ranges: Range[][] = [[], [], [], [], []];   // (per material: the four tiers, then plain metal for the batteries' guns and irons)
   private sig = '';
   /** Walks along wall tops that guards can climb to (by the stairs) and patrol. */
   walks: WallWalk[] = [];
   private hall: [number, number] = [0, 0];
   private pending: { idx: number; foot: [number, number, number]; topStep: [number, number, number] }[] = [];
-  private mats = wallMats().map(m => { const c = m.clone(); c.side = THREE.DoubleSide; c.onBeforeCompile = m.onBeforeCompile; c.customProgramCacheKey = m.customProgramCacheKey; c.userData = { ...m.userData }; addSnow(c); return c; });   // (a clone drops the shader patches: copy them, and snow on the wall tops and walks)
+  private mats = [...wallMats(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.35 })].map(m => { const c = m.clone(); c.side = THREE.DoubleSide; c.onBeforeCompile = m.onBeforeCompile; c.customProgramCacheKey = m.customProgramCacheKey; c.userData = { ...m.userData }; addSnow(c); return c; });   // (a clone drops the shader patches: copy them, and snow on the wall tops and walks)
 
   constructor(private terrain: Terrain) {
-    for (let t = 0; t < 4; t++) {
+    for (let t = 0; t < 5; t++) {
       const m = new THREE.Mesh(new THREE.BufferGeometry(), this.mats[t]);
       m.castShadow = m.receiveShadow = true; m.frustumCulled = false; this.meshes.push(m); this.group.add(m);
     }
@@ -63,6 +63,7 @@ export class Walls {
     if (sig === this.sig) return; this.sig = sig;
 
     const { edges, adj, degree } = linkWalls(nodes);
+    this.segs = edges.filter(([i]) => nodes[i].kind !== FENCE).map(([i, j]) => [nodes[i].x, nodes[i].z, nodes[j].x, nodes[j].z]);
 
     // a gate stands square across the line of its wall: its axis runs between its two neighbours (or towards the one it has), and each wall run ends on the outer face of a pillar on that axis
     const axis: ([number, number] | null)[] = nodes.map((n, i) => {
@@ -85,8 +86,21 @@ export class Walls {
       const c = Math.max(-1, Math.min(1, (ax * bx + az * bz) / ((Math.hypot(ax, az) * Math.hypot(bx, bz)) || 1))), bend = Math.PI - Math.acos(c);
       return Math.tan(Math.min(bend, 1.4) / 2);
     });
+    // where a piece's battery stands: on whichever of its runs has the most clear walk between the posts at its two ends (a tower post is as wide as the
+    // rampart and more; the gun's carriage is about 1.7 across), in the middle of that clear stretch
+    const battery = (n: Node) => n.kind === WALL && n.tier >= 1 && (n.opts & (CROSSBOW | GUN)) !== 0 && (n.opts & RAMPART) !== 0;
+    const batSpot = nodes.map((n, i) => {
+      if (!battery(n)) return null;
+      const clear = (k: number) => tower[k] || nodes[k].kind !== WALL ? THICK[n.tier] * RAMPART_WIDE / 2 + 0.28 + 1.0 : 1.0;
+      let best: { j: number; at: number; room: number } | null = null;
+      for (const j of adj[i]) {
+        const L = Math.hypot(nodes[j].x - n.x, nodes[j].z - n.z), a = clear(i), e = L - (nodes[j].kind === GATE ? GATE_HALF + 1.9 : clear(j));
+        if (!best || e - a > best.room) best = { j, at: e >= a ? (a + e) / 2 : L / 2, room: e - a };
+      }
+      return best;
+    });
     this.pending = [];
-    const b: Builder[] = [0, 1, 2, 3].map(() => ({ pos: [], uv: [], col: [], ranges: [], cur: [1, 1, 1] }));
+    const b: Builder[] = [0, 1, 2, 3, 4].map(() => ({ pos: [], uv: [], col: [], ranges: [], cur: [1, 1, 1] }));
     for (const [i, j] of edges) {
       const A = nodes[i], B = nodes[j], idx = Math.min(A.idx, B.idx);
       if (A.kind === FENCE) { this.fenceRun(b[0], A.x, A.z, B.x, B.z, idx); continue; }
@@ -104,13 +118,18 @@ export class Walls {
       // the wall beside a gate sets the style of the run
       const t = Math.min(3, A.kind === GATE ? B.tier : B.kind === GATE ? A.tier : Math.min(A.tier, B.tier));
       // the side that faces the village (the town hall), and any open stretch where a stair comes up at either end
-      const mx = (ax + bx) / 2, mz = (az + bz) / 2, inner = (-uz * (this.hall[0] - mx) + ux * (this.hall[1] - mz)) >= 0 ? 1 : -1;
+      const mx = (ax + bx) / 2, mz = (az + bz) / 2, inner = this.inSide(mx, mz, -uz, ux);
       const gaps: [number, number][] = [], Lr = Math.hypot(bx - ax, bz - az);
+      // an embrasure in the outer parapet where a battery on either end fires through it
+      const ports: [number, number][] = [];
+      const pA = batSpot[i], pB = batSpot[j];
+      if (pA && pA.j === j) ports.push([pA.at - 0.75, pA.at + 0.75]);
+      if (pB && pB.j === i) ports.push([Lr - pB.at - 0.75, Lr - pB.at + 0.75]);
       if (A.kind === WALL && A.opts & 1) gaps.push([0, 1.4]);
       if (B.kind === WALL && B.opts & 1) gaps.push([Lr - 1.4, Lr]);
       // a run between two rampart pieces is a rampart; one between a rampart and a plain wall is plain (the rampart's own post makes the step)
       this.wide = A.kind === WALL && B.kind === WALL && (A.opts & RAMPART) !== 0 && (B.opts & RAMPART) !== 0 ? RAMPART_WIDE : 1;
-      if (Math.hypot(bx - ax, bz - az) > 0.4 && (A.kind !== GATE || B.kind !== GATE)) this.segment(b[t], ax, az, bx, bz, t, idx, inner, gaps, mA, mB);
+      if (Math.hypot(bx - ax, bz - az) > 0.4 && (A.kind !== GATE || B.kind !== GATE)) this.segment(b[t], ax, az, bx, bz, t, idx, inner, gaps, mA, mB, ports);
       this.wide = 1;
     }
     nodes.forEach((n, i) => {
@@ -124,12 +143,12 @@ export class Walls {
       const dirs: [number, number][] = [...adj[i]].map(j => { const d = Math.hypot(nodes[j].x - n.x, nodes[j].z - n.z) || 1; return [(nodes[j].x - n.x) / d, (nodes[j].z - n.z) / d] as [number, number]; });
       this.wide = n.kind === WALL && (n.opts & RAMPART) !== 0 ? RAMPART_WIDE : 1;
       this.post(b[th], n.x, n.z, th, n.idx, dirs, tower[i], bendTan[i] > 0.05);
-      this.decorate(b, n, th, dirs, tower[i]);
+      this.decorate(b, n, th, dirs, tower[i], batSpot[i] ? [nodes[batSpot[i]!.j], batSpot[i]!.at] : null);
       this.wide = 1;
     });
 
     this.walks = this.buildWalks(nodes, adj);
-    for (let t = 0; t < 4; t++) {
+    for (let t = 0; t < 5; t++) {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(b[t].pos, 3));
       g.setAttribute('uv', new THREE.Float32BufferAttribute(b[t].uv, 2));
@@ -183,7 +202,7 @@ export class Walls {
   /** A wall run: a straight wall with a flagstone wall walk along the top and a parapet on each side (low on timber and plain stone, battlemented on the top tier).
    *  `inner` is +1 or -1: the side of the wall that faces the village. `gaps` are stretches of the inner parapet that are left open, where a stair comes up. */
   /** `mA`, `mB`: a mitre at either end: a point `f` of the way across (-1 .. 1) ends at `f * mA` from the start and `L + f * mB` from the end. */
-  private segment(b: Builder, ax: number, az: number, bx: number, bz: number, tier: number, idx: number, inner = 1, gaps: [number, number][] = [], mA = 0, mB = 0) {
+  private segment(b: Builder, ax: number, az: number, bx: number, bz: number, tier: number, idx: number, inner = 1, gaps: [number, number][] = [], mA = 0, mB = 0, ports: [number, number][] = []) {
     const L = Math.hypot(bx - ax, bz - az); if (L < 0.2) return;
     const ux = (bx - ax) / L, uz = (bz - az) / L, nx = -uz, nz = ux, th = this.thk(tier) / 2, H = HEIGHT[tier], pw = tier === 0 ? 0 : PARA_W;
     const start = b.pos.length / 9;
@@ -208,7 +227,7 @@ export class Walls {
       }
       // parapets
       if (pw > 0) for (const side of [1, -1]) {
-        const open = side === inner && gaps.some(([a, c]) => s1 > a && s0 < c);
+        const open = (side === inner ? gaps : ports).some(([a, c]) => s1 > a && s0 < c);
         if (open) continue;
         const gm = Math.min(g0, g1) + H - 0.04, ph = PARAPET[tier] + 0.04, off = th - pw / 2;
         if (tier === 3) {   // battlements: a merlon 0.62 long, then an embrasure
@@ -318,26 +337,34 @@ export class Walls {
     this.quad(b, [x, y + h - 0.75, z], [x + ux * 0.9, y + h - 0.7, z + uz * 0.9], [x + ux * 0.9, y + h - 0.2, z + uz * 0.9], [x, y + h - 0.1, z], [0, 0.3], [0.4, 0.3], [0.4, 0], [0, 0]);
     void nx; void nz; b.cur = [1, 1, 1];
   }
+  /** The runs of wall (not fences), for telling inside from outside. */
+  private segs: number[][] = [];
+  /** Which side of the wall at (x, z) (with normal n) faces in: +1 along n, -1 against it. The side inside what the walls enclose (a bastion's walls face
+   *  out of the bastion, not away from the town hall); a wall that encloses nothing faces the town hall. */
+  private inSide(x: number, z: number, nx: number, nz: number) {
+    return insideSide(x, z, nx, nz, this.segs) || ((nx * (this.hall[0] - x) + nz * (this.hall[1] - z)) >= 0 ? 1 : -1);
+  }
   /** How thick a wall of this tier is drawn: wider for a rampart (`wide`, set while one is being drawn). */
   private wide = 1;
   private thk(tier: number) { return THICK[tier] * this.wide; }
   /** A battery on a rampart: a heavy crossbow on its stand, or a cannon on its carriage, on the walk and pointing out over the parapet. */
-  private battery(b: Builder, x: number, y: number, z: number, ox: number, oz: number, gun: boolean) {
+  private battery(wood: Builder, metal: Builder, x: number, y: number, z: number, ox: number, oz: number, gun: boolean) {
     const k = 1.7;   // (drawn larger than life: it must read from the game's camera)
+    let b = wood;
     const along = (len: number, w: number, h: number, y0: number, at: number) => this.obox(b, x + ox * at * k, z + oz * at * k, ox, oz, len * k / 2, w * k / 2, y + y0 * k, y + (y0 + h) * k);   // (obox takes half sizes)
     const across = (len: number, w: number, h: number, y0: number, at: number, side = 0) => this.obox(b, x + ox * at * k - oz * side * k, z + oz * at * k + ox * side * k, -oz, ox, len * k / 2, w * k / 2, y + y0 * k, y + (y0 + h) * k);
     if (gun) {
       b.cur = [0.32, 0.22, 0.14]; along(1.6, 1.0, 0.5, 0, -0.2);                           // the carriage
-      b.cur = [0.18, 0.18, 0.2]; for (const sd of [-0.55, 0.55]) across(0.12, 0.7, 0.62, 0, -0.2, sd);   // its wheels, seen edge on
-      b.cur = [0.62, 0.45, 0.2]; along(2.4, 0.42, 0.42, 0.5, 0.5);                         // the bronze barrel, out over the parapet
+      b = metal; b.cur = [0.16, 0.16, 0.18]; for (const sd of [-0.55, 0.55]) across(0.12, 0.7, 0.62, 0, -0.2, sd);   // its wheels, seen edge on
+      b.cur = [0.42, 0.29, 0.12]; along(2.4, 0.42, 0.42, 0.5, 0.5);                         // the bronze barrel, out over the parapet
       b.cur = [0.1, 0.1, 0.1]; along(0.12, 0.3, 0.3, 0.56, 1.72);                          // its mouth
     } else {
       b.cur = [0.32, 0.22, 0.14]; along(0.35, 0.35, 0.8, 0, 0);                            // the stand
       b.cur = [0.5, 0.36, 0.22]; along(1.9, 0.3, 0.22, 0.8, 0.35);                         // the stock
       b.cur = [0.25, 0.18, 0.12]; across(2.6, 0.14, 0.14, 0.86, 1.1);                      // the bow, across it
-      b.cur = [0.75, 0.72, 0.66]; along(1.5, 0.05, 0.05, 1.04, 0.55);                      // a bolt in the groove
+      b = metal; b.cur = [0.75, 0.72, 0.66]; along(1.5, 0.05, 0.05, 1.04, 0.55);                      // a bolt in the groove
     }
-    b.cur = [1, 1, 1];
+    wood.cur = [1, 1, 1]; metal.cur = [1, 1, 1];
   }
   /** An iron fire basket on a post. */
   private brazier(b: Builder, x: number, y: number, z: number) {
@@ -346,19 +373,19 @@ export class Walls {
   }
 
   /** Optional upgrades of a wall piece (banners, hoarding, braziers): drawn on the wall top at the post, clear of the stairs and the parapets' gaps. */
-  private decorate(b: Builder[], n: Node, tier: number, dirs: [number, number][], tower = true) {
+  private decorate(b: Builder[], n: Node, tier: number, dirs: [number, number][], tower = true, bat: [Node, number] | null = null) {
     const o = n.opts; if (!o) return;
     const H = HEIGHT[tier], g = this.gy(n.x, n.z), ux = dirs[0]?.[0] ?? 1, uz = dirs[0]?.[1] ?? 0, nx = -uz, nz = ux;
     const start = b[tier].pos.length / 9;
     const top = tower || tier === 0 ? g + H + (tier === 0 ? 0.35 : tier === 3 ? 1.5 : 0.9) : g + H;   // (on the post's top, or on the walk)
     if (o & 1) {   // stairs, built on the village side
-      const inner = (nx * (this.hall[0] - n.x) + nz * (this.hall[1] - n.z)) >= 0 ? 1 : -1, st = this.stairs(b[tier], n.x, n.z, ux, uz, inner, tier, n.idx);
+      const inner = this.inSide(n.x + ux * 1.2, n.z + uz * 1.2, nx, nz), st = this.stairs(b[tier], n.x, n.z, ux, uz, inner, tier, n.idx);
       this.pending.push({ idx: n.idx, foot: st.foot, topStep: st.top });
     }
     if (o & 2) this.pennant(b[0], n.x, top, n.z, 2.2, nx, nz, [0.85, 0.2, 0.2]);
     if (o & 4 && tier >= 2) {   // hoarding: a timber gallery hung over the outer face of each run leaving this post
       for (const [dx, dz] of dirs) {   // a gallery clamped to the outer face (planks from just below the wall top to a roof slab above it), with a corbel under each
-        const outer = (-dz * (this.hall[0] - n.x) + dx * (this.hall[1] - n.z)) >= 0 ? -1 : 1, ox = -dz * outer, oz = dx * outer, face = this.thk(tier) / 2, par = PARAPET[tier];
+        const outer = -this.inSide(n.x + dx * 2.8, n.z + dz * 2.8, -dz, dx), ox = -dz * outer, oz = dx * outer, face = this.thk(tier) / 2, par = PARAPET[tier];
         for (const k of [1.8, 3.8]) {
           const cx = n.x + dx * k + ox * (face + 0.22), cz = n.z + dz * k + oz * (face + 0.22), top = g + H + par + 0.3;
           b[0].cur = [0.8, 0.62, 0.45]; this.obox(b[0], cx, cz, dx, dz, 0.9, 0.3, g + H - 0.7, top);
@@ -369,10 +396,12 @@ export class Walls {
       b[0].cur = [1, 1, 1];
     }
     if (o & 8 && tier >= 1) this.brazier(b[0], n.x + nx * (this.thk(tier) / 2 - 0.55), g + H + 0.04, n.z + nz * (this.thk(tier) / 2 - 0.55));
-    if (o & (CROSSBOW | GUN) && o & RAMPART && tier >= 1) {   // the battery stands on the walk and points away from the village
-      const outer = (nx * (this.hall[0] - n.x) + nz * (this.hall[1] - n.z)) >= 0 ? -1 : 1;
-      const ax = n.x + ux * 2.4, az = n.z + uz * 2.4;   // (on the walk beside the post, which stands taller than the walk)
-      this.battery(b[0], ax - nx * outer * 0.3, this.gy(ax, az) + H + 0.04, az - nz * outer * 0.3, nx * outer, nz * outer, (o & GUN) !== 0);
+    if (bat) {   // the battery stands on the walk, clear of the posts, and points out of what the walls enclose
+      const [to, at] = bat, d = Math.hypot(to.x - n.x, to.z - n.z) || 1, bx = (to.x - n.x) / d, bz = (to.z - n.z) / d, px = -bz, pz = bx;
+      const ax = n.x + bx * at, az = n.z + bz * at, outer = -this.inSide(ax, az, px, pz);
+      const ms = b[4].pos.length / 9;
+      this.battery(b[0], b[4], ax - px * outer * 0.3, this.gy(ax, az) + H + 0.04, az - pz * outer * 0.3, px * outer, pz * outer, (o & GUN) !== 0);
+      b[4].ranges.push({ start: ms, end: b[4].pos.length / 9, idx: n.idx });
     }
     b[tier].ranges.push({ start, end: b[tier].pos.length / 9, idx: n.idx });
   }
