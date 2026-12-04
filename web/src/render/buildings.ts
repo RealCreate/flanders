@@ -130,6 +130,8 @@ export const wallMats = (): THREE.MeshStandardMaterial[] => [M().wood, M().timbe
 /** Cast and worked metal (a neutral grey that vertex colours make bronze or iron): the guns and ironwork on the walls. */
 /** The ivy's leaves (ivy.ts): the forest's foliage, which carries its colour in the vertices and turns in autumn. */
 export const ivyMat = (): THREE.MeshStandardMaterial => M().foliage;
+/** The wall stairs' dressed stone: darker and finer than the wall's own masonry. */
+export const stairMat = (): THREE.MeshStandardMaterial => M().darkstone;
 export const metalMat = (): THREE.MeshStandardMaterial => M().castmetal;
 /** A speck of every shared building material, for the warm-up behind the loading screen: their shaders are compiled there, so the first smithy, copper
  *  roof or cannon built later does not stall a frame while its shader compiles. Add it to the scene for the compile, then take it out. */

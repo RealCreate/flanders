@@ -207,6 +207,8 @@ before (`HEAD_SCALE`, `HEAD_LIFT`, `TORSO_ROUND`).
   ragged tongues climbing from the ground, thicker low down, lighter at the reaching tips, with bare stone between. Each wall piece grows it over its own
   half of the runs it joins, on both faces, and over the buttresses; a round tower all round but over the door. The leaves are drawn with the foliage
   material, so they turn gold and rust in autumn with the trees.
+- Wall stairs (wall option bit 0) no longer use the wall's own masonry: a body of darker dressed stone (`stairMat`), an oak plank tread on each step
+  and a timber railing on the open side, posts every few steps with a sloped handrail and a lower rail (`stairs` and `beam` in `walls.ts`).
 
 ## Next
 

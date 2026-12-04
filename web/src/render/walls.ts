@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Terrain } from './terrain';
-import { wallMats, metalMat, ivyMat } from './buildings';
+import { wallMats, metalMat, ivyMat, stairMat } from './buildings';
 import { growIvy } from './ivy';
 import { batteryParts } from './battery';
 import { addSnow } from './snow';
@@ -40,16 +40,16 @@ export interface WallWalk { stair: [number, number, number][]; walk: [number, nu
 export class Walls {
   group = new THREE.Group();
   private meshes: THREE.Mesh[] = [];
-  private ranges: Range[][] = [[], [], [], [], [], []];   // (per material: the four tiers, then plain metal for the batteries' guns and irons, then the ivy's leaves)
+  private ranges: Range[][] = [[], [], [], [], [], [], []];   // (per material: the four tiers, then plain metal for the batteries' guns and irons, the ivy's leaves, the stairs' dressed stone)
   private sig = '';
   /** Walks along wall tops that guards can climb to (by the stairs) and patrol. */
   walks: WallWalk[] = [];
   private hall: [number, number] = [0, 0];
   private pending: { idx: number; foot: [number, number, number]; topStep: [number, number, number] }[] = [];
-  private mats = [...wallMats(), metalMat(), ivyMat()].map(m => { const c = m.clone(); c.side = THREE.DoubleSide; c.onBeforeCompile = m.onBeforeCompile; c.customProgramCacheKey = m.customProgramCacheKey; c.userData = { ...m.userData }; addSnow(c); return c; });   // (a clone drops the shader patches: copy them, and snow on the wall tops and walks)
+  private mats = [...wallMats(), metalMat(), ivyMat(), stairMat()].map(m => { const c = m.clone(); c.side = THREE.DoubleSide; c.onBeforeCompile = m.onBeforeCompile; c.customProgramCacheKey = m.customProgramCacheKey; c.userData = { ...m.userData }; addSnow(c); return c; });   // (a clone drops the shader patches: copy them, and snow on the wall tops and walks)
 
   constructor(private terrain: Terrain) {
-    for (let t = 0; t < 6; t++) {
+    for (let t = 0; t < this.mats.length; t++) {
       const m = new THREE.Mesh(new THREE.BufferGeometry(), this.mats[t]);
       m.castShadow = m.receiveShadow = true; m.frustumCulled = false; this.meshes.push(m); this.group.add(m);
     }
@@ -102,7 +102,7 @@ export class Walls {
       return best;
     });
     this.pending = [];
-    const b: Builder[] = [0, 1, 2, 3, 4, 5].map(() => ({ pos: [], uv: [], col: [], nrm: [], ranges: [], cur: [1, 1, 1] }));
+    const b: Builder[] = this.mats.map(() => ({ pos: [], uv: [], col: [], nrm: [], ranges: [], cur: [1, 1, 1] }));
     for (const [i, j] of edges) {
       const A = nodes[i], B = nodes[j], idx = Math.min(A.idx, B.idx);
       if (A.kind === FENCE) { this.fenceRun(b[0], A.x, A.z, B.x, B.z, idx); continue; }
@@ -164,7 +164,7 @@ export class Walls {
     });
 
     this.walks = this.buildWalks(nodes, adj);
-    for (let t = 0; t < 6; t++) {
+    for (let t = 0; t < this.mats.length; t++) {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(b[t].pos, 3));
       g.setAttribute('uv', new THREE.Float32BufferAttribute(b[t].uv, 2));
@@ -272,20 +272,49 @@ export class Walls {
   }
 
   /** A flight of stone steps built against the village side of a wall, running along it and rising towards the post at (x, z); the top step is level with the wall walk. */
-  private stairs(b: Builder, x: number, z: number, ux: number, uz: number, inner: number, tier: number, idx: number) {
-    const H = HEIGHT[tier], th = this.thk(tier) / 2, nx = -uz * inner, nz = ux * inner, n = Math.ceil(H / 0.34), start = b.pos.length / 9, off = th + 0.62;
+  private stairs(bs: Builder[], x: number, z: number, ux: number, uz: number, inner: number, tier: number, idx: number) {
+    // a body of darker dressed stone (not the wall's own masonry), an oak plank on each step, and a timber railing on the open side
+    const stone = bs[6], wood = bs[0], H = HEIGHT[tier], th = this.thk(tier) / 2, nx = -uz * inner, nz = ux * inner, n = Math.ceil(H / 0.34), off = th + 0.62;
+    const s0 = stone.pos.length / 9, w0 = wood.pos.length / 9, gTop = this.gy(x, z) + H;
+    const at = (k: number) => 0.4 + k * STEP_RUN + STEP_RUN / 2, topOf = (k: number, g: number) => Math.max(g + 0.1, gTop - k * (H / n));
     for (let k = 0; k < n; k++) {
-      const s = 0.4 + k * STEP_RUN + STEP_RUN / 2, cx = x + ux * s + nx * off, cz = z + uz * s + nz * off, g = this.gy(cx, cz), top = Math.max(g + 0.1, this.gy(x, z) + H - k * (H / n) - 0.0);
-      b.cur = k === 0 ? [FLOOR[0], FLOOR[1], FLOOR[2]] : [0.95, 0.95, 0.95];
-      this.obox(b, cx, cz, ux, uz, STEP_RUN / 2 + 0.005, 0.56, g - 0.5, top);
+      const s = at(k), cx = x + ux * s + nx * off, cz = z + uz * s + nz * off, g = this.gy(cx, cz), top = topOf(k, g);
+      stone.cur = [0.92, 0.9, 0.88]; this.obox(stone, cx, cz, ux, uz, STEP_RUN / 2 + 0.005, 0.56, g - 0.5, top - 0.06);
+      // the tread: a plank a little proud of the riser, darker towards the worn middle of the stair
+      wood.cur = k % 2 ? [0.78, 0.62, 0.46] : [0.72, 0.57, 0.42]; this.obox(wood, cx + ux * 0.02, cz + uz * 0.02, ux, uz, STEP_RUN / 2 + 0.03, 0.6, top - 0.06, top + 0.03);
     }
-    b.cur = [1, 1, 1];
-    // a rail on the open side
-    const ro = off + 0.56 - 0.06, ph = 0.45;
-    for (let k = 0; k < n; k += 2) { const s = 0.4 + k * STEP_RUN + STEP_RUN / 2, cx = x + ux * s + nx * ro, cz = z + uz * s + nz * ro, g = this.gy(cx, cz), top = this.gy(x, z) + H - k * (H / n); this.obox(b, cx, cz, ux, uz, STEP_RUN, 0.06, Math.max(g, top - ph - 0.0), top + ph * 0.6); }
-    b.ranges.push({ start, end: b.pos.length / 9, idx });
+    // the railing: a post every few steps and at the foot, and a handrail along their heads
+    const ro = off + 0.6 - 0.07, rh = 0.9, posts: number[] = [];
+    for (let k = 1; k < n; k += 3) posts.push(k); if (posts[posts.length - 1] !== n - 1) posts.push(n - 1);
+    wood.cur = [0.55, 0.42, 0.3];
+    const heads: [number, number, number][] = [];
+    for (const k of posts) {
+      const s = at(k), cx = x + ux * s + nx * ro, cz = z + uz * s + nz * ro, g = this.gy(cx, cz), top = topOf(k, g);
+      this.obox(wood, cx, cz, ux, uz, 0.06, 0.06, top - 0.1, top + rh);
+      heads.push([cx, top + rh, cz]);
+    }
+    // the handrail runs from the wall walk's edge down to the foot post
+    const t0 = [x + ux * 0.45 + nx * ro, gTop + rh, z + uz * 0.45 + nz * ro] as [number, number, number];
+    const rail = [t0, ...heads];
+    for (let r = 0; r < rail.length - 1; r++) this.beam(wood, rail[r], rail[r + 1], 0.05);
+    for (let r = 1; r < rail.length - 1; r++) this.beam(wood, [rail[r][0], rail[r][1] - rh * 0.5, rail[r][2]], [rail[r + 1][0], rail[r + 1][1] - rh * 0.5, rail[r + 1][2]], 0.035);   // a lower rail
+    wood.cur = [1, 1, 1]; stone.cur = [1, 1, 1];
+    stone.ranges.push({ start: s0, end: stone.pos.length / 9, idx }); wood.ranges.push({ start: w0, end: wood.pos.length / 9, idx });
     const bx = x + ux * (0.4 + n * STEP_RUN) + nx * off, bz = z + uz * (0.4 + n * STEP_RUN) + nz * off;
-    return { foot: [bx, bz, this.gy(bx, bz)] as [number, number, number], top: [x + ux * 0.55 + nx * off, z + uz * 0.55 + nz * off, this.gy(x, z) + H] as [number, number, number] };
+    return { foot: [bx, bz, this.gy(bx, bz)] as [number, number, number], top: [x + ux * 0.55 + nx * off, z + uz * 0.55 + nz * off, gTop] as [number, number, number] };
+  }
+
+  /** A square timber from `p` to `q`, `w` its half thickness (a handrail: it may slope). */
+  private beam(b: Builder, p: [number, number, number], q: [number, number, number], w: number) {
+    const dx = q[0] - p[0], dy = q[1] - p[1], dz = q[2] - p[2], L = Math.hypot(dx, dy, dz); if (L < 0.01) return;
+    const hl = Math.hypot(dx, dz) || 1, sx = -dz / hl, sz = dx / hl;   // (level, across the beam)
+    const ux = (dy * sz) / L, uy = (dz * sx - dx * sz) / L, uz = (-dy * sx) / L;   // (across it, the other way: d × s)
+    const c = (o: [number, number, number], a: number, e: number) => [o[0] + (sx * a + ux * e) * w, o[1] + uy * e * w, o[2] + (sz * a + uz * e) * w];
+    const ring: [number, number][] = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+    for (let k = 0; k < 4; k++) {
+      const [a0, e0] = ring[k], [a1, e1] = ring[(k + 1) % 4];
+      this.quad(b, c(p, a0, e0), c(p, a1, e1), c(q, a1, e1), c(q, a0, e0), [0, 0], [0.1, 0], [0.1, L / TILE], [0, L / TILE]);
+    }
   }
 
   /** A square pillar from below the ground up to `top` above it, with a stone cap on the better tiers. */
@@ -410,7 +439,7 @@ export class Walls {
     const start = b[tier].pos.length / 9;
     const top = tower || tier === 0 ? g + H + (tier === 0 ? 0.35 : tier === 3 ? 1.5 : 0.9) : g + H;   // (on the post's top, or on the walk)
     if (o & 1) {   // stairs, built on the village side
-      const inner = this.inSide(n.x + ux * 1.2, n.z + uz * 1.2, nx, nz), st = this.stairs(b[tier], n.x, n.z, ux, uz, inner, tier, n.idx);
+      const inner = this.inSide(n.x + ux * 1.2, n.z + uz * 1.2, nx, nz), st = this.stairs(b, n.x, n.z, ux, uz, inner, tier, n.idx);
       this.pending.push({ idx: n.idx, foot: st.foot, topStep: st.top });
     }
     if (o & 2) this.pennant(b[0], n.x, top, n.z, 2.2, nx, nz, [0.85, 0.2, 0.2]);
