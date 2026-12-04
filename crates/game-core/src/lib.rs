@@ -431,7 +431,7 @@ pub struct World {
     next_det: u32,
     felled: Vec<[f32; 3]>,       // trees cleared by marching soldiers [x, y, radius]
     links: Vec<Vec<(f32, f32)>>,   // invisible paths chained from this city out to other villages' cities (set by `link_village`; part of the state)
-    #[serde(skip)] mem_cache: std::cell::RefCell<Option<(u64, std::rc::Rc<members::Obst>)>>,   // what stops a walking soldier (derived)
+    #[serde(skip)] mem_cache: std::cell::RefCell<[Option<(u64, std::rc::Rc<members::Obst>)>; 2]>,   // what stops a walking soldier (derived)
     #[serde(skip)] deposit_layout: std::cell::Cell<Option<u64>>,   // stable while deposits are worked or regrowing
     #[serde(skip)] ov_cache: std::cell::RefCell<Option<(u64, std::rc::Rc<march::Ov>)>>,   // the grid overlays (derived; rebuilt when the village changes)
     #[serde(skip)] march_heights: std::cell::RefCell<Option<(u64, std::rc::Rc<march::GroundSamples>)>>,

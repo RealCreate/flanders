@@ -103,7 +103,19 @@ pub fn flammability(kind: u8, tier: u8) -> f32 {
 /// Where the soldiers of one side stand, in square cells, to find the nearest foe without measuring every unit on the field: the search was all pairs, ~n² (audit 12a).
 /// It finds exactly the foe the full scan finds: the same distances, worked out the same way, and among equals the lowest index. Rings of cells are searched outwards
 /// until no cell further out can hold anyone nearer. Cells are looked up, never iterated in hash order.
-struct FoeGrid { side: u8, at: Vec<(i32, i32)>, bins: std::collections::HashMap<(i32, i32), Vec<u32>>, lo: (i32, i32), hi: (i32, i32) }
+struct FoeGrid { side: u8, at: Vec<(i32, i32)>, bins: std::collections::HashMap<(i32, i32), Vec<u32>, CellHash>, lo: (i32, i32), hi: (i32, i32) }
+/// A cheap hash for a cell key (the default SipHash was most of a battle substep's own time: `nearest` looks up many cells). The map is only ever looked up,
+/// never iterated, so the hash cannot change what is found.
+#[derive(Default, Clone, Copy)]
+struct CellHash;
+impl std::hash::BuildHasher for CellHash { type Hasher = CellHasher; fn build_hasher(&self) -> CellHasher { CellHasher(0) } }
+struct CellHasher(u64);
+impl std::hash::Hasher for CellHasher {
+    fn finish(&self) -> u64 { self.0 }
+    fn write(&mut self, b: &[u8]) { for &x in b { self.write_u64(x as u64); } }
+    fn write_i32(&mut self, v: i32) { self.write_u64(v as u32 as u64); }
+    fn write_u64(&mut self, v: u64) { self.0 = (self.0.rotate_left(5) ^ v).wrapping_mul(0x517cc1b727220a95); }
+}
 const FOE_CELL: f32 = 8.0;
 /// In the tests every grid search is checked against the full scan (off only to time the grid on its own: bench_tests).
 #[cfg(test)] pub(crate) static CHECK_GRID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
@@ -131,7 +143,9 @@ impl FoeGrid {
         if self.lo.0 > self.hi.0 { return (best, bd); }
         let c = Self::key(from.0, from.1);
         let reach = (c.0 - self.lo.0).abs().max((self.hi.0 - c.0).abs()).max((c.1 - self.lo.1).abs()).max((self.hi.1 - c.1).abs());
+        let (lo, hi) = (self.lo, self.hi);
         let mut look = |cell: (i32, i32), best: &mut usize, bd: &mut f32| {
+            if cell.0 < lo.0 || cell.0 > hi.0 || cell.1 < lo.1 || cell.1 > hi.1 { return; }   // (no one was ever put outside the box: nothing to look up)
             let Some(v) = self.bins.get(&cell) else { return };
             for &q in v {
                 let j = q as usize; let f = &units[j];
@@ -814,11 +828,11 @@ impl World {
         // soft separation so units do not stack
         let can_space_engine = |u: &Unit, p: (f32, f32), b: &Battle| {
             let Some(obstacles) = &siege_obstacles else { return false; };
-            if u.wading || self.own_wet(b, &wet, &cr, p.0, p.1) { return false; }
+            // (every test here is pure, so their order only decides the cost: the obstacles first, as jammed engines try this every substep and the heights sample the terrain noise)
+            if u.wading || !obstacles.movement_clear((u.x, u.y), p, 0.95) || self.own_wet(b, &wet, &cr, p.0, p.1) { return false; }
             let h = self.height_ground(p.0, p.1);
             (!self.ground_is_wet(p.0, p.1, h) || cr.iter().any(|c| c.down && c.on(p.0, p.1)))
                 && (self.height_ground(u.x, u.y) - h).abs() < 0.8
-                && obstacles.movement_clear((u.x, u.y), p, 0.95)
         };
         for i in 0..n {
             if !b.units[i].alive { continue; }
