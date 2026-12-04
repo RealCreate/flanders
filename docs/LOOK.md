@@ -183,6 +183,12 @@ before (`HEAD_SCALE`, `HEAD_LIFT`, `TORSO_ROUND`).
   hiss with gurgles), the hum of a village with muffled voices and the odd cart, hammer on anvil at a working smithy, smelter or mint, axe and saw at
   the woodcutter, sawmill, forester and builders, a chisel at quarries, brickworks and mines, birdsong in open country by day, crickets and an owl at
   night, and a wind that grows as the camera rises (when the near sounds fade). All synthesised: no audio files.
+- Stone on round towers (L4): `B.cyl` ran the texture round 3 r instead of the circumference, so a round tower's stones were twice as wide as the
+  curtain wall's; it now runs round the circumference, a whole number of times where the cylinder is wide enough (so the seam matches).
+- Thatch (L5): a weathered grey-brown straw instead of strong yellow, with more mottling.
+- Water (L6): rivers and dug channels read their depth as about 2.4 times deeper for their colour (they are shallow, so they were the light shore
+  colour from bank to bank: now a darker body), with a soft wet band at the bank, ragged with the ripple texture; all water takes the sky's colour at
+  grazing angles (Fresnel).
 
 ## Next
 

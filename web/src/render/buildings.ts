@@ -238,7 +238,9 @@ class B {
     const m = this.add(new THREE.Mesh(geo, mat), x, y, z); if (axis === 'x') m.rotation.z = Math.PI / 2; else m.rotation.x = Math.PI / 2; return m;
   }
   cyl(rt: number, rb: number, h: number, mat: THREE.Material, x = 0, y = 0, z = 0, seg = 14) {
-    const geo = new THREE.CylinderGeometry(rt, rb, h, seg); const uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * Math.max(rt, rb) * 3 / TILE, uv.getY(i) * h / TILE);
+    // the texture runs round the circumference (it used 3r, so round towers' stones were twice as wide as the walls'), a whole number of times where it can so the seam matches
+    const k = Math.max(rt, rb) * 2 * Math.PI / TILE, around = k >= 1 ? Math.round(k) : k;
+    const geo = new THREE.CylinderGeometry(rt, rb, h, seg); const uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * around, uv.getY(i) * h / TILE);
     return this.add(new THREE.Mesh(geo, mat), x, y + h / 2, z);
   }
   cone(r: number, h: number, mat: THREE.Material, x = 0, y = 0, z = 0, seg = 14) {

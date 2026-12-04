@@ -433,7 +433,7 @@ export const PAINTERS: Record<string, () => Painted> = {
   cobble: () => { const p = new Paint(SIZE, 15); cobbles(p, [128, 124, 116], [86, 76, 64], 8); mottle(p, 0.18, 105); return finish(p, 'cobble', 9); },
   wood: () => { const p = new Paint(SIZE, 16); planks(p, [124, 86, 58], 6); mottle(p, 0.16, 106); return finish(p, 'wood', 7); },
   darkwood: () => { const p = new Paint(SIZE, 17); planks(p, [80, 56, 40], 6); mottle(p, 0.16, 107); return finish(p, 'darkwood', 7); },
-  thatch: () => { const p = new Paint(SIZE, 18); thatchPaint(p, [190, 156, 82], 3); mottle(p, 0.2, 108); return finish(p, 'thatch', 6); },
+  thatch: () => { const p = new Paint(SIZE, 18); thatchPaint(p, [168, 140, 88], 3); mottle(p, 0.26, 108); return finish(p, 'thatch', 6); },
   tile: () => { const p = new Paint(SIZE, 19); courses(p, [178, 88, 56], 6, 6, 'tile'); mottle(p, 0.16, 109); return finish(p, 'tile', 7); },
   slate: () => { const p = new Paint(SIZE, 20); courses(p, [84, 95, 112], 6, 5, 'slate'); mottle(p, 0.16, 110); return finish(p, 'slate', 6); },
   plaster: () => { const p = new Paint(SIZE, 21); plasterPaint(p, [232, 224, 204]); mottle(p, 0.12, 111); return finish(p, 'plaster', 5); },
