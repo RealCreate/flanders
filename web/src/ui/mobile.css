@@ -16,7 +16,11 @@ body.mobile {
   overscroll-behavior: none;
   -webkit-tap-highlight-color: transparent;
 }
-body.mobile, body.mobile button { touch-action: manipulation; }
+/* Chrome takes pull-to-refresh from the root scroller, so <body> alone did not stop a pull on the top bar reloading the page (touch audit T31) */
+html:has(> body.mobile) { overscroll-behavior: none; }
+/* pan-x pan-y, not manipulation (touch audit T6): manipulation still lets Android Chrome and Samsung Internet pinch-zoom the whole page from a panel, and the
+   gesturestart block in mobile.ts is Safari's only. This also ends double-tap zoom. The map canvas keeps none: the camera handles every gesture there. */
+body.mobile, body.mobile button { touch-action: pan-x pan-y; }
 body.mobile #gl { touch-action: none; }
 body.mobile .pane, body.mobile #build-results, body.mobile .sheet, body.mobile #setbody { -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
 
@@ -103,8 +107,8 @@ body.mobile .speed .btn { display: flex; align-items: center; justify-content: c
   body.mobile #tool-dock, body.mobile #tool-dock:not(:has(.tool-panel:not([hidden]))) { left: 50%; transform: translateX(-50%); bottom: max(8px, env(safe-area-inset-bottom)); max-width: calc(100vw - 420px); }
   body.mobile:has(#ledger.min) #tool-dock { max-width: calc(100vw - 140px); }
   body.mobile #toasts { left: max(8px, env(safe-area-inset-left)); bottom: 120px; width: min(300px, 40vw); }
-  body.phone #toasts { bottom: 8px; left: 64px; }
-  body.mobile #tutorial { left: max(8px, env(safe-area-inset-left)); bottom: 8px; width: min(300px, 46vw); }
+  body.phone #toasts { bottom: max(8px, env(safe-area-inset-bottom)); left: 64px; }   /* (clear of the home indicator: touch audit T25) */
+  body.mobile #tutorial { left: max(8px, env(safe-area-inset-left)); bottom: max(8px, env(safe-area-inset-bottom)); width: min(300px, 46vw); }
   /* a phone turned sideways has no height to spare: one row, no goals list */
   body.phone .topbar { flex-wrap: nowrap; align-items: center; padding-bottom: 6px; }
   body.phone .treasury { flex: 1 1 0; order: 1; }
@@ -146,6 +150,8 @@ body.mobile .card .key { display: none; }   /* keyboard shortcut hints mean noth
 body.mobile #build-help { display: none; }
 body.mobile #build-search { font-size: 16px; }   /* 16px or more: iOS zooms the page into any smaller field */
 body.mobile input, body.mobile select, body.mobile textarea { font-size: 16px; }
+/* the TURN fields in Settings → Data & network: style.css sets them to 14 px with a more specific rule, and iOS zoomed the page when one was tapped (touch audit T11) */
+body.mobile .setrow input:is([type=text], [type=password], [type=url], [type=number]) { font-size: 16px; min-height: 44px; width: min(230px, 48vw); min-width: 0; flex: none; }   /* (at 16 px a field's own minimum width grew into its label: the width is set outright) */
 body.mobile #build-clear { width: 36px; height: 36px; }
 body.mobile .build-find { padding: 10px 12px 8px; }
 body.mobile #build-results, body.mobile .pane { padding-inline: 12px; }
@@ -270,3 +276,48 @@ body.mobile #cs-sel .cs-acts .pbtn { min-height: var(--tap); }
   }
   body.tablet.army-card #cs-sel { left: max(8px, env(safe-area-inset-left)); bottom: calc(max(8px, env(safe-area-inset-bottom)) + 16px + var(--mm-h, 0px) + var(--guide-h, 0px)); }
 }
+
+/* ---- the guide card and the open sheet (touch audit T1) ----
+   The card sat at the folded sheet's height with z-index 14 over the ledger's 12, so once the sheet was open it covered the Build list and the Selected panel and
+   took their taps. While the sheet is open it now stands above the sheet's top edge as a one-line strip: the step's title and its Next / Skip buttons. */
+@media (orientation: portrait) {
+  body.phone:has(#ledger:not(.min)) #tutorial { bottom: calc(var(--sheet-top) + 8px); display: flex; align-items: center; gap: 8px; padding: 4px 6px 4px 12px; }
+  body.phone:has(#ledger:not(.min)) #tutorial h4 { flex: 1; min-width: 0; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  body.phone:has(#ledger:not(.min)) #tutorial p, body.phone:has(#ledger:not(.min)) #tutorial .tb span { display: none; }
+  body.phone:has(#ledger:not(.min)) #tutorial .tb { flex: none; }
+  /* the hint and the toasts stack above the strip, not behind the sheet */
+  body.phone.guide-up:has(#ledger:not(.min)) #tool-dock, body.phone.guide-up:has(#ledger:not(.min)) #tool-dock:not(:has(.tool-panel:not([hidden]))) { bottom: calc(var(--sheet-top) + 16px + var(--guide-h, 0px)); }
+  body.phone.guide-up:has(#ledger:not(.min)) #toasts { bottom: calc(var(--sheet-top) + 24px + var(--guide-h, 0px) + var(--hint-h, 0px)); }
+}
+
+/* ---- room to build (touch audit T13) ----
+   On an iPhone SE, placing a road with the guide up left about a sixth of the map visible. While a placement or drawing tool is active (the touch tools show for
+   every one of them) the Goals card is hidden and the guide shrinks to its title; on a phone in portrait the shape bar is one row that scrolls sideways, as in landscape. */
+body.mobile:has(#touch-tools:not([hidden])) #goals { display: none; }
+body.mobile:has(#touch-tools:not([hidden])) #tutorial { display: block; padding: 6px 12px; }
+body.mobile:has(#touch-tools:not([hidden])) #tutorial h4 { margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body.mobile:has(#touch-tools:not([hidden])) #tutorial :is(p, .tb) { display: none; }
+@media (orientation: portrait) {
+  body.phone #penbar, body.phone #levelbar { flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; max-width: 100%; scrollbar-width: none; touch-action: pan-x; }
+  body.phone #penbar button, body.phone #levelbar button { flex: none; }
+}
+
+/* ---- the Selected panel's deselect × (touch audit T10): it was 28 × 28 px and 1 px from the sheet's fold arrow, so a slight miss folded the sheet.
+   Now a 44 px target, at least 8 px below the tab bar. */
+body.mobile #pane-sel .paneclose { top: 8px; width: var(--tap); height: var(--tap); }
+body.mobile #selected-details .eyebrow:first-child, body.mobile #selected-details > div:first-child { padding-right: 52px; }
+
+/* ---- the top bar's buttons on a narrow screen (touch audit T8) ----
+   The row is nowrap: when the battle bell shows, Settings ran off a 360-375 px phone (right edge 378 px), and in iPad Split View / Slide Over at 320 px it
+   overflowed even without the bell. Below 380 px the row may wrap: the speed group stays left, and whatever does not fit goes to a second row on the right.
+   (--top-h follows the bar's real height, so the panels below move down with it.) */
+@media (max-width: 379px) {
+  body.mobile .tools { flex-wrap: wrap; justify-content: flex-end; row-gap: 4px; }
+  body.mobile .tools .speed { margin-right: auto; }
+}
+
+/* a dialog's heading takes the focus on touch instead of its first field (touch audit T12, modal.ts): it needs no focus ring */
+body.mobile .overlay :is(h1, h2, h3)[tabindex="-1"]:focus { outline: none; }
+
+/* collapsible section headers (Stock reserves, Winter, Workers, Villagers, Muster…) were 18-21 px tall: a finger-sized row (touch audit T15) */
+body.mobile .sect > summary { min-height: var(--tap); display: flex; align-items: center; }

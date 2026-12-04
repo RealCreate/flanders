@@ -20,6 +20,11 @@ export function viewportGap(innerH: number, largeH: number, isStandalone: boolea
   return d <= 64 ? d : 0;
 }
 
+/** The screen's height in the current orientation (iOS keeps `screen.width` / `height` in portrait terms whichever way the phone is turned). */
+export function screenHeight(innerW: number, innerH: number, screenW: number, screenH: number): number {
+  return innerW > innerH ? Math.min(screenW, screenH) : Math.max(screenW, screenH);
+}
+
 function measureGap(): number {
   if (typeof document === 'undefined' || !document.body) return 0;
   if (!probe) {
@@ -28,7 +33,18 @@ function measureGap(): number {
     probe.style.cssText = 'position:fixed;left:0;top:0;width:0;height:100vh;height:100lvh;visibility:hidden;pointer-events:none';
     document.body.appendChild(probe);
   }
-  return viewportGap(innerHeight, probe.offsetHeight, standalone());
+  // On some iPhones `100lvh` comes up short together with innerHeight, so it sees no gap and the dark strip stayed (iPhone 13 Pro Max, 1 Dec 2026).
+  // A home-screen app with the translucent status bar covers the whole screen, so the screen's own height is the other measure; the larger one counts.
+  // (Phones only: an iPad window in Slide Over or Stage Manager is meant to be shorter than the screen.)
+  const phone = Math.min(screen.width, screen.height) < 600;
+  const full = Math.max(probe.offsetHeight, phone ? screenHeight(innerWidth, innerHeight, screen.width, screen.height) : 0);
+  return viewportGap(innerHeight, full, standalone());
+}
+
+/** What the viewport measured, for the performance report: enough to see from a shared report why a home-screen iPhone shows a strip. */
+export function viewportInfo() {
+  return { standalone: standalone(), inner: `${innerWidth}x${innerHeight}`, screen: `${screen.width}x${screen.height}`, lvh: probe?.offsetHeight ?? null, gap,
+    visual: visualViewport ? `${Math.round(visualViewport.width)}x${Math.round(visualViewport.height)}` : null };
 }
 
 export const viewW = () => innerWidth;

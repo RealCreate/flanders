@@ -6,6 +6,10 @@ import { viewW, viewH } from '../viewport';
 import { settings } from '../settings';
 import { cachedRect, DragCounter, Glide, grabShift, rayOnPlane, TOUCH_DRAG_PIXELS, touchFrame, newTouchFrame, TwistGate, twoFingerMode, zoomAbout, type P2, type TouchPoint } from './camerafx';
 
+/** A finger, or an Apple Pencil (touch audit T9): a pen used to count as a mouse, so it could not pan the map (that needs the middle button or Shift) and had
+ *  no long-press menu. On the map a pen now does what a finger does. */
+export const fingerLike = (e: { pointerType: string }) => e.pointerType === 'touch' || e.pointerType === 'pen';
+
 /** How far the camera draws. The scene's fog (`FogExp2`, density 0.0016 in sky.ts) leaves 1.3% of a surface's colour at 1,300 m and 0.14% at 1,600 m, so anything
  *  further away is drawn only to be painted over with fog: ground chunks, rivers and sea out there cost draw calls and pixels for nothing. The sky is drawn on the
  *  far plane itself (three's Sky shader puts it at depth 1), so it is not cut off. Was 4,000. */
@@ -61,7 +65,7 @@ export class CameraRig {
       touchGrab = hit ? { x: hit.x, z: hit.z } : rayOnPlane(ray.origin, ray.direction, touchY);
     };
     dom.addEventListener('pointerdown', e => {
-      if (e.pointerType === 'touch') {
+      if (fingerLike(e)) {
         if (!touches.size) {
           touchStart = e;
           this.touchConsumed = false;
@@ -87,7 +91,7 @@ export class CameraRig {
       if (this.drag) dom.setPointerCapture(e.pointerId);
     });
     dom.addEventListener('pointermove', e => {
-      if (e.pointerType === 'touch') {
+      if (fingerLike(e)) {
         if (!touches.has(e.pointerId)) return;
         const before = touchFrame(fingers(), frameBefore);
         touches.set(e.pointerId, e);
@@ -140,7 +144,7 @@ export class CameraRig {
       }
     });
     const end = (e: PointerEvent) => {
-      if (e.pointerType === 'touch') {
+      if (fingerLike(e)) {
         if (!touches.delete(e.pointerId)) return;
         if (touches.size && this.touchConsumed) { startTouchPan(touchFrame([...touches.values()]).center); twoStart.clear(); twoMode = 'map'; }   // one finger left: it carries on panning
         else {

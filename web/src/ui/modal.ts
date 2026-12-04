@@ -21,6 +21,8 @@ let ready = false;
 
 const visible = (el: HTMLElement) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
 const focusables = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(visible);
+/** A field that brings up the on-screen keyboard when focused. */
+const typesText = (e: HTMLElement) => e.isContentEditable || e instanceof HTMLTextAreaElement || (e instanceof HTMLInputElement && !['checkbox', 'radio', 'range', 'button', 'submit', 'reset', 'color', 'file', 'image'].includes(e.type));
 const isPopup = (el: HTMLElement) => el.classList.contains('overlay') && el.dataset.static === undefined;
 
 function layout() { stack.forEach((el, i) => { el.style.zIndex = String(BASE_Z + i); }); }
@@ -44,7 +46,14 @@ function opened(el: HTMLElement) {
   queueMicrotask(() => {
     if (el.hidden || el.contains(document.activeElement)) return;
     const sheet = el.querySelector<HTMLElement>('.sheet') ?? el;
-    (el.querySelector<HTMLElement>('[autofocus]') ?? focusables(sheet)[0] ?? sheet).focus({ preventScroll: true });
+    let target = el.querySelector<HTMLElement>('[autofocus]') ?? focusables(sheet)[0] ?? sheet;
+    // on a touch screen, focusing a text or number field opens the on-screen keyboard over the page before it has been read (touch audit T12):
+    // the heading takes the focus instead, and the field gets it when it is tapped
+    if (document.body.classList.contains('mobile') && typesText(target)) {
+      const heading = sheet.querySelector<HTMLElement>('h1,h2,h3');
+      if (heading) { if (!heading.hasAttribute('tabindex')) heading.tabIndex = -1; target = heading; } else target = sheet;
+    }
+    target.focus({ preventScroll: true });
   });
 }
 
@@ -61,8 +70,17 @@ function sync(el: HTMLElement) { if (el.hidden) closed(el); else opened(el); }
 function watch(el: HTMLElement) {
   if (watched.has(el) || !isPopup(el)) return; watched.add(el);
   new MutationObserver(() => sync(el)).observe(el, { attributes: true, attributeFilter: ['hidden'] });
-  // a click on the dimmed backdrop (outside the sheet) closes the page
-  el.addEventListener('pointerdown', e => { if (e.target === el) modals.close(el.id); });
+  // a clean tap on the dimmed backdrop (outside the sheet) closes the page. Not on finger-down (touch audit T5): on a phone the backdrop is also what scrolls,
+  // so a finger landing beside the card to scroll it closed the page and lost what was typed. The press has to start and end on the backdrop and move less than 10 px.
+  let down: { id: number; x: number; y: number } | null = null;
+  el.addEventListener('pointerdown', e => { down = e.target === el && e.isPrimary ? { id: e.pointerId, x: e.clientX, y: e.clientY } : null; });
+  el.addEventListener('pointercancel', () => { down = null; });   // (the browser took the touch for a scroll)
+  el.addEventListener('click', e => {
+    const d = down; down = null;
+    if (!d || e.target !== el) return;
+    if (Math.hypot(e.clientX - d.x, e.clientY - d.y) >= 10) return;
+    modals.close(el.id);
+  });
   if (!el.hidden) opened(el);
 }
 

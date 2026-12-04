@@ -46,7 +46,7 @@ import { Atmosphere } from './render/sky';
 import { installGrade, gradeInstalled } from './render/look';
 import { PostChain } from './render/post';
 import { snowCover, snowUniform } from './render/snow';
-import { CameraRig } from './render/camera';
+import { CameraRig, fingerLike } from './render/camera';
 import { Forest } from './render/trees';
 import { buildModel, Effects, type BuildingModel, type VillageView } from './render/buildings';
 import { Deposits } from './render/deposits';
@@ -77,6 +77,7 @@ import { showPopulationInfo } from './ui/hudinfo';
 import { applyCmd, attackUnits, stepTo, validSavedLog } from './commands';
 import { upgradeRefusal } from './upgradetext';
 import { initStack } from './ui/stack';
+import { initBackNav, standardLayers } from './ui/backnav';
 import { saveStore, migrateSave, writePending, takePending, pendingKey, saveIsOlderMap, type SaveData } from './savestore';
 import { replayInSlices, warmNavigationInSlices, collectInSlices } from './loader';
 import { resumeFromCheckpoint, checksum, loadCheckpoint, saveCheckpoint, deleteCheckpoint, type Checkpoint } from './checkpoint';
@@ -1920,7 +1921,7 @@ async function startGame(name: string, username: string, pve = false) {
   if (!saved && isInstalledApp()) ui.toast('Playing from the Home Screen keeps its own save. To bring a village over from the browser, save a backup there and restore it here (Settings → Data & network).', 'info');
   if (hasSavedFlag() || !lv.world.style()) applyFlag(loadFlag());
   ui.enterGame();                       // everything is ready: reveal the game
-  initMobileUi(); initStack();
+  initMobileUi(); initStack(); initBackNav(standardLayers(ui));   // (back gesture closes what is open: touch audit T7)
   if (watch.review && !document.hidden) ui.openSteward();
   renderWatch();
   battleBanner();
@@ -3669,8 +3670,13 @@ function onAct(a: string) {
     else { ui.toast(upgradeRefusal(code, PLACE_ERRORS), 'bad'); sound.error(); }   // (every refusal says why: -6 and -10 used to be silent, audit A1.10)
     afterLocalChange(selectedIdx ?? undefined);
   } else if (a === 'demolish') {
-    if (w.demolish(selectedIdx)) { const f = w.buildings_flat(); void f; commit({ op: 'demolish', idx: selectedIdx }); sound.demolish(); selectedIdx = null; afterLocalChange(); rig.shake(0.25); }
-    else if (w.battle_active()) { ui.toast(`${PLACE_ERRORS[-104]}: nothing is pulled down while the fighting goes on.`, 'bad'); sound.error(); }
+    // ask first (touch audit T3): one tap on Demolish, in the Selected panel or the long-press menu, pulled the building down at once, and on a moving bottom sheet that is an easy mis-tap
+    const idx = selectedIdx, kind = w.buildings_flat()[idx * 10], tier = w.buildings_flat()[idx * 10 + 1];
+    void ui.confirm(`${demolitionTip(w, idx)} This cannot be undone.`, 'Demolish', `Demolish the ${tierName(kind, tier)}?`).then(yes => {
+      if (!yes || lv.world !== w || selectedIdx !== idx || w.buildings_flat()[idx * 10] !== kind) return;   // (the village or the selection changed while the question was open)
+      if (w.demolish(idx)) { commit({ op: 'demolish', idx }); sound.demolish(); selectedIdx = null; afterLocalChange(); rig.shake(0.25); }
+      else if (w.battle_active()) { ui.toast(`${PLACE_ERRORS[-104]}: nothing is pulled down while the fighting goes on.`, 'bad'); sound.error(); }
+    });
   }
 }
 
@@ -3857,7 +3863,7 @@ function drawLevelBar() {
     bar.innerHTML = `<div id="level-sizes" style="display:flex;gap:4px"></div>
       <div id="level-height" style="display:flex;flex-direction:column;gap:3px;justify-content:center;min-width:230px;border-left:1px solid #6d5a38;padding-left:10px">
         <div style="display:flex;gap:6px;align-items:center"><b>Target height</b><span id="lh-val" style="color:#ffe08a"></span><button id="lh-auto" title="Level to the land just outside the patch" style="${btn};margin-left:auto;padding:2px 8px">Auto</button></div>
-        <div style="display:flex;gap:6px;align-items:center"><input id="lh-range" aria-label="Target height" type="range" min="${LEVEL_HEIGHT.min}" max="${LEVEL_HEIGHT.max}" step="${LEVEL_HEIGHT_STEP}" style="flex:1"><input id="lh-num" aria-label="Target height in units" type="number" min="${LEVEL_HEIGHT.min}" max="${LEVEL_HEIGHT.max}" step="${LEVEL_HEIGHT_STEP}" style="width:56px"></div>
+        <div style="display:flex;gap:6px;align-items:center"><input id="lh-range" aria-label="Target height" type="range" min="${LEVEL_HEIGHT.min}" max="${LEVEL_HEIGHT.max}" step="${LEVEL_HEIGHT_STEP}" style="flex:1"><input id="lh-num" aria-label="Target height in units" type="number" inputmode="decimal" enterkeyhint="done" min="${LEVEL_HEIGHT.min}" max="${LEVEL_HEIGHT.max}" step="${LEVEL_HEIGHT_STEP}" style="width:56px"></div>
         <div id="lh-ground" style="opacity:.8"></div></div>`;
     bar.onclick = e => {
       const t = e.target as HTMLElement; const b = t.closest<HTMLElement>('[data-r]'); if (b) { setLevelRadius(Number(b.dataset.r)); return; }
@@ -4203,23 +4209,23 @@ function bindInput() {
   cv.addEventListener('pointercancel', cancelPointer); cv.addEventListener('lostpointercapture', cancelPointer);
   cv.addEventListener('pointerleave', cancelMarchPreview);
   cv.addEventListener('pointerdown', e => {
-    movingTouchPreview = e.pointerType === 'touch' && touchPreviewHit(e);
-    touchInput = e.pointerType === 'touch'; showTouchTools();
+    movingTouchPreview = fingerLike(e) && touchPreviewHit(e);
+    touchInput = fingerLike(e); showTouchTools();
     cancelMarchPreview();
-    if (e.pointerType === 'touch' && rig.touchConsumed) { cancelPress(); dropStroke(); return; }
-    if (e.button === 2 && e.pointerType !== 'touch' && coCtl.wantsRight()) { coCtl.rightDown(terrain.pick(pointerRay(e).ray), e.clientX, e.clientY); dropStroke(); try { cv.setPointerCapture(e.pointerId); } catch { /* not capturable */ } return; }   // companies selected: a right-drag draws their line
+    if (fingerLike(e) && rig.touchConsumed) { cancelPress(); dropStroke(); return; }
+    if (e.button === 2 && !fingerLike(e) && coCtl.wantsRight()) { coCtl.rightDown(terrain.pick(pointerRay(e).ray), e.clientX, e.clientY); dropStroke(); try { cv.setPointerCapture(e.pointerId); } catch { /* not capturable */ } return; }   // companies selected: a right-drag draws their line
     if (e.button !== 0) { dropStroke(); return; }   // any other button (the right one turns the camera) abandons a selection or pen stroke: it must never carry on under a camera drag
     down = { x: e.clientX, y: e.clientY, id: e.pointerId, at: performance.now() };
-    if (e.pointerType === 'touch' && selectedKind === null && !pendingBattleOrder && !movingTouchPreview) startPress(e);
+    if (fingerLike(e) && selectedKind === null && !pendingBattleOrder && !movingTouchPreview) startPress(e);
     try { cv.setPointerCapture(e.pointerId); } catch { /* not capturable */ }
     if (!e.shiftKey && selectedKind !== null && PEN_SPACING[selectedKind] && penShape !== 'path') { const h = terrain.pick(pointerRay(e).ray); penStart = h ? { x: h.x, z: h.z } : null; }
   });
   cv.addEventListener('pointermove', e => {
     if (press && (e.pointerId !== press.id || rig.touchConsumed || Math.hypot(e.clientX - press.x, e.clientY - press.y) > TOUCH_DRAG_PIXELS)) cancelPress();
-    if (e.pointerType === 'touch' && rig.touchConsumed) { if (down) dropStroke(); return; }
-    if (movingTouchPreview && down && e.pointerType === 'touch') { previewTouchPlacement(e); return; }
-    if (e.buttons & 2 && e.pointerType !== 'touch' && coCtl.wantsRight()) { coCtl.rightMove(terrain.pick(pointerRay(e).ray), e.clientX, e.clientY); return; }
-    if (e.pointerType !== 'touch' && down && e.buttons === 1 && selectedKind === null && !e.shiftKey && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6) ui.selBox({ x0: down.x, y0: down.y, x1: e.clientX, y1: e.clientY });
+    if (fingerLike(e) && rig.touchConsumed) { if (down) dropStroke(); return; }
+    if (movingTouchPreview && down && fingerLike(e)) { previewTouchPlacement(e); return; }
+    if (e.buttons & 2 && !fingerLike(e) && coCtl.wantsRight()) { coCtl.rightMove(terrain.pick(pointerRay(e).ray), e.clientX, e.clientY); return; }
+    if (!fingerLike(e) && down && e.buttons === 1 && selectedKind === null && !e.shiftKey && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6) ui.selBox({ x0: down.x, y0: down.y, x1: e.clientX, y1: e.clientY });
     if (pendingBattleOrder) { cv.style.cursor = 'crosshair'; return; }
     updateGhost(e);
     if (selectedKind !== null && PEN_SPACING[selectedKind]) {   // the pen: preview a stroke being dragged, or the next stretch of a path
@@ -4252,7 +4258,7 @@ function bindInput() {
   cv.addEventListener('pointerup', e => {
     if (press?.id === e.pointerId) cancelPress();
     if (e.button !== 0 || down?.id !== e.pointerId) return;
-    const touch = e.pointerType === 'touch';
+    const touch = fingerLike(e);
     if (touch && rig.touchConsumed) { dropStroke(); return; }
     const d0 = down, moved = Math.hypot(e.clientX - down.x, e.clientY - down.y); down = null;
     const tap = moved <= (touch ? TOUCH_DRAG_PIXELS : 5);
@@ -4332,7 +4338,7 @@ function bindInput() {
     }
     openContext(e);
   }
-  cv.addEventListener('pointerup', e => { if (e.pointerType !== 'touch' && e.button === 2) { if (coCtl.rightUp()) return; if (!rig.moved || coCtl.wantsRight()) contextAction(e); } });
+  cv.addEventListener('pointerup', e => { if (!fingerLike(e) && e.button === 2) { if (coCtl.rightUp()) return; if (!rig.moved || coCtl.wantsRight()) contextAction(e); } });
   addEventListener('keydown', e => {
     if (ui.captureKey(e)) return;                                   // rebinding a key in the help screen
     if (e.ctrlKey || e.metaKey || e.altKey) return;                 // browser shortcuts (Ctrl+F, Ctrl+R...) are not game commands
