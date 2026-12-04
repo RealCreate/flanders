@@ -22,6 +22,7 @@ export const RELEASES: Release[] = [
       'Worn paths: where your villagers walk most, the grass wears to trodden earth, and grows back when left alone.',
     ],
     changed: [
+      'Walls and buildings weather: dark grime along their foot where rain splashes up, moss in patches on stone and brick near the ground, and faint rain streaks down stone walls.',
       'Round towers\' stones are the size of the walls\' (they were twice as wide); thatch is a weathered grey-brown; rivers are darker in the middle with a wet edge at the bank, and water mirrors the sky when seen from low down.',
       'Smoother in big villages: buildings are drawn in about a third fewer batches, and the loading screen prepares every building material, so the first building of a new kind no longer makes the picture hitch.',
       'The sawmill saws with a round blade, and its boards are wood. Yard trees (the forester\'s saplings, parks, graveyards, orchards, plazas) are the forest\'s own trees instead of balls on sticks. The plaza is cobbled, worn at the edges, and has a market cross in the middle.',

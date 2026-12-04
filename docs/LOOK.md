@@ -198,6 +198,11 @@ before (`HEAD_SCALE`, `HEAD_LIFT`, `TORSO_ROUND`).
 - Archers on the walls in a raid (`defendWalls` in `render/army.ts`): the wall-walk guards take bows; each walks along its walkway to the point
   nearest the closest raider within 48 units (the second guard of a stretch a few points along), turns to it and looses an arrow every two seconds or
   so (`fx.arrowAt`). Only a picture, like the guards themselves: the core's battle does the fighting.
+- Grime and moss at the foot of walls (`GRIME` in `snow.ts`, L4's remainder): the shared building materials say how they weather (`userData.grime`
+  in `buildings.ts`: moss on stone and brick, grime on wood, timber and plaster), and each pixel measures its height above the real ground from the
+  terrain's height texture (`setGround`, the same texture the water reads), so the band follows slopes and wraps round towers. A dark splash-back band
+  up to about a metre, ragged at its top; on stone, moss in patches near the ground, more on the shady side, and faint vertical rain streaks on the
+  faces. Snow and wetness lie over it. Curtain walls, towers, houses and the castle all take it.
 
 ## Next
 

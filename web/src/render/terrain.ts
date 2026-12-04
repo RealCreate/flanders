@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { addSnow } from './snow';
+import { addSnow, setGround } from './snow';
 import { terrain_land_rows, type World } from '../wasm/game_core.js';
 import { patchWater, waterNormalTexture, type WaterSurface } from './water';
 import { freeze } from './static';
@@ -144,6 +144,7 @@ export class Terrain {
     this.heightData = new Uint16Array(NV * NV);
     this.heightTex = new THREE.DataTexture(this.heightData, NV, NV, THREE.RedFormat, THREE.HalfFloatType);
     this.heightTex.minFilter = this.heightTex.magFilter = THREE.NearestFilter; this.heightTex.generateMipmaps = false;
+    setGround(this.heightTex, HALF, STEP, NV);   // (walls read the ground's height for the grime at their foot: snow.ts)
     this.uploadHeights();
     // The sea extends past the camera's far plane and leaves room for each river surface.
     const footprint = this.riverCells = riverFootprint(this.riverStages, NV);

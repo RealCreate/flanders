@@ -114,7 +114,10 @@ function makeMats() {
     stained2: col(0xd84a5a, { emissive: 0xaa2233, emissiveIntensity: 0.9 }),
   };
 }
-const M = () => (_m ??= withSnow(makeMats()));
+/** Which shared materials weather at the foot of a wall (snow.ts's GRIME): moss on stone and brick, grime on wood and plaster. Set before the snow patch reads it. */
+const GRIME: Record<string, 'dirt' | 'moss'> = { stone: 'moss', darkstone: 'moss', brick: 'moss', flemish: 'moss', stoneMat: 'moss', wood: 'dirt', darkwood: 'dirt', plaster: 'dirt', timber: 'dirt', mud: 'dirt' };
+const weathered = <T extends Record<string, unknown>>(mats: T): T => { for (const [k, v] of Object.entries(mats)) if (GRIME[k] && v instanceof THREE.Material) v.userData.grime = GRIME[k]; return mats; };
+const M = () => (_m ??= withSnow(weathered(makeMats())));
 /** The shared materials take snow in winter too (walls and fences draw with them without passing through `B.add`). */
 function withSnow<T extends Record<string, THREE.Material | THREE.Material[]>>(mats: T): T { for (const m of Object.values(mats)) snowOn(m); return mats; }
 /** Burlap sacks (the market's weigh house, goods piles). */

@@ -49,6 +49,37 @@ export function rainAt(tick: number): number {
 /** The shared wetness of surfaces (0..1): it follows the rain, and dries more slowly than it wets (see main.ts). */
 export const wetUniform = { value: 0 };
 
+/** The ground's heights (terrain.ts's height texture and its grid: half size, step, vertices a side, 1 once set), so that a wall can tell how high
+ *  above the ground each of its points stands: grime and moss gather at the foot of walls (see GRIME). */
+export const groundUniforms = { uGroundH: { value: null as unknown }, uGroundGrid: { value: [0, 1, 2, 0] as number[] } };
+export function setGround(tex: unknown, half: number, step: number, nv: number) { groundUniforms.uGroundH.value = tex; groundUniforms.uGroundGrid.value = [half, step, nv, 1]; }
+
+/** Weathering at the foot of walls, for materials that say so (`userData.grime`: 'dirt' for wood and plaster, 'moss' for stone and brick): a band of dark
+ *  splash-back grime up to about a metre above the ground, ragged at its top edge; on stone also moss in patches near the ground and in the shade, and faint
+ *  vertical streaks where rain runs down. Seen from afar it settles a wall onto the land instead of standing on it like a model on a table. */
+const GROUND_DECL = `uniform sampler2D uGroundH; uniform vec4 uGroundGrid;
+float groundHeightAt(vec2 p) {
+  if (uGroundGrid.w < 0.5 || max(abs(p.x), abs(p.y)) >= uGroundGrid.x) return -1e4;
+  vec2 g = clamp((p + uGroundGrid.x) / uGroundGrid.y, vec2(0.0), vec2(uGroundGrid.z - 1.0));
+  ivec2 c = ivec2(min(floor(g), vec2(uGroundGrid.z - 2.0))); vec2 f = g - vec2(c);
+  float a = texelFetch(uGroundH, c, 0).r, b = texelFetch(uGroundH, c + ivec2(1, 0), 0).r, d = texelFetch(uGroundH, c + ivec2(0, 1), 0).r, e = texelFetch(uGroundH, c + ivec2(1, 1), 0).r;
+  return mix(mix(a, b, f.x), mix(d, e, f.x), f.y);
+}`;
+const GRIME = (moss: boolean) => `
+  {
+    float above = vSnowWP.y - groundHeightAt(vSnowWP.xz);
+    float rag = snowNoise(vSnowWP.xz * 1.9 + vSnowWP.y * 0.7) * 0.6 + snowNoise(vec2(vSnowWP.x + vSnowWP.z, vSnowWP.y) * 4.3) * 0.4;
+    float grime = (1.0 - smoothstep(0.1, 0.9 + 0.9 * rag, above)) * step(-0.6, above);
+    diffuseColor.rgb *= 1.0 - grime * ${moss ? '0.52' : '0.42'};
+    ${moss ? `vec3 wN = inverseTransformDirection(normal, viewMatrix);
+    float patches = smoothstep(0.42, 0.72, snowNoise(vSnowWP.xz * 0.8 + vSnowWP.y * 0.35 + 3.1) * 0.7 + snowNoise(vSnowWP.xz * 5.0 + vSnowWP.y * 2.0) * 0.3);
+    float moss = patches * (1.0 - smoothstep(0.4, 1.6 + rag, above)) * step(-0.6, above) * (0.55 + 0.45 * smoothstep(0.3, -0.4, dot(wN.xz, vec2(0.6, 0.8))));   // (more on the shady side)
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.27, 0.1) * (0.7 + 0.6 * rag) * (0.6 + 0.6 * dot(diffuseColor.rgb, vec3(0.33))), moss * 0.88);
+    // rain streaks down the faces of walls, faint
+    float streak = snowNoise(vec2((vSnowWP.x + vSnowWP.z) * 3.1, vSnowWP.y * 0.12));
+    diffuseColor.rgb *= 1.0 - 0.13 * smoothstep(0.55, 0.9, streak) * (1.0 - abs(wN.y));` : ''}
+  }`;
+
 /** The shared amount of snow, as a uniform every patched material reads. */
 export const snowUniform = { value: 0 };
 
@@ -101,7 +132,7 @@ export function addSnow<T extends THREE.Material>(mat: T): T {
   const m = mat as unknown as Patched;
   if (m.userData.snowy) return mat;
   m.userData.snowy = true;
-  const before = m.onBeforeCompile, key = m.customProgramCacheKey(), leaves = !!m.userData.leaves;   // (leaves: a material of tree crowns, which turn in autumn)
+  const before = m.onBeforeCompile, key = m.customProgramCacheKey(), leaves = !!m.userData.leaves, grime = m.userData.grime as 'dirt' | 'moss' | undefined;   // (leaves: a material of tree crowns, which turn in autumn)
   m.onBeforeCompile = (sh, renderer) => {
     before.call(m, sh, renderer);
     sh.uniforms.uSnow = snowUniform; sh.uniforms.uWet = wetUniform;
@@ -121,6 +152,10 @@ export function addSnow<T extends THREE.Material>(mat: T): T {
     }
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSnowWP;').replace('#include <project_vertex>', VERT + '\n#include <project_vertex>');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + DECL).replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + FRAG);
+    if (grime) {   // grime and moss at the wall's foot, before the snow and the wet (so snow lies over them)
+      Object.assign(sh.uniforms, groundUniforms);
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + GROUND_DECL).replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + GRIME(grime === 'moss'));
+    }
     // and the cloud shadows (clouds.ts), which want a world position too; the ground has its own already (groundtex.ts)
     if (!sh.fragmentShader.includes('cloudShade') && sh.fragmentShader.includes('#include <aomap_fragment>')) {
       cloudUniforms(sh);
@@ -130,7 +165,7 @@ export function addSnow<T extends THREE.Material>(mat: T): T {
   // (the batches fold surfaces whose patches do the same: this one is the earlier patch plus the snow, whichever material it was made for)
   (m.onBeforeCompile as PatchFn).patchOf = before;
   // three caches compiled shaders by this key: it must tell apart every combination of the earlier patch with the snow
-  m.customProgramCacheKey = () => key + (leaves ? '|snow|leaves' : '|snow');
+  m.customProgramCacheKey = () => key + (leaves ? '|snow|leaves' : '|snow') + (grime ? '|' + grime : '');
   m.needsUpdate = true;
   return mat;
 }
