@@ -735,3 +735,8 @@ button.cs-co small { opacity: .75; font-style: italic; }
 .study .pbtn { width: 100%; margin-top: 6px; }
 .study.done { opacity: .72; }
 .study.done small { color: var(--good, #3f7a2c); }
+
+/* pressed state (touch audit T2): the tap highlight is off on touch devices and hover styles only apply to a mouse, so without this a tap showed nothing until
+   the game reacted, and players tapped again. Slightly darker while held, and a 1 px shift unless reduced motion is asked for. */
+:is(.btn, .pbtn, .chip, .card, .tab, .tool-action, .dd-btn):active:not(:disabled, [aria-disabled="true"]) { filter: brightness(.85); }
+@media (prefers-reduced-motion: no-preference) { :is(.btn, .pbtn, .chip, .card, .tab, .tool-action, .dd-btn):active:not(:disabled, [aria-disabled="true"]) { transform: translateY(1px); } }

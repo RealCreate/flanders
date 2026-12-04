@@ -16,7 +16,11 @@ body.mobile {
   overscroll-behavior: none;
   -webkit-tap-highlight-color: transparent;
 }
-body.mobile, body.mobile button { touch-action: manipulation; }
+/* Chrome takes pull-to-refresh from the root scroller, so <body> alone did not stop a pull on the top bar reloading the page (touch audit T31) */
+html:has(> body.mobile) { overscroll-behavior: none; }
+/* pan-x pan-y, not manipulation (touch audit T6): manipulation still lets Android Chrome and Samsung Internet pinch-zoom the whole page from a panel, and the
+   gesturestart block in mobile.ts is Safari's only. This also ends double-tap zoom. The map canvas keeps none: the camera handles every gesture there. */
+body.mobile, body.mobile button { touch-action: pan-x pan-y; }
 body.mobile #gl { touch-action: none; }
 body.mobile .pane, body.mobile #build-results, body.mobile .sheet, body.mobile #setbody { -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
 
@@ -44,7 +48,7 @@ body.mobile .tools > .btn #mp-count { display: none; }
 body.mobile .speed .btn { min-width: var(--tap); width: var(--tap); height: var(--tap); padding: 0; }   /* 44 px, the smallest a finger hits reliably (they were 36 x 40: audit B3) */
 body.mobile { -webkit-touch-callout: none; }
 /* text that names keys is for a keyboard; the touch version stands beside it (ui.ts: kbd-only, touch-only) */
-body.mobile .kbd-only { display: none; }
+body.mobile:not(.has-keyboard) .kbd-only { display: none; }   /* (shown again once a hardware keyboard is used: mobile.ts, touch audit T30) */
 body:not(.mobile) .touch-only { display: none; }   /* a long press on an icon, an image or a link must not open the iOS callout (audit B8) */
 body.mobile .pill, body.mobile .vitals .pill { min-height: 44px; }   /* a finger-sized target (they were 22 and 34 px: audit L4) */
 body.mobile .build-search { min-height: 44px; }
@@ -78,15 +82,15 @@ body.mobile .speed .btn { display: flex; align-items: center; justify-content: c
   body.phone #ledger.min.dragging .pane { visibility: visible; }
   body.phone .tabs::before { content: ''; position: absolute; top: 3px; left: 50%; width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: #cdbb9566; pointer-events: none; }
   /* the things that float above the village clear the sheet, folded or open */
-  body.phone #tool-dock, body.phone #tool-dock:not(:has(.tool-panel:not([hidden]))) { left: 8px; right: 60px; bottom: calc(var(--sheet-top) + 8px); transform: none; width: auto; max-width: none; align-items: stretch; }
-  body.phone:has(#ledger.min) #tool-dock, body.phone:has(#ledger.min) #tool-dock:not(:has(.tool-panel:not([hidden]))) { bottom: calc(var(--peek-top) + 8px); }
+  body.phone #tool-dock, body.phone #tool-dock:not(:has(.tool-panel:not([hidden]))) { left: 8px; right: 60px; bottom: calc(var(--sheet-top) + var(--spd-h, 0px) + 8px); transform: none; width: auto; max-width: none; align-items: stretch; }
+  body.phone:has(#ledger.min) #tool-dock, body.phone:has(#ledger.min) #tool-dock:not(:has(.tool-panel:not([hidden]))) { bottom: calc(var(--peek-top) + var(--spd-h, 0px) + 8px); }
   body.phone #tool-dock #hint { max-width: none; text-align: left; font-size: 14px; }
-  body.phone #toasts { bottom: calc(var(--sheet-top) + 8px); }
-  body.phone:has(#ledger.min) #toasts { bottom: calc(var(--peek-top) + 56px); }
+  body.phone #toasts { bottom: calc(var(--sheet-top) + var(--spd-h, 0px) + 8px); }
+  body.phone:has(#ledger.min) #toasts { bottom: calc(var(--peek-top) + var(--spd-h, 0px) + 56px); }
   body.phone #minimap-card canvas, body.phone #minimap-card .cap { display: none; }
   body.phone #minimap-card { display: flex; flex-direction: column; gap: 6px; left: auto; right: 8px; bottom: calc(var(--sheet-top) + 8px); padding: 0; background: none; border: 0; box-shadow: none; z-index: 5; }
   body.phone:has(#ledger.min) #minimap-card { bottom: calc(var(--peek-top) + 8px); }
-  body.phone #tutorial { left: 8px; right: 8px; bottom: calc(var(--peek-top) + 8px); width: auto; z-index: 14; }
+  body.phone #tutorial { left: 8px; right: 8px; bottom: calc(var(--peek-top) + var(--spd-h, 0px) + 8px); width: auto; z-index: 14; }
 }
 
 /* ---- landscape: the ledger stays a side panel ---- */
@@ -103,8 +107,8 @@ body.mobile .speed .btn { display: flex; align-items: center; justify-content: c
   body.mobile #tool-dock, body.mobile #tool-dock:not(:has(.tool-panel:not([hidden]))) { left: 50%; transform: translateX(-50%); bottom: max(8px, env(safe-area-inset-bottom)); max-width: calc(100vw - 420px); }
   body.mobile:has(#ledger.min) #tool-dock { max-width: calc(100vw - 140px); }
   body.mobile #toasts { left: max(8px, env(safe-area-inset-left)); bottom: 120px; width: min(300px, 40vw); }
-  body.phone #toasts { bottom: 8px; left: 64px; }
-  body.mobile #tutorial { left: max(8px, env(safe-area-inset-left)); bottom: 8px; width: min(300px, 46vw); }
+  body.phone #toasts { bottom: max(8px, env(safe-area-inset-bottom)); left: 64px; }   /* (clear of the home indicator: touch audit T25) */
+  body.mobile #tutorial { left: max(8px, env(safe-area-inset-left)); bottom: max(8px, env(safe-area-inset-bottom)); width: min(300px, 46vw); }
   /* a phone turned sideways has no height to spare: one row, no goals list */
   body.phone .topbar { flex-wrap: nowrap; align-items: center; padding-bottom: 6px; }
   body.phone .treasury { flex: 1 1 0; order: 1; }
@@ -135,7 +139,7 @@ body.mobile .speed .btn { display: flex; align-items: center; justify-content: c
 }
 
 /* ---- both: touch-sized controls ---- */
-body.mobile .btn, body.mobile .pbtn, body.mobile .chip, body.mobile .tool-action { min-height: 40px; }
+body.mobile .btn, body.mobile .pbtn, body.mobile .chip, body.mobile .tool-action { min-height: var(--tap); }   /* (44 px, was 40: touch audit T18; .small buttons and the stepper rows stay at 40 where rows are dense) */
 body.mobile .chip { padding: 6px 12px; font-size: 15px; }
 body.mobile .btn.small, body.mobile .pbtn.small { min-height: 40px; padding: 6px 12px; }
 body.mobile #minimap-card .btn.small { font-size: 0; gap: 0; min-width: var(--tap); height: var(--tap); padding: 0; display: grid; place-items: center; background: #2a2017ee; box-shadow: 0 4px 14px #0008; }
@@ -146,6 +150,8 @@ body.mobile .card .key { display: none; }   /* keyboard shortcut hints mean noth
 body.mobile #build-help { display: none; }
 body.mobile #build-search { font-size: 16px; }   /* 16px or more: iOS zooms the page into any smaller field */
 body.mobile input, body.mobile select, body.mobile textarea { font-size: 16px; }
+/* the TURN fields in Settings → Data & network: style.css sets them to 14 px with a more specific rule, and iOS zoomed the page when one was tapped (touch audit T11) */
+body.mobile .setrow input:is([type=text], [type=password], [type=url], [type=number]) { font-size: 16px; min-height: 44px; width: min(230px, 48vw); min-width: 0; flex: none; }   /* (at 16 px a field's own minimum width grew into its label: the width is set outright) */
 body.mobile #build-clear { width: 36px; height: 36px; }
 body.mobile .build-find { padding: 10px 12px 8px; }
 body.mobile #build-results, body.mobile .pane { padding-inline: 12px; }
@@ -162,7 +168,7 @@ body.mobile #penbar button, body.mobile #levelbar button { min-height: 48px; }
 
 /* ---- goals, battle notice, follow button, perf badge ---- */
 body.mobile #goals { left: max(8px, env(safe-area-inset-left)); width: min(262px, calc(100vw - 16px)); top: calc(var(--top-h, 62px) + 4px); }
-body.mobile #goals .gh { min-height: 40px; align-items: center; }
+body.mobile #goals .gh { min-height: var(--tap); align-items: center; }
 body.mobile #goals li small { display: none; }
 body.mobile #follow-stop { left: max(8px, env(safe-area-inset-left)); top: calc(var(--top-h, 62px) + 52px); }
 body.mobile #battle { top: calc(var(--top-h, 62px) + 4px); transform: translateX(-50%); width: calc(100vw - 16px); max-width: 460px; padding: 6px 12px; font-size: 15px; }
@@ -176,13 +182,13 @@ body.mobile .overlay { align-items: start; overflow-y: auto; padding: max(8px, e
 body.mobile .sheet, body.mobile .sheet.wide { width: min(640px, 100%); max-height: calc(100dvh - 16px); padding: 18px 16px 16px; margin-inline: auto; }
 body.phone .sheet h1 { font-size: 34px; }
 body.mobile .settabs { flex: none; }   /* a column of tabs that may shrink is cut off at the bottom */
-body.mobile .settabs button { min-height: 42px; }
+body.mobile .settabs button { min-height: var(--tap); }
 body.mobile .mapwrap { max-width: 100%; max-height: calc(100dvh - 16px); padding: 8px; }
 body.mobile #bigmap { width: min(calc(100dvh - 90px), calc(100vw - 32px)); height: min(calc(100dvh - 90px), calc(100vw - 32px)); touch-action: none; }
 body.mobile .maphead .muted { display: none; }
 body.mobile .userfield { flex-direction: column; align-items: stretch; }
 body.mobile #intro .btnrow, body.mobile .sheet .btnrow { flex-wrap: wrap; }
-body.mobile .keytable, body.mobile #set-keys { display: none; }   /* a keyboard editor is no use on a touch screen */
+body.mobile:not(.has-keyboard) .keytable, body.mobile:not(.has-keyboard) #set-keys { display: none; }   /* a keyboard editor is no use on a touch screen, unless a keyboard is attached (T30) */
 body.phone .flagdes { flex-direction: column; }
 body.phone .flagctl { min-width: 0; width: 100%; }
 body.phone .swatches button { width: 30px; height: 30px; }
@@ -191,7 +197,7 @@ body.phone .stats.five .stat b { font-size: 17px; }
 /* the guide card: smaller on a phone, so it leaves room for the village */
 body.phone #tutorial { font-size: 13px; padding: 10px 12px; }
 body.phone #tutorial h4 { font-size: 15px; }
-body.mobile #tutorial .tb button { min-height: 40px; }
+body.mobile #tutorial .tb button { min-height: var(--tap); }
 
 /* ---- a tablet has the room for Apple's 44-point targets everywhere (a phone keeps the tighter 40 px rows above, where the height is not there) ---- */
 body.tablet .btn, body.tablet .pbtn, body.tablet .chip, body.tablet .tool-action, body.tablet .btn.small, body.tablet .pbtn.small { min-height: var(--tap); }
@@ -214,8 +220,8 @@ body.tablet .workrow .pbtn, body.tablet .card.unit .btnrow:not(.tiles) .pbtn, bo
 @media (orientation: portrait) {
   /* a phone: the guide card leaves the minimap's column of buttons on the right free, the hint and the toasts stand above it */
   body.phone #tutorial { right: 64px; }
-  body.phone.guide-up:has(#ledger) #tool-dock, body.phone.guide-up:has(#ledger) #tool-dock:not(:has(.tool-panel:not([hidden]))) { bottom: calc(var(--peek-top) + 16px + var(--guide-h, 0px)); }   /* (:has to outweigh the folded-sheet rules above) */
-  body.phone.guide-up:has(#ledger) #toasts { left: 8px; right: 64px; width: auto; bottom: calc(var(--peek-top) + 24px + var(--guide-h, 0px) + var(--hint-h, 0px)); }
+  body.phone.guide-up:has(#ledger) #tool-dock, body.phone.guide-up:has(#ledger) #tool-dock:not(:has(.tool-panel:not([hidden]))) { bottom: calc(var(--peek-top) + var(--spd-h, 0px) + 16px + var(--guide-h, 0px)); }   /* (:has to outweigh the folded-sheet rules above) */
+  body.phone.guide-up:has(#ledger) #toasts { left: 8px; right: 64px; width: auto; bottom: calc(var(--peek-top) + var(--spd-h, 0px) + 24px + var(--guide-h, 0px) + var(--hint-h, 0px)); }
 }
 @media (orientation: landscape) {
   /* a phone on its side: the guide card beside the minimap's buttons, the toasts above it */
@@ -252,11 +258,11 @@ body.tablet .workrow .pbtn, body.tablet .card.unit .btnrow:not(.tiles) .pbtn, bo
 body.mobile #cs-sel .cs-acts .pbtn { min-height: var(--tap); }
 @media (orientation: portrait) {
   /* a phone: as wide as the screen beside the minimap's buttons, just above the sheet; the units in a row, not a list */
-  body.phone.army-card #cs-sel { left: 8px; right: 64px; width: auto; bottom: calc(var(--sheet-top) + 8px + var(--guide-h, 0px)); z-index: 13; max-height: 34dvh; overflow: auto; }
-  body.phone.army-card:has(#ledger.min) #cs-sel { bottom: calc(var(--peek-top) + 8px + var(--guide-h, 0px)); }
+  body.phone.army-card #cs-sel { left: 8px; right: 64px; width: auto; bottom: calc(var(--sheet-top) + var(--spd-h, 0px) + 8px + var(--guide-h, 0px)); z-index: 13; max-height: 34dvh; overflow: auto; }
+  body.phone.army-card:has(#ledger.min) #cs-sel { bottom: calc(var(--peek-top) + var(--spd-h, 0px) + 8px + var(--guide-h, 0px)); }
   body.phone #cs-sel .cs-row[data-kind] { display: inline-flex; gap: 6px; align-items: center; margin-right: 14px; }
-  body.phone.army-card:has(#ledger) #tool-dock, body.phone.army-card:has(#ledger) #tool-dock:not(:has(.tool-panel:not([hidden]))) { bottom: calc(var(--sheet-top) + 16px + var(--guide-h, 0px) + var(--cs-h, 0px)); }
-  body.phone.army-card:has(#ledger.min) #tool-dock, body.phone.army-card:has(#ledger.min) #tool-dock:not(:has(.tool-panel:not([hidden]))) { bottom: calc(var(--peek-top) + 16px + var(--guide-h, 0px) + var(--cs-h, 0px)); }
+  body.phone.army-card:has(#ledger) #tool-dock, body.phone.army-card:has(#ledger) #tool-dock:not(:has(.tool-panel:not([hidden]))) { bottom: calc(var(--sheet-top) + var(--spd-h, 0px) + 16px + var(--guide-h, 0px) + var(--cs-h, 0px)); }
+  body.phone.army-card:has(#ledger.min) #tool-dock, body.phone.army-card:has(#ledger.min) #tool-dock:not(:has(.tool-panel:not([hidden]))) { bottom: calc(var(--peek-top) + var(--spd-h, 0px) + 16px + var(--guide-h, 0px) + var(--cs-h, 0px)); }
   /* a tablet: above the minimap, in the minimap's column */
   body.tablet.army-card #cs-sel { left: max(8px, env(safe-area-inset-left)); bottom: calc(max(8px, env(safe-area-inset-bottom)) + 16px + var(--mm-h, 0px) + var(--guide-h, 0px)); }
 }
@@ -269,4 +275,93 @@ body.mobile #cs-sel .cs-acts .pbtn { min-height: var(--tap); }
     left: calc(max(8px, env(safe-area-inset-left)) + 56px + 230px + 12px); right: calc(max(8px, env(safe-area-inset-right)) + 52px); width: auto; transform: none; max-width: none; bottom: max(8px, env(safe-area-inset-bottom)); align-items: stretch;
   }
   body.tablet.army-card #cs-sel { left: max(8px, env(safe-area-inset-left)); bottom: calc(max(8px, env(safe-area-inset-bottom)) + 16px + var(--mm-h, 0px) + var(--guide-h, 0px)); }
+}
+
+/* ---- the guide card and the open sheet (touch audit T1) ----
+   The card sat at the folded sheet's height with z-index 14 over the ledger's 12, so once the sheet was open it covered the Build list and the Selected panel and
+   took their taps. While the sheet is open it now stands above the sheet's top edge as a one-line strip: the step's title and its Next / Skip buttons. */
+@media (orientation: portrait) {
+  body.phone:has(#ledger:not(.min)) #tutorial { bottom: calc(var(--sheet-top) + var(--spd-h, 0px) + 8px); display: flex; align-items: center; gap: 8px; padding: 4px 6px 4px 12px; }
+  body.phone:has(#ledger:not(.min)) #tutorial h4 { flex: 1; min-width: 0; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  body.phone:has(#ledger:not(.min)) #tutorial p, body.phone:has(#ledger:not(.min)) #tutorial .tb span { display: none; }
+  body.phone:has(#ledger:not(.min)) #tutorial .tb { flex: none; }
+  /* the hint and the toasts stack above the strip, not behind the sheet */
+  body.phone.guide-up:has(#ledger:not(.min)) #tool-dock, body.phone.guide-up:has(#ledger:not(.min)) #tool-dock:not(:has(.tool-panel:not([hidden]))) { bottom: calc(var(--sheet-top) + var(--spd-h, 0px) + 16px + var(--guide-h, 0px)); }
+  body.phone.guide-up:has(#ledger:not(.min)) #toasts { bottom: calc(var(--sheet-top) + var(--spd-h, 0px) + 24px + var(--guide-h, 0px) + var(--hint-h, 0px)); }
+}
+
+/* ---- room to build (touch audit T13) ----
+   On an iPhone SE, placing a road with the guide up left about a sixth of the map visible. While a placement or drawing tool is active (the touch tools show for
+   every one of them) the Goals card is hidden and the guide shrinks to its title; on a phone in portrait the shape bar is one row that scrolls sideways, as in landscape. */
+body.mobile:has(#touch-tools:not([hidden])) #goals { display: none; }
+body.mobile:has(#touch-tools:not([hidden])) #tutorial { display: block; padding: 6px 12px; }
+body.mobile:has(#touch-tools:not([hidden])) #tutorial h4 { margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body.mobile:has(#touch-tools:not([hidden])) #tutorial :is(p, .tb) { display: none; }
+@media (orientation: portrait) {
+  body.phone #penbar, body.phone #levelbar { flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; max-width: 100%; scrollbar-width: none; touch-action: pan-x; }
+  body.phone #penbar button, body.phone #levelbar button { flex: none; }
+}
+
+/* ---- the Selected panel's deselect × (touch audit T10): it was 28 × 28 px and 1 px from the sheet's fold arrow, so a slight miss folded the sheet.
+   Now a 44 px target, at least 8 px below the tab bar. */
+body.mobile #pane-sel .paneclose { top: 8px; width: var(--tap); height: var(--tap); }
+body.mobile #selected-details .eyebrow:first-child, body.mobile #selected-details > div:first-child { padding-right: 52px; }
+
+/* ---- the top bar's buttons on a narrow screen (touch audit T8) ----
+   The row is nowrap: when the battle bell shows, Settings ran off a 360-375 px phone (right edge 378 px), and in iPad Split View / Slide Over at 320 px it
+   overflowed even without the bell. Below 380 px the row may wrap: the speed group stays left, and whatever does not fit goes to a second row on the right.
+   (--top-h follows the bar's real height, so the panels below move down with it.) */
+@media (max-width: 379px) {
+  body.mobile .tools { flex-wrap: wrap; justify-content: flex-end; row-gap: 4px; }
+  body.mobile .tools .speed { margin-right: auto; }
+}
+
+/* a dialog's heading takes the focus on touch instead of its first field (touch audit T12, modal.ts): it needs no focus ring */
+body.mobile .overlay :is(h1, h2, h3)[tabindex="-1"]:focus { outline: none; }
+
+/* collapsible section headers (Stock reserves, Winter, Workers, Villagers, Muster…) were 18-21 px tall: a finger-sized row (touch audit T15) */
+body.mobile .sect > summary { min-height: var(--tap); display: flex; align-items: center; }
+
+/* ---------- touch audit, second round ---------- */
+
+/* the themed dropdowns (dropdown.ts) were 28 px tall on an iPad and in iPhone landscape, with 28 px rows: finger-sized on touch (T16).
+   They stay themed rather than going back to the system picker, so they keep matching the rest of the interface. */
+body.mobile .dd-btn { min-height: var(--tap); }
+body.mobile .dd-list li { min-height: var(--tap); display: flex; align-items: center; }
+
+/* the "Allow automatic bridge shortcuts" checkbox was 12 × 12 px on a tablet on a 24 px line: a bigger box, and the whole label row takes the tap (T17) */
+body.mobile label:has(> #army-bridging) { display: flex; align-items: center; gap: 10px; min-height: var(--tap); }
+body.mobile #army-bridging { width: 26px; height: 26px; flex: none; margin: 0; }
+
+/* the start screen: the name field was 36 px tall, the world dropdown 33 px and the Release notes link 13 px (T19) */
+body.mobile .userfield input, body.mobile .userfield .dd-btn { min-height: var(--tap); }
+body.mobile .verline a { display: inline-flex; align-items: center; min-height: var(--tap); padding: 0 6px; }
+
+/* small text and contrast on touch screens, read at arm's length and often outdoors (T33): nothing under 12 px for unit stats, the five-stat rows, the card
+   hotkey and the label above a building, and the soft ink one step darker (4.5:1 on the darker parchment before, 5.5:1 now) */
+body.mobile { --ink-soft: #604d38; }
+body.mobile .mrow .mn small, body.mobile .stats.five .stat span, body.mobile .card .key, body.mobile .lbl span,
+body.mobile #battle-controls #battle small, body.mobile #battle-controls .raid-greed { font-size: 12px; }
+
+/* the long-press menu: never taller than the screen inside its safe area; a long one scrolls (T24, ui.ts places it above the finger) */
+body.mobile #ctxmenu { max-height: calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); overflow: auto; overscroll-behavior: contain; }
+
+/* sliders: a sideways drag moves the slider, an up-or-down move scrolls the pane (T32, mobile.ts puts the value back when a scroll takes over) */
+body.mobile input[type=range] { touch-action: pan-y; }
+
+/* ---- speed within thumb reach on a phone in portrait (T34, mobile.ts moves the speed group here) ----
+   A dock above the tab bar on the left: pause, and one button showing the speed that steps 1× → 2× → 4×. What stacks on the left above the sheet
+   (the guide, the hint, the toasts) moves up by the dock's height, --spd-h. */
+#speed-dock { display: none; }
+body.phone.speed-docked { --spd-h: 52px; }
+body.phone.speed-docked #speed-dock { display: flex; position: fixed; z-index: 5; left: max(8px, env(safe-area-inset-left)); bottom: calc(var(--sheet-top) + 8px); }
+body.phone.speed-docked:has(#ledger.min) #speed-dock { bottom: calc(var(--peek-top) + 8px); }
+body.phone.speed-docked #speed-dock .speed { box-shadow: 0 4px 14px #0008; }
+body.phone.speed-docked #speed-dock .btn[data-s]:not([data-s="0"]):not(.on) { display: none; }
+body.phone.speed-docked #speed-dock .speed:has(.btn[data-s="0"].on) .btn[data-s="1"] { display: flex; }   /* paused: the play button */
+
+/* (T20 follow-up) with 12 px labels the shape and level bars wrapped to three rows in an iPad's narrow tool dock in portrait: there too they are one row that scrolls sideways */
+@media (orientation: portrait) {
+  body.tablet #penbar, body.tablet #levelbar { flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; max-width: 100%; scrollbar-width: none; touch-action: pan-x; }
+  body.tablet #penbar button, body.tablet #levelbar button { flex: none; }
 }

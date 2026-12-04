@@ -21,7 +21,7 @@ const bi = (name: string, size = 16) => icon(name, size, { mono: true });
 import { ACTIONS, keys, prettyKey, type Action } from '../keys';
 import { mountFlagDesigner, paintFlag } from './flagdesigner';
 import { mountSettings } from './settingsui';
-import { settings, onSettings } from '../settings';
+import { settings, onSettings, uiScaleNow } from '../settings';
 import { mountRestart, type RestartHooks } from './restartui';
 import { downloadBackup } from '../backup';
 import { loadFlag, saveFlag } from '../flag';
@@ -160,6 +160,22 @@ const findBuildCards = buildSearch([
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
+/** Before a tooltip takes over an element's `title` (and removes it, so the browser does not draw its own), keep what the title told a screen reader (touch audit T27):
+ *  as the name when the element has no other name (an icon-only button), else as its description. */
+/** The safe-area insets in pixels (env() values are only resolved by CSS, so a hidden probe reads them). */
+let saProbe: HTMLElement | null = null;
+function safeInsets() {
+  if (!saProbe) { saProbe = document.createElement('div'); saProbe.setAttribute('aria-hidden', 'true'); saProbe.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)'; document.body.appendChild(saProbe); }
+  const c = getComputedStyle(saProbe);
+  return { top: parseFloat(c.paddingTop) || 0, right: parseFloat(c.paddingRight) || 0, bottom: parseFloat(c.paddingBottom) || 0, left: parseFloat(c.paddingLeft) || 0 };
+}
+
+function keepName(t: HTMLElement, title: string) {
+  if (t.hasAttribute('aria-label') || t.hasAttribute('aria-labelledby')) { if (!t.hasAttribute('aria-description') && t.getAttribute('aria-label') !== title) t.setAttribute('aria-description', title); return; }
+  if ((t.textContent ?? '').trim()) { if (!t.hasAttribute('aria-description')) t.setAttribute('aria-description', title); return; }
+  t.setAttribute('aria-label', title);
+}
+
 export class UI {
   canvas!: HTMLCanvasElement;
   minimap!: HTMLCanvasElement;
@@ -206,9 +222,9 @@ export class UI {
   <div class="tools">
   <div class="speed" id="speed">
     <button class="btn" data-s="0" title="Pause" aria-label="Pause"><svg viewBox="0 0 16 16"><rect x="3" y="2" width="3.6" height="12" rx=".6"/><rect x="9.4" y="2" width="3.6" height="12" rx=".6"/></svg></button>
-    <button class="btn on" data-s="1" title="Normal speed (calm)"><svg viewBox="0 0 16 16"><path d="M4 2l10 6-10 6z"/></svg></button>
-    <button class="btn" data-s="2" title="Fast x2"><svg viewBox="0 0 16 16"><path d="M1 2l7 6-7 6zM8 2l7 6-7 6z"/></svg></button>
-    <button class="btn" data-s="4" title="Very fast x4"><svg viewBox="0 0 16 16"><path d="M0 3l5.4 5L0 13zM5.3 3l5.4 5-5.4 5zM10.6 3L16 8l-5.4 5z"/></svg></button></div>
+    <button class="btn on" data-s="1" title="Normal speed (calm)" aria-label="Normal speed, 1×"><svg viewBox="0 0 16 16"><path d="M4 2l10 6-10 6z"/></svg></button>
+    <button class="btn" data-s="2" title="Fast x2" aria-label="Fast, 2×"><svg viewBox="0 0 16 16"><path d="M1 2l7 6-7 6zM8 2l7 6-7 6z"/></svg></button>
+    <button class="btn" data-s="4" title="Very fast x4" aria-label="Very fast, 4×"><svg viewBox="0 0 16 16"><path d="M0 3l5.4 5L0 13zM5.3 3l5.4 5-5.4 5zM10.6 3L16 8l-5.4 5z"/></svg></button></div>
   <button class="btn" id="btn-home" aria-label="Go to your town hall" title="Go to your town hall (centre the camera on your village)">${bi('townhall')} Home</button>
   <button class="btn" id="btn-bell" hidden aria-pressed="false" aria-label="Notifications" title="Show the battle notice">${bi('attack')}</button>
   <button class="btn" id="btn-mp" title="Players in this world">${bi('globe')} <span id="mp-count">Online</span></button>
@@ -297,8 +313,8 @@ export class UI {
       <form id="reserve-form" aria-label="Stock reserves">
         <p class="muted">Workplaces, ports and automatic repairs spend only the surplus. Villagers can still eat the grain and burn the wood for heat. You can spend either with a direct order.</p>
         <div class="reserve-fields">
-          <label>${icon('grain', 18)} Grain<input id="reserve-grain" type="number" min="0" max="${RESERVE_MAX}" step="1" required></label>
-          <label>${icon('wood', 18)} Firewood<input id="reserve-wood" type="number" min="0" max="${RESERVE_MAX}" step="1" required></label>
+          <label>${icon('grain', 18)} Grain<input id="reserve-grain" type="number" inputmode="numeric" enterkeyhint="done" min="0" max="${RESERVE_MAX}" step="1" required></label>
+          <label>${icon('wood', 18)} Firewood<input id="reserve-wood" type="number" inputmode="numeric" enterkeyhint="done" min="0" max="${RESERVE_MAX}" step="1" required></label>
         </div>
         <p class="muted" id="reserve-stock"></p>
         <div class="btnrow"><button id="reserve-save" class="pbtn primary">Save reserves</button></div>
@@ -334,7 +350,7 @@ export class UI {
 <button id="ledger-open" hidden title="Show the panel (H)">◂</button>
 <div class="overlay clear" id="worldmap" hidden><div class="mapwrap"><div class="maphead"><b>The Realm</b><span class="muted">Click anywhere to travel there · Esc to close</span><button class="btn" data-close="worldmap">${bi('close', 14)}</button></div><canvas id="bigmap" width="900" height="900"></canvas></div></div>
 <div id="ctxmenu" hidden></div><div id="selbox" hidden></div>
-<div id="toasts"></div>
+<div id="toasts" aria-live="polite"></div>
 <div id="tool-dock">
   <div id="hint" hidden></div>
   <div id="touch-tools" class="tool-row" aria-label="Touch building controls" hidden>
@@ -383,7 +399,7 @@ export class UI {
     <h1>Flanders</h1>
     <div class="tag">One shared medieval world. Found a village, raise a castle, defend it — or march on your neighbours.</div>
     <hr>
-    <div class="userfield"><div><label for="username">Your name</label><input id="username" value="${esc(name)}" maxlength="20" spellcheck="false" autocomplete="off"></div><div><label for="world">World</label><select id="world">${worldOptions(world)}</select><input id="world-custom" placeholder="Name your world" maxlength="30" spellcheck="false" autocomplete="off" hidden></div></div>
+    <div class="userfield"><div><label for="username">Your name</label><input id="username" value="${esc(name)}" maxlength="20" spellcheck="false" autocomplete="off" autocapitalize="words" enterkeyhint="done"></div><div><label for="world">World</label><select id="world">${worldOptions(world)}</select><input id="world-custom" placeholder="Name your world" maxlength="30" spellcheck="false" autocomplete="off" hidden></div></div>
     <p class="muted">Everyone who enters the same world shares the same lands. Other players see your name over your town hall.</p>
     <div class="flagrow"><button type="button" class="flagmini" id="flag-mini" title="Design your flag"><canvas width="60" height="40"></canvas></button><div><b>Your flag</b><div class="muted">Click it to design your own.</div></div></div>
     <div class="btnrow"><button class="pbtn primary" id="found" title="Join the shared world: other players can arrive and meet you. Two computer villages are there too, but only you see them.">Multiplayer</button><button class="pbtn" id="found-pve" title="A game of your own, with nobody else: only the two computer villages grow beside yours, trade with you and raid you, under the same rules as a player.">Single player</button></div>
@@ -440,7 +456,7 @@ export class UI {
     </div>
     <h3>Soldiers</h3><div class="btnrow" style="flex-wrap:wrap" id="cheat-army"></div>
     <h3>Village</h3><div class="btnrow"><button class="pbtn primary" data-ch="100,0,0">${bi('house')} Build a model village</button><button class="pbtn" data-ch="104,0,0" title="A square wall with round bastions, ramparts with crossbows and guns, gun towers, and one of every building">${bi('house')} Build a showcase village</button><button class="pbtn" data-ch="103,0,0" title="Every building at every tier, plus the design options">${bi('townhall')} Test hall: all buildings</button></div>
-    <h3>Ground</h3><div class="btnrow" style="flex-wrap:wrap"><label class="muted" for="flat-height">Target height</label><input id="flat-height" type="number" min="0" max="24" step="0.5" value="5" style="width:76px"><button class="pbtn" data-flat-radius="30">${bi('pen-rect')} Level 30</button><button class="pbtn" data-flat-radius="50">${bi('pen-rect')} Level 50</button><button class="pbtn" data-flat-radius="72">${bi('pen-rect')} Level 72</button></div><small class="muted">Levels the ground around your town hall to this height. No materials required.</small>
+    <h3>Ground</h3><div class="btnrow" style="flex-wrap:wrap"><label class="muted" for="flat-height">Target height</label><input id="flat-height" type="number" inputmode="decimal" enterkeyhint="done" min="0" max="24" step="0.5" value="5" style="width:76px"><button class="pbtn" data-flat-radius="30">${bi('pen-rect')} Level 30</button><button class="pbtn" data-flat-radius="50">${bi('pen-rect')} Level 50</button><button class="pbtn" data-flat-radius="72">${bi('pen-rect')} Level 72</button></div><small class="muted">Levels the ground around your town hall to this height. No materials required.</small>
     <h3>Repair</h3><div class="btnrow" style="flex-wrap:wrap"><button class="pbtn" data-ch="7,0,0">${bi('water')} Extinguish all fires</button><button class="pbtn" data-ch="8,0,0">${bi('raiseground')} Reset terrain</button><button class="pbtn danger" data-ch="101,0,0">${bi('reset')} Full reset (all villages)</button></div>
     <h3>Trouble</h3>
     <div class="btnrow" style="flex-wrap:wrap"><button class="pbtn danger" data-ch="4,90,200">Small raid</button><button class="pbtn danger" data-ch="4,200,700">Big raid</button><button class="pbtn danger" data-ch="5,-1,0">Burn selected building</button></div>
@@ -532,7 +548,7 @@ export class UI {
     const restart = mountRestart($('restart'), { info: () => this.h.restartInfo(), run: () => this.h.restartRun(), restore: () => this.h.restartRestore(), backup: () => downloadBackup(), toast: (t, k) => this.toast(t, k) });
     this.restartSection = () => { void restart.drawSection($('restart-section')); };
     this.initSettingsTabs();
-    { const apply = () => { const k = settings().uiScale; document.body.classList.toggle('uiscaled', k !== 1); document.body.style.setProperty('--ui-scale', String(k)); }; apply(); onSettings((_, c) => { if (c.includes('uiScale')) apply(); }); }
+    { const apply = () => { const k = uiScaleNow(settings().uiScale); document.body.classList.toggle('uiscaled', k !== 1); document.body.style.setProperty('--ui-scale', String(k)); }; apply(); onSettings((_, c) => { if (c.includes('uiScale')) apply(); }); }
     mountSettings($('display-body'), () => this.toast('Anti-aliasing is chosen when the page loads: reload to apply it.', 'info'), () => { this.modal('settings', false); this.h.watch(''); }, text => this.confirm(text, 'Replace', 'Restore this backup?'));
     $('btn-mp').onclick = () => this.modal('mp', true);
     $('btn-home').onclick = () => this.h.goHome();
@@ -571,6 +587,11 @@ export class UI {
     $('work-body').onclick = e => this.workClick(e); $('work-body').onchange = e => this.workChange(e);
     for (const id of ['work-body', 'pane-sel']) $(id).addEventListener('pointerdown', e => { if ((e.target as HTMLElement).matches?.('input[type=range]')) this.sliding = true; });
     addEventListener('pointerup', () => { setTimeout(() => (this.sliding = false), 0); });
+    // (touch audit T4) the Selected pane is redrawn whenever a number in it changes, which with production running can be every tick: a tap whose finger-down and
+    // finger-up straddled a redraw was lost, and buttons jumped under the finger. No redraw while a finger (or the mouse button) is down in the pane, nor for 300 ms after.
+    $('pane-sel').addEventListener('pointerdown', () => { this.paneHeld = true; });
+    const letGo = () => { if (!this.paneHeld) return; this.paneHeld = false; this.paneQuietUntil = performance.now() + 300; this.redrawPaneLater(); };
+    addEventListener('pointerup', letGo); addEventListener('pointercancel', letGo);
     $('pane-sel').oninput = e => { const t = e.target as HTMLInputElement; if (t.dataset.wk !== undefined) { const o = t.parentElement?.querySelector('.wkval'); if (o) o.textContent = t.value; } };
     $('pane-sel').addEventListener('change', e => { const t = e.target as HTMLInputElement; if (t.dataset.wk !== undefined) this.h.act(`wk:set:${t.value}`); });
     $('flow-body').onclick = e => {   // "Show on map": close the breakdown and look at the next building of that kind
@@ -639,7 +660,7 @@ export class UI {
   toggleMap(show = !modals.isOpen('worldmap')) { this.modal('worldmap', show); }
 
   /** The in-game right-click menu. `items` with no `run` are headings; '-' is a divider. */
-  ctxMenu(x: number, y: number, title: string, items: ({ label: string; sub?: string; tip?: string; disabled?: boolean; run?: () => void } | '-')[]) {
+  ctxMenu(x: number, y: number, title: string, items: ({ label: string; sub?: string; tip?: string; disabled?: boolean; run?: () => void } | '-')[], byFinger = false) {
     const m = $('ctxmenu');
     m.innerHTML = `<div class="ctx-title">${esc(title)}</div>` + items.map((it, i) => {
       if (it === '-') return '<hr>';
@@ -647,8 +668,19 @@ export class UI {
       return `<button data-i="${i}"${it.disabled ? ' disabled' : ''}${tip}><span>${esc(it.label)}</span>${it.sub ? `<small>${esc(it.sub)}</small>` : ''}</button>`;
     }).join('');
     m.hidden = false;
-    m.onclick = e => { const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-i]'); if (!b || b.disabled) return; const it = items[Number(b.dataset.i)]; this.closeCtx(); if (it !== '-') it.run?.(); };
-    const w = m.offsetWidth, h = m.offsetHeight; m.style.left = Math.max(4, Math.min(x, innerWidth - w - 4)) + 'px'; m.style.top = Math.max(4, Math.min(y, innerHeight - h - 4)) + 'px';
+    const openedAt = performance.now();
+    m.onclick = e => {
+      if (byFinger && performance.now() - openedAt < 300) return;   // the finger that opened the menu lifting off is not a choice (touch audit T24)
+      const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-i]'); if (!b || b.disabled) return; const it = items[Number(b.dataset.i)]; this.closeCtx(); if (it !== '-') it.run?.();
+    };
+    const w = m.offsetWidth, h = m.offsetHeight;
+    if (!byFinger) { m.style.left = Math.max(4, Math.min(x, innerWidth - w - 4)) + 'px'; m.style.top = Math.max(4, Math.min(y, innerHeight - h - 4)) + 'px'; return; }
+    // by a finger (T24): not under the thumb but above the touch point (below it when there is no room above), centred on it, and inside the safe area (notch,
+    // rounded corners, home indicator); its height is capped in the CSS so a long menu scrolls
+    const sa = safeInsets(), gap = 28, l = sa.left + 8, r = innerWidth - sa.right - 8, t = sa.top + 8, b = innerHeight - sa.bottom - 8;
+    const left = Math.max(l, Math.min(x - w / 2, r - w));
+    const top = y - gap - h >= t ? y - gap - h : y + gap + h <= b ? y + gap : Math.max(t, Math.min(y - h / 2, b - h));
+    m.style.left = left + 'px'; m.style.top = top + 'px';
   }
   closeCtx() { const m = document.getElementById('ctxmenu'); if (m) m.hidden = true; }
   ctxOpen() { return !$('ctxmenu').hidden; }
@@ -673,7 +705,7 @@ export class UI {
   // ---- field armies ----
   private buildMuster() {
     $('muster-row').innerHTML = units.slice(0, 6).map(u => `<div class="mrow"><span class="mi">${unitIcon(u.id, 24)}</span><span class="mn">${u.name}<small id="mav-${u.id}"></small></span>
-      <span class="step"><button type="button" data-step="-5" data-u="${u.id}" title="Five fewer">−5</button><button type="button" data-step="-1" data-u="${u.id}">−</button><input type="number" min="0" value="0" id="mus-${u.id}" aria-label="${u.name}"><button type="button" data-step="1" data-u="${u.id}">+</button><button type="button" data-step="5" data-u="${u.id}" title="Five more">+5</button></span></div>`).join('');
+      <span class="step"><button type="button" data-step="-5" data-u="${u.id}" title="Five fewer">−5</button><button type="button" data-step="-1" data-u="${u.id}">−</button><input type="number" inputmode="numeric" enterkeyhint="done" min="0" value="0" id="mus-${u.id}" aria-label="${u.name}"><button type="button" data-step="1" data-u="${u.id}">+</button><button type="button" data-step="5" data-u="${u.id}" title="Five more">+5</button></span></div>`).join('');
     $('muster-row').onclick = e => {
       const b = (e.target as HTMLElement).closest<HTMLElement>('[data-step]'); if (!b) return;
       const input = $(`mus-${b.dataset.u}`) as HTMLInputElement, max = Number(input.max) || 0, v = Math.max(0, Math.min(max, (Number(input.value) || 0) + Number(b.dataset.step)));
@@ -829,7 +861,7 @@ export class UI {
       if (e.pointerType === 'touch') return;
       const t = (e.target as HTMLElement).closest?.('[title],[data-tip]') as HTMLElement | null;
       if (!t || t === cur || t.closest('#tooltip')) return;
-      const title = t.getAttribute('title'); if (title) { t.dataset.tip = title; t.removeAttribute('title'); }   // take the title over so the browser does not draw its own
+      const title = t.getAttribute('title'); if (title) { keepName(t, title); t.dataset.tip = title; t.removeAttribute('title'); }   // take the title over so the browser does not draw its own
       if (!t.dataset.tip) return;
       hide(); cur = t;
       timer = window.setTimeout(() => {
@@ -840,12 +872,13 @@ export class UI {
     });
     document.addEventListener('mouseout', e => { if (cur && !cur.contains(e.relatedTarget as Node)) hide(); });
     // a finger has no hover: holding one on a button or label shows its tooltip (in touch words) for a few seconds, and the tap that ends the hold does nothing
-    let hold = 0, shown = 0, swallow = false;
+    let hold = 0, shown = 0, swallow = false, holdAt: { id: number; x: number; y: number } | null = null;
     document.addEventListener('pointerdown', e => {
       swallow = false;
       if (e.pointerType !== 'touch' || !document.body.classList.contains('mobile')) return;
+      holdAt = { id: e.pointerId, x: e.clientX, y: e.clientY };
       const t = (e.target as HTMLElement).closest?.('[title],[data-tip]') as HTMLElement | null; if (!t || t.closest('#tooltip')) return;
-      const title = t.getAttribute('title'); if (title) { t.dataset.tip = title; t.removeAttribute('title'); }
+      const title = t.getAttribute('title'); if (title) { keepName(t, title); t.dataset.tip = title; t.removeAttribute('title'); }
       if (!t.dataset.tip) return;
       clearTimeout(hold); hold = window.setTimeout(() => {
         const r = t.getBoundingClientRect(), x = Math.max(8, Math.min(innerWidth - 280, r.left)), below = r.top < 120;
@@ -853,8 +886,10 @@ export class UI {
         swallow = true; clearTimeout(shown); shown = window.setTimeout(() => { swallow = false; if ($('tooltip').dataset.from === 'title') { this.tip(null); $('tooltip').dataset.from = ''; } }, 3500);
       }, 450);
     });
-    const release = () => clearTimeout(hold);
+    const release = () => { clearTimeout(hold); holdAt = null; };
     document.addEventListener('pointerup', release, true); document.addEventListener('pointercancel', release, true); document.addEventListener('scroll', release, true);
+    // a finger that moves is dragging (a slider, a short drag), not holding still for a tooltip: more than 8 px cancels it, so no tooltip pops up and the next tap is not swallowed (touch audit T26)
+    document.addEventListener('pointermove', e => { if (holdAt && e.pointerId === holdAt.id && Math.hypot(e.clientX - holdAt.x, e.clientY - holdAt.y) > 8) release(); }, true);
     document.addEventListener('click', e => { if (swallow) { swallow = false; e.stopPropagation(); e.preventDefault(); } }, true);
     // a finger has no hover for the pills either: on a touch screen the first tap on a pill shows its tooltip (and lights what makes and uses it), a second tap does
     // what a click does (the flow sheet, the work overview), and a tap anywhere else puts the tooltip away (iOS never shows a `title`: audit L5)
@@ -1119,10 +1154,10 @@ export class UI {
     this.splitDone = done;
     $('split-rows').innerHTML = have.map((n, i) => n > 0
       ? `<div class="mrow"><span class="mi">${unitIcon(i, 24)}</span><span class="mn">${units[i].name}<small>${n} in the army</small></span>
-        <input type="number" min="0" max="${n}" step="1" value="${Math.floor(n / 2)}" data-have="${n}" aria-label="${units[i].name} to split off"></div>`
-      : `<input type="number" value="0" data-have="0" hidden>`).join('');
+        <input type="number" inputmode="numeric" enterkeyhint="done" min="0" max="${n}" step="1" value="${Math.floor(n / 2)}" data-have="${n}" aria-label="${units[i].name} to split off"></div>`
+      : `<input type="number" inputmode="numeric" enterkeyhint="done" value="0" data-have="0" hidden>`).join('');
     this.splitSum(); this.modal('split', true);
-    $('split-rows').querySelector<HTMLInputElement>('input:not([hidden])')?.focus();
+    if (!document.body.classList.contains('mobile')) $('split-rows').querySelector<HTMLInputElement>('input:not([hidden])')?.focus();   // on touch the keyboard would pop up over the card before it is read (touch audit T12): modal.ts focuses the heading instead
   }
   private splitSum() {
     const ins = [...document.querySelectorAll<HTMLInputElement>('#split-rows input')];
@@ -1296,7 +1331,7 @@ export class UI {
            <button class="pbtn" id="aid-sel" hidden></button>
            <p class="muted" id="atk-hint"></p>
            <h4>Trade</h4><p class="muted">Everything travels the road between the two cities and works when it arrives.</p>
-           <div class="trade-row"><select id="trd-res" aria-label="Goods">${RES.map((r, i) => `<option value="${i}">${r.name}</option>`).join('')}</select><label class="tfield" title="Amount"><span>#</span><input type="number" min="1" max="500" value="50" id="trd-amt"></label><label class="tfield" title="Spearmen as escort"><span>${bi('shield', 14)}</span><input type="number" min="0" value="0" id="trd-esc"></label></div>
+           <div class="trade-row"><select id="trd-res" aria-label="Goods">${RES.map((r, i) => `<option value="${i}">${r.name}</option>`).join('')}</select><label class="tfield" title="Amount"><span>#</span><input type="number" inputmode="numeric" enterkeyhint="done" min="1" max="500" value="50" id="trd-amt"></label><label class="tfield" title="Spearmen as escort"><span>${bi('shield', 14)}</span><input type="number" inputmode="numeric" enterkeyhint="done" min="0" value="0" id="trd-esc"></label></div>
            <div class="btnrow"><button class="pbtn" id="trd-send">${bi('caravan')} Send caravan</button><button class="pbtn" id="trd-gift" title="Send the goods as a gift: nothing is paid, but relations improve. A village that loathes you turns it back">${bi('caravan')} Send as gift</button><button class="pbtn" id="trd-pact">${bi('pact')} Trade pact</button><button class="pbtn" id="trd-peace">${bi('peace')} Peace</button></div>
            <h4>Diplomacy</h4><p class="muted" id="dip-rel"></p>
            <div class="btnrow"><button class="pbtn" id="dip-envoy" title="Send an envoy with gifts (20 gold, once every 3 days): relations improve when he arrives">${bi('envoy')} Envoy</button><button class="pbtn" id="dip-ally" title="An alliance needs a trade pact and warm relations">${bi('alliance')} Alliance</button><button class="pbtn" id="dip-marry" title="Marry into their house: 150 gold, needs good relations. The wedding party takes the road and the marriage binds on arrival">${bi('marriage')} Marriage</button><button class="pbtn danger" id="dip-war" title="A herald rides to them; when he arrives treaties end and relations collapse">${bi('war')} Declare war</button></div>`
@@ -1413,8 +1448,10 @@ export class UI {
       $('selected-refund').textContent = demolishTip;
       $('selected-refund').hidden = !demolishTip;
     }
-    if (html === null) { tab.hidden = true; if (this.tab === 'sel') this.setTab('build'); if (this.tempOpen) { this.tempOpen = false; this.applyPanels(); } return; }
+    if (html === null) { this.paneLater = null; tab.hidden = true; if (this.tab === 'sel') this.setTab('build'); if (this.tempOpen) { this.tempOpen = false; this.applyPanels(); } return; }
     if (this.sliding) return;   // a slider is being dragged: do not pull it from under the pointer
+    if (this.paneHeld || performance.now() < this.paneQuietUntil) { this.paneLater = [html, demolishTip]; this.redrawPaneLater(); return; }   // a tap is in progress (T4)
+    this.paneLater = null;
     // the embassy's diplomacy form lives in one piece of the page (so what is typed into it survives): it is taken out before the pane is drawn again, and put back into its slot
     const box = document.getElementById('attack-box'), details = $('selected-details');
     if (html === this.lastPaneHtml && (!html.includes('id="embassy-slot"') || document.getElementById('embassy-slot')?.contains(box))) { tab.hidden = false; return; }
@@ -1424,6 +1461,16 @@ export class UI {
     const slot = document.getElementById('embassy-slot'); if (slot && box) slot.appendChild(box);
   }
   private lastPaneHtml = '';
+  private paneHeld = false;
+  private paneQuietUntil = 0;
+  private paneLater: [string, string] | null = null;
+  private paneTimer = 0;
+  /** Draw the newest Selected pane that was held back during a tap, once the quiet time is over (if nothing newer has drawn it already). */
+  private redrawPaneLater() {
+    clearTimeout(this.paneTimer);
+    if (this.paneHeld || !this.paneLater) return;
+    this.paneTimer = window.setTimeout(() => { const later = this.paneLater; if (later && !this.paneHeld) { this.paneLater = null; this.setSelectedPane(...later); } }, Math.max(0, this.paneQuietUntil - performance.now()) + 10);
+  }
   showSelectedTab() { if (this.pref.ledger && !this.tempOpen) { this.tempOpen = true; this.applyPanels(); } this.setTab('sel'); }
   get currentTab() { return this.tab; }
 

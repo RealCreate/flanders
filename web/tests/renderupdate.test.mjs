@@ -200,6 +200,29 @@ test('touch pans and pinches without delivering a tap, and preserves deliberate 
   assert.equal(rig.touchConsumed, false);
 });
 
+test('a held finger drawing a battle line does not pan the map; the next touch pans again (touch audit T14)', async () => {
+  const { CameraRig } = await load('src/render/camera.ts', true);
+  class Surface extends EventTarget {
+    style = {};
+    setPointerCapture() {}
+    getBoundingClientRect() { return { left: 0, top: 0, width: 800, height: 600 }; }
+    send(type, id, x, y) { this.dispatchEvent(Object.assign(new Event(type), { pointerType: 'touch', pointerId: id, clientX: x, clientY: y })); }
+  }
+  const dom = new Surface();
+  const rig = new CameraRig(dom, { heightAt: () => 0, pick: () => null }, () => false);
+  rig.update(0);
+  const x0 = rig.target.x, z0 = rig.target.z;
+  dom.send('pointerdown', 1, 380, 300);
+  rig.touchHold = true;   // (main.ts sets this when the long-press starts a line)
+  dom.send('pointermove', 1, 460, 360); dom.send('pointerup', 1, 460, 360);
+  assert.equal(rig.touchConsumed, false);
+  assert.ok(Math.hypot(rig.target.x - x0, rig.target.z - z0) < 1e-9, 'the map stayed still under the line');
+  dom.send('pointerdown', 2, 380, 300);
+  assert.equal(rig.touchHold, false, 'a new touch starts without the hold');
+  dom.send('pointermove', 2, 460, 360);
+  assert.equal(rig.touchConsumed, true);
+});
+
 test('touch building taps preview and relocate, confirmation builds, and a pan spends nothing', () => {
   const source = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
   const input = source.slice(source.indexOf('function bindInput()'), source.indexOf('function depositHtml('));
@@ -222,6 +245,7 @@ test('touch building taps preview and relocate, confirmation builds, and a pan s
     previewTouchPlacement(e) { previews.push([e.clientX, e.clientY]); },
     touchPlacementEvent: () => ({ clientX: previews.at(-1)[0], clientY: previews.at(-1)[1] }),
     updateGhost() {}, buildAtPointer(e) { builds.push([e.clientX, e.clientY]); },
+    fingerLike: e => e.pointerType === 'touch' || e.pointerType === 'pen',   // (imported from render/camera.ts in main.ts)
   };
   runInNewContext(stripTypeScriptTypes(input) + '\nbindInput();', context);
   const tap = (x, y) => { canvas.send('pointerdown', x, y); canvas.send('pointerup', x, y); };

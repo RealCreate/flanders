@@ -1,4 +1,4 @@
-import { settings, setSettings, resetSettings, onSettings, PRESETS, type Settings } from '../settings';
+import { settings, setSettings, resetSettings, onSettings, PRESETS, minUiScale, uiScaleNow, type Settings } from '../settings';
 import { downloadBackup, restoreBackup } from '../backup';
 import { icon } from './icons';
 
@@ -48,7 +48,7 @@ export function mountSettings(root: HTMLElement, askReload: () => void, watchOwn
     const id = `set-${r.key}`;
     const ctl = r.kind === 'select' ? `<select id="${id}">${r.options!.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select>`
       : r.kind === 'toggle' ? `<input type="checkbox" id="${id}">`
-      : `<input type="range" id="${id}" min="${r.min}" max="${r.max}" step="${r.step}"><output id="${id}-v"></output>`;
+      : `<input type="range" id="${id}" min="${r.key === 'uiScale' ? minUiScale() : r.min}" max="${r.max}" step="${r.step}"><output id="${id}-v"></output>`;   // (no 0.8 on touch: T28)
     return `<label class="setrow" for="${id}"><span><b>${r.label}</b><small>${r.hint}</small></span>${ctl}</label>`;
   }).join('');
   root.innerHTML = '<section data-sec="display" hidden>' + ROWS.filter(g => g.sec === 'display').map(group).join('') + `<div class="btnrow"><button class="pbtn" id="set-reset">Back to defaults</button><button class="pbtn" id="set-reload" hidden>Reload now to apply</button></div></section><section data-sec="game" hidden>${ROWS.filter(g => g.sec === 'game').map(group).join('')}</section><section data-sec="controls" hidden>${ROWS.filter(g => g.sec === 'controls').map(group).join('')}</section><section data-sec="data" hidden><h3>Network</h3><p class="muted">Players connect directly to each other. If a friend cannot connect (strict office or mobile network), a TURN relay server helps. Optional; applies after a reload.</p>
@@ -61,8 +61,9 @@ export function mountSettings(root: HTMLElement, askReload: () => void, watchOwn
     const s = settings() as unknown as Record<string, unknown>;
     for (const g of ROWS) for (const r of g.rows) {
       const c = el<HTMLInputElement | HTMLSelectElement>(r.key as string);
-      if (r.kind === 'toggle') (c as HTMLInputElement).checked = !!s[r.key]; else c.value = String(s[r.key]);
-      if (r.kind === 'range') root.querySelector<HTMLElement>(`#set-${r.key}-v`)!.textContent = `${Math.round(Number(s[r.key]) * 100)}%`;
+      const v = r.key === 'uiScale' ? uiScaleNow(Number(s[r.key])) : s[r.key];   // (the size actually in use)
+      if (r.kind === 'toggle') (c as HTMLInputElement).checked = !!v; else c.value = String(v);
+      if (r.kind === 'range') root.querySelector<HTMLElement>(`#set-${r.key}-v`)!.textContent = `${Math.round(Number(v) * 100)}%`;
     }
   };
   root.addEventListener('change', e => {

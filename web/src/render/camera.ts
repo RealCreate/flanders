@@ -2,9 +2,14 @@ import * as THREE from 'three';
 import type { Terrain } from './terrain';
 import { HALF } from './terrain';
 import { keys } from '../keys';
-import { viewW, viewH } from '../viewport';
+import { viewW, viewH, keepSizeForKeyboard } from '../viewport';
+import { trackpadScroll } from '../trackpad';
 import { settings } from '../settings';
 import { cachedRect, DragCounter, Glide, grabShift, rayOnPlane, TOUCH_DRAG_PIXELS, touchFrame, newTouchFrame, TwistGate, twoFingerMode, zoomAbout, type P2, type TouchPoint } from './camerafx';
+
+/** A finger, or an Apple Pencil (touch audit T9): a pen used to count as a mouse, so it could not pan the map (that needs the middle button or Shift) and had
+ *  no long-press menu. On the map a pen now does what a finger does. */
+export const fingerLike = (e: { pointerType: string }) => e.pointerType === 'touch' || e.pointerType === 'pen';
 
 /** How far the camera draws. The scene's fog (`FogExp2`, density 0.0016 in sky.ts) leaves 1.3% of a surface's colour at 1,300 m and 0.14% at 1,600 m, so anything
  *  further away is drawn only to be painted over with fog: ground chunks, rivers and sea out there cost draw calls and pixels for nothing. The sky is drawn on the
@@ -39,6 +44,8 @@ export class CameraRig {
   touchConsumed = false;
   /** Does a right-drag starting here draw something (a battle line) instead of turning the camera? */
   rightDraws: (e: PointerEvent) => boolean = () => false;
+  /** Set by the game when a held finger starts drawing (a battle line after a long-press, touch audit T14): until that finger lifts it no longer pans the map. */
+  touchHold = false;
   private shakeAmt = 0;
   private glide = new Glide();
   /** A short rumble, e.g. when a heavy building lands. */
@@ -71,10 +78,11 @@ export class CameraRig {
       touchGrab = hit ? { x: hit.x, z: hit.z } : rayOnPlane(ray.origin, ray.direction, touchY);
     };
     dom.addEventListener('pointerdown', e => {
-      if (e.pointerType === 'touch') {
+      if (fingerLike(e)) {
         if (!touches.size) {
           touchStart = e;
           this.touchConsumed = false;
+          this.touchHold = false;
           touchDrawingStroke = touchDrawing(e);
           this.glide.stop();   // a finger on the glass catches a gliding map
         }
@@ -97,12 +105,12 @@ export class CameraRig {
       if (this.drag) dom.setPointerCapture(e.pointerId);
     });
     dom.addEventListener('pointermove', e => {
-      if (e.pointerType === 'touch') {
+      if (fingerLike(e)) {
         if (!touches.has(e.pointerId)) return;
         const before = touchFrame(fingers(), frameBefore);
         touches.set(e.pointerId, e);
         const after = touchFrame(fingers(), frameAfter);
-        if (!this.touchConsumed && !touchDrawingStroke
+        if (!this.touchConsumed && !touchDrawingStroke && !this.touchHold
           && Math.hypot(e.clientX - touchStart.clientX, e.clientY - touchStart.clientY) > TOUCH_DRAG_PIXELS) {
           this.touchConsumed = true;
           startTouchPan(touchStart);
@@ -150,7 +158,7 @@ export class CameraRig {
       }
     });
     const end = (e: PointerEvent) => {
-      if (e.pointerType === 'touch') {
+      if (fingerLike(e)) {
         if (!touches.delete(e.pointerId)) return;
         if (touches.size && this.touchConsumed) { startTouchPan(touchFrame([...touches.values()]).center); twoStart.clear(); twoMode = 'map'; }   // one finger left: it carries on panning
         else {
@@ -165,6 +173,14 @@ export class CameraRig {
     dom.addEventListener('lostpointercapture', end);
     dom.addEventListener('wheel', e => {
       e.preventDefault();
+      // an iPad's trackpad (touch audit T29): two-finger scrolling arrived as wheel events and zoomed; on a touch device it now moves the map like a page.
+      // A trackpad scroll comes in small or fractional steps, often sideways too; a mouse wheel's notches are big whole steps and still zoom, and a pinch
+      // (Ctrl + wheel in Chrome, gesture events in Safari) still zooms.
+      if (document.body.classList.contains('mobile') && !e.ctrlKey && trackpadScroll(e.deltaX, e.deltaY, e.deltaMode)) {
+        const f = this.goal.dist * 0.0016;
+        this.pan(e.deltaX * f, e.deltaY * f);
+        return;
+      }
       const old = this.goal.dist, next = THREE.MathUtils.clamp(old * Math.exp(e.deltaY * 0.0012), this.minDist(), 260), ratio = next / old;
       const hit = this.tracked ? null : terrain.pick(aim(e));   // a tracked villager stays in the centre when zooming
       if (hit && ratio !== 1) { const t = zoomAbout({ x: this.goal.x, z: this.goal.z }, { x: hit.x, z: hit.z }, ratio); this.goal.x = t.x; this.goal.z = t.z; }
@@ -179,7 +195,7 @@ export class CameraRig {
       const scale = (e as Event & { scale?: number }).scale ?? 1; if (!(scale > 0)) return;
       this.goal.dist = THREE.MathUtils.clamp(this.goal.dist * gestureScale / scale, this.minDist(), 260); gestureScale = scale;
     });
-    addEventListener('resize', () => { this.cam.aspect = viewW() / viewH(); this.cam.updateProjectionMatrix(); });
+    addEventListener('resize', () => { if (keepSizeForKeyboard()) return; this.cam.aspect = viewW() / viewH(); this.cam.updateProjectionMatrix(); });
   }
 
   focus(x: number, z: number, dist?: number) { this.stopFollowing(); this.glide.stop(); this.goal.x = x; this.goal.z = z; if (dist) this.goal.dist = dist; }

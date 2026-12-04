@@ -37,6 +37,11 @@ export const PRESETS: Record<Exclude<Quality, 'custom'>, Preset> = {
   high:   { shadows: 2048, pixelCap: 1.5,  drawDistance: 1300, treeDetail: true,  thinTrees: false, trees: true, waterFx: true,  ambientOcclusion: true,  glow: true,  particles: true, crowds: true },
   ultra:  { shadows: 4096, pixelCap: 2,    drawDistance: 2600, treeDetail: true,  thinTrees: false, trees: true, waterFx: true,  ambientOcclusion: true,  glow: true,  particles: true, crowds: true },
 };
+/** The smallest Interface size: 0.8 on a desktop, 1.0 on a touch screen, where 0.8 shrank 44 px targets to 35 px and text fields below the 16 px that keeps iOS
+ *  from zooming in (touch audit T28). A smaller value saved before only applies from 1.0 on touch. */
+export const minUiScale = () => (typeof document !== 'undefined' && document.body?.classList.contains('mobile') ? 1 : 0.8);
+export const uiScaleNow = (k: number) => Math.max(minUiScale(), k);
+
 export const DEFAULTS: Settings = { quality: 'high', antialias: true, resolution: 1, adaptive: true, fpsCap: 0, showFps: false, showPaths: false, cameraSpeed: 1, uiScale: 1, jumpToRaiders: false, pauseForRaids: true, googlyEyes: false, miniature: false, ...PRESETS.high };
 
 const KEY = 'flanders:display';
