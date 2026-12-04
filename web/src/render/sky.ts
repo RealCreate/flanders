@@ -34,6 +34,7 @@ export class ShadowRefresh {
   }
 }
 
+const RAIN_FOG = new THREE.Color(0.52, 0.55, 0.58);
 /** Physically based sky, sun light with shadows, image-based lighting and fog. */
 // fixed colours used by setClock (allocated once rather than on every clock step)
 /** Exposure by day, for the neutral tone curve and grade in look.ts (ACES wanted 0.72 and still greyed the colours). */
@@ -61,7 +62,7 @@ export class Atmosphere {
     this.sky.scale.setScalar(5000);
     const u = this.sky.material.uniforms;
     u.turbidity.value = 4.5; u.rayleigh.value = 1.7; u.mieCoefficient.value = 0.004; u.mieDirectionalG.value = 0.8;
-    scene.add(this.sky, this.sun, this.sun.target, this.hemi, this.nightSky.group);
+    scene.add(this.sky, this.sun, this.sun.target, this.hemi, this.nightSky.group, this.overcast);
 
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);   // 4096 cost four times the fill for a barely sharper edge
@@ -103,7 +104,20 @@ export class Atmosphere {
     (this.scene.fog as THREE.FogExp2).color.copy(f);
     this.scene.environmentIntensity = 0.4 * (1 - n) + 0.12 * n;
     this.renderer.toneMappingExposure = EXPOSURE + 0.35 * n;   // a little brighter at night, so a dark scene stays readable
+    // under a shower (rainAt in snow.ts): the sun all but goes, the sky light dims a little, and a grey haze closes in
+    const r = this.rain;
+    this.sun.intensity *= 1 - 0.72 * r; this.hemi.intensity *= 1 - 0.15 * r; this.scene.environmentIntensity *= 1 - 0.3 * r;
+    f.lerp(RAIN_FOG.clone().lerp(NIGHT_FOG, n), 0.65 * r); (this.scene.fog as THREE.FogExp2).color.copy(f); (this.scene.fog as THREE.FogExp2).density = 0.0016 + 0.0042 * r;
+    // and an overcast: a dome of the haze's colour inside the sky (within the far plane, round the camera's target), thick enough to hide the blue
+    const oc = this.overcast.material as THREE.MeshBasicMaterial; oc.color.copy(f); oc.opacity = 0.85 * r; this.overcast.visible = r > 0.01;
   }
+  private overcast = (() => {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(1100, 24, 12), new THREE.MeshBasicMaterial({ side: THREE.BackSide, transparent: true, opacity: 0, depthWrite: false, fog: false }));
+    m.frustumCulled = false; m.visible = false; m.renderOrder = -1; return m;
+  })();
+  /** How hard it rains now (0..1): the light and the haze follow. */
+  rain = 0;
+  setRain(r: number) { if (Math.abs(r - this.rain) < 0.01 && (r > 0 || this.rain === 0)) return; this.rain = r; this.setClock(this.phase); }
 
   /** Shadow quality from the display settings: a map size, or 0 for no shadows at all. */
   setShadows(size: number) {
@@ -137,6 +151,7 @@ export class Atmosphere {
   /** Move the shadow frustum so it follows the camera focus. */
   follow(target: THREE.Vector3) {
     this.sun.target.position.copy(target);
+    this.overcast.position.copy(target);
     this.sun.position.copy(target).addScaledVector(this.sunDir, 220);
     this.sun.target.updateMatrixWorld();
   }

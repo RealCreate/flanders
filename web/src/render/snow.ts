@@ -35,10 +35,24 @@ vec3 autumnTint(vec3 c, float seed) {
   return mix(c, turned, uAutumn * leafy * (0.55 + 0.45 * fract(seed * 7.13)));
 }`;
 
+/** How hard it rains (0..1) at a tick. Showers come from the game clock (the same on every machine, nothing in the game state): on some days a shower of a
+ *  few hours, most often in spring and autumn, now and then in summer, never in winter (it snows then). Each rises over about an hour and dies away again. */
+export function rainAt(tick: number): number {
+  const DAY = DAY_TICKS, t = ((tick % YEAR) + YEAR) % YEAR, day = Math.floor(t / DAY), season = Math.floor(day / SEASON_DAYS);
+  if (season === 3) return 0;
+  const h = (n: number) => { const x = Math.sin(day * 127.1 + n * 311.7) * 43758.5453; return x - Math.floor(x); };
+  if (h(1) > [0.45, 0.25, 0.5][season]) return 0;   // (the chance of a shower that day: spring, summer, autumn)
+  const start = 0.1 + h(2) * 0.6, len = 0.1 + h(3) * 0.18, f = t / DAY - day;   // (when in the day it comes, and for how long)
+  const strength = 0.55 + 0.45 * h(4);
+  return strength * smooth(start, start + 0.04, f) * (1 - smooth(start + len, start + len + 0.05, f));
+}
+/** The shared wetness of surfaces (0..1): it follows the rain, and dries more slowly than it wets (see main.ts). */
+export const wetUniform = { value: 0 };
+
 /** The shared amount of snow, as a uniform every patched material reads. */
 export const snowUniform = { value: 0 };
 
-const DECL = `uniform float uSnow; varying vec3 vSnowWP;
+const DECL = `uniform float uSnow, uWet; varying vec3 vSnowWP;
 float snowHash(vec2 p) { p = fract(p * vec2(127.1, 311.7)); p += dot(p, p + 19.19); return fract(p.x * p.y); }
 float snowNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(snowHash(i), snowHash(i + vec2(1.0, 0.0)), f.x), mix(snowHash(i + vec2(0.0, 1.0)), snowHash(i + vec2(1.0, 1.0)), f.x), f.y); }`;
@@ -57,7 +71,17 @@ const FRAG = `
     #if defined( STANDARD )
       roughnessFactor = mix(roughnessFactor, 0.7, cover);
     #endif
-  }`;
+  }
+  // rain (rainAt): wet surfaces are darker and glossier, most of all those that face up (roofs, the ground, the tops of walls), where water stands
+  if (uWet > 0.001) {
+    vec3 wetN = inverseTransformDirection(normal, viewMatrix);
+    float up = smoothstep(0.2, 0.9, wetN.y);
+    diffuseColor.rgb *= 1.0 - uWet * (0.22 + 0.18 * up) * (1.0 - uSnow);
+    #if defined( STANDARD ) || defined( PHYSICAL )
+      roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.35, uWet * up * (1.0 - uSnow));
+    #endif
+  }
+`;
 const VERT = `
   {
     vec4 snowP = vec4(transformed, 1.0);
@@ -80,7 +104,7 @@ export function addSnow<T extends THREE.Material>(mat: T): T {
   const before = m.onBeforeCompile, key = m.customProgramCacheKey(), leaves = !!m.userData.leaves;   // (leaves: a material of tree crowns, which turn in autumn)
   m.onBeforeCompile = (sh, renderer) => {
     before.call(m, sh, renderer);
-    sh.uniforms.uSnow = snowUniform;
+    sh.uniforms.uSnow = snowUniform; sh.uniforms.uWet = wetUniform;
     if (leaves) {   // autumn colour, before the snow and the light (one shade per tree: its position)
       sh.uniforms.uAutumn = autumnUniform;
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uAutumn;' + AUTUMN_GLSL)

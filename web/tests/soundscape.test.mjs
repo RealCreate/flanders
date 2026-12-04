@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { listen } from '../src/soundscape.ts';
-import { autumnCover } from '../src/render/snow.ts';
+import { autumnCover, rainAt } from '../src/render/snow.ts';
 
 // buildings_flat rows: kind, tier, x, z, rot, pad, status, pct, staff, residents
 const row = (kind, x, z, { status = 0, staff = 1, residents = 0 } = {}) => [kind, 0, x, z, 0, 0, status, 0, staff, residents];
@@ -37,4 +37,16 @@ test('autumn: none in spring and summer, full late in autumn, gone under the win
   assert.equal(autumnCover(1.5 * season), 0);
   assert.ok(autumnCover(2.8 * season) > 0.99);
   assert.equal(autumnCover(3.6 * season), 0);
+});
+
+test('rain: showers come and go, never in winter, on some days only', () => {
+  const day = 240, season = 10 * day; let wetDays = 0, winter = 0, max = 0;
+  for (let d = 0; d < 40; d++) {
+    let any = 0; for (let k = 0; k < day; k += 2) { const r = rainAt(d * day + k); any = Math.max(any, r); max = Math.max(max, r); if (d >= 30) winter = Math.max(winter, r); }
+    if (any > 0.3) wetDays++;
+  }
+  assert.equal(winter, 0);
+  assert.ok(wetDays >= 5 && wetDays <= 25, `wet days ${wetDays}`);
+  assert.ok(max <= 1 && max > 0.5);
+  assert.equal(rainAt(1234), rainAt(1234 + 4 * season));   // (the same every year)
 });

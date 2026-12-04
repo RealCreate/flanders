@@ -24,8 +24,8 @@ export class Sound {
   // the soundscape round the camera (soundscape.ts): its levels, the beds that play all the time, and the clocks of the sounds that come and go
   private amb: Ambience = SILENCE;
   private windGain: GainNode | null = null; private windFilter: BiquadFilterNode | null = null;
-  private waterGain: GainNode | null = null; private humGain: GainNode | null = null; private humFilter: BiquadFilterNode | null = null;
-  private clocks = { voice: 1, cart: 6, forge: 1, timber: 2, stone: 3, cricket: 0.5, owl: 20, gurgle: 0.5 };
+  private rainGain: GainNode | null = null; private waterGain: GainNode | null = null; private humGain: GainNode | null = null; private humFilter: BiquadFilterNode | null = null;
+  private clocks = { voice: 1, cart: 6, forge: 1, timber: 2, stone: 3, cricket: 0.5, owl: 20, gurgle: 0.5, drip: 0.2 };
   muted = localStorage.getItem('flanders:muted') === '1';
   volume = Math.min(1, Math.max(0, Number(localStorage.getItem('flanders:volume') ?? 0.7)));
   /** Silence the game while its tab is in the background. */
@@ -40,7 +40,7 @@ export class Sound {
     const n = this.ctx.sampleRate * 2, buf = this.ctx.createBuffer(1, n, this.ctx.sampleRate), d = buf.getChannelData(0); let last = 0;
     for (let i = 0; i < n; i++) { const w = Math.random() * 2 - 1; last = (last + 0.02 * w) / 1.02; d[i] = last * 3.5; } // brown-ish noise
     this.noiseBuf = buf;
-    this.wind(); this.fireBed(); this.waterBed(); this.humBed();
+    this.wind(); this.fireBed(); this.waterBed(); this.humBed(); this.rainBed();
     keepAudioAlive(this.ctx, document, window, () => this.muteHidden || document.body.classList.contains('mobile'));
   }
 
@@ -106,6 +106,12 @@ export class Sound {
     g.gain.value = 0; lfo.frequency.value = 0.23; lg.gain.value = 120; lfo.connect(lg); lg.connect(f.frequency);
     s.connect(h); h.connect(f); f.connect(g); g.connect(this.master); s.start(0.7); lfo.start(); this.waterGain = g;
   }
+  /** Rain: a soft, bright hiss, with patter on top (see `update`). */
+  private rainBed() {
+    const c = this.ctx!, s = this.noise(), h = c.createBiquadFilter(), l = c.createBiquadFilter(), g = c.createGain();
+    h.type = 'highpass'; h.frequency.value = 1600; l.type = 'lowpass'; l.frequency.value = 7000; g.gain.value = 0;
+    s.connect(h); h.connect(l); l.connect(g); g.connect(this.master); s.start(0.3); this.rainGain = g;
+  }
   /** The hum of a village: low, muffled, its loudness wandering (see `update`), under the voices and carts. */
   private humBed() {
     const c = this.ctx!, s = this.noise(), f = c.createBiquadFilter(), g = c.createGain();
@@ -169,11 +175,12 @@ export class Sound {
     const c = this.ctx; if (!c || this.muted) return;
     const target = Math.min(0.14, fires * 0.025); this.fireLevel += (target - this.fireLevel) * Math.min(1, dt * 2); this.fireGain!.gain.setTargetAtTime(this.fireLevel, c.currentTime, 0.1);
     if (fires > 0 && Math.random() < dt * 14) this.burst(0.05, 2500 + Math.random() * 2500, 3, 0.12 * Math.min(1, fires * 0.4));
-    const a = this.amb, day = 1 - a.night, calm = battle ? 0.3 : 1, now = c.currentTime;
+    const a = this.amb, day = (1 - a.night) * (1 - a.rain * 0.8), calm = battle ? 0.3 : 1, now = c.currentTime;
     this.birdT -= dt; if (this.birdT <= 0) { this.birdT = (4 + Math.random() * 9) / (0.4 + 1.4 * a.country * day); if (!battle && fires === 0 && day > 0.5) this.bird(); }
     // the beds: wind grows with height, water and the village hum with nearness
     this.windGain?.gain.setTargetAtTime(0.045 + 0.09 * a.height, now, 0.8); this.windFilter?.frequency.setTargetAtTime(380 + 500 * a.height, now, 0.8);
     this.waterGain?.gain.setTargetAtTime(0.11 * a.water, now, 0.6);
+    this.rainGain?.gain.setTargetAtTime(0.16 * a.rain, now, 1.2);
     this.humGain?.gain.setTargetAtTime(a.village * (0.05 + 0.03 * Math.random()) * (0.35 + 0.65 * day) * calm, now, 0.25);
     this.humFilter?.frequency.setTargetAtTime(320 + Math.random() * 140, now, 0.3);
     // and the sounds that come and go, each on its own clock, more often the more there is of it
@@ -188,6 +195,7 @@ export class Sound {
     tick('cricket', 3 * a.night * a.country * (1 - a.height), () => this.cricket(0.01));
     tick('owl', 0.03 * a.night * a.country, () => this.owl(0.022));
     tick('gurgle', 3 * a.water, () => this.gurgle(0.02 * a.water));
+    tick('drip', 9 * a.rain, () => this.burst(0.02, 2500 + Math.random() * 3000, 4, 0.05 * a.rain));   // drops on roofs and leaves
     if (battle && !this.battleOn) this.horn();
     this.battleOn = battle; this.battleT -= dt;
     if (battle && this.battleT <= 0) { this.battleT = 0.12 + Math.random() * 0.35; const f = 1400 + Math.random() * 2600; this.burst(0.09, f, 8, 0.16); this.tone(f * 0.6, 0.14, 'triangle', 0.025); if (Math.random() < 0.2) this.tone(80 + Math.random() * 40, 0.2, 'sine', 0.1, 0, 50); }

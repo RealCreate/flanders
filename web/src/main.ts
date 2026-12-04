@@ -48,10 +48,11 @@ import { Atmosphere } from './render/sky';
 import { cloudShadows } from './render/groundtex';
 import { Birds } from './render/birds';
 import { FallingLeaves } from './render/leaves';
+import { Rain } from './render/rain';
 import { Mist } from './render/mist';
 import { installGrade, gradeInstalled } from './render/look';
 import { PostChain } from './render/post';
-import { autumnCover, autumnUniform, snowCover, snowUniform } from './render/snow';
+import { autumnCover, autumnUniform, rainAt, snowCover, snowUniform, wetUniform } from './render/snow';
 import { CameraRig } from './render/camera';
 import { Forest } from './render/trees';
 import { buildModel, Effects, type BuildingModel, type VillageView } from './render/buildings';
@@ -196,6 +197,8 @@ let grass: GrassTufts | null = null;
 let birds: Birds | null = null;
 /** Leaves falling round the camera in autumn (leaves.ts). */
 let leaves: FallingLeaves | null = null;
+/** Showers (rain.ts; when, from snow.ts's rainAt). */
+let rain: Rain | null = null;
 /** Morning mist over the low ground (mist.ts). */
 const mist = new Mist();
 /** (the profiler) whether cloud shadows are drawn and the wear map is kept: the performance monitor switches them off to measure what they cost. */
@@ -1829,7 +1832,7 @@ async function startGame(name: string, username: string, pve = false) {
   forest = new Forest(seedBig, terrain, treeData); scene.add(forest.group);
   ui.progress(50, 'Waking the animals…'); await nextFrame();
   grass = new GrassTufts(terrain); scene.add(grass.mesh);
-  birds = new Birds(terrain); scene.add(birds.mesh); leaves = new FallingLeaves(); scene.add(leaves.mesh); scene.add(mist.group); mist.setBase(natural_river_level());
+  birds = new Birds(terrain); scene.add(birds.mesh); leaves = new FallingLeaves(); scene.add(leaves.mesh); rain = new Rain(); scene.add(rain.mesh); scene.add(mist.group); mist.setBase(natural_river_level());
   wildlife = new Wildlife(seedBig, terrain, forest.all, Array.from(village_sites(seedBig))); scene.add(wildlife.group);
   crowd = new Crowd(); scene.add(crowd.group);
   travellers = new Travellers(terrain); scene.add(travellers.group);
@@ -4512,6 +4515,7 @@ function setupPerf() {
     { name: 'Grass tufts', set: layer(() => grass ? [grass.mesh] : []) },
     { name: 'Birds', set: layer(() => birds ? [birds.mesh] : []) },
     { name: 'Falling leaves', set: layer(() => leaves ? [leaves.mesh] : []) },
+    { name: 'Rain', set: layer(() => rain ? [rain.mesh] : []) },
     { name: 'Morning mist', set: layer(() => [mist.group]) },
     { name: 'Cloud shadows', set: on => { cloudLayer = on; } },
     { name: 'Worn paths (tracking)', set: on => { wearLayer = on; } },
@@ -4571,9 +4575,10 @@ let photoPhase: number | null = null;
 function hear() {
   const t = rig.target, h = rig.cam.position.y - t.y;
   let wet = 0; for (let r = 1; r <= 3; r++) for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4 + r * 0.4; if (terrain.wetAt(t.x + Math.cos(a) * r * 9, t.z + Math.sin(a) * r * 9)) wet += 1 / 24; }
-  return listen(t.x, t.z, buildingsNow(lv.world), wet, h, atmo.night);
+  return listen(t.x, t.z, buildingsNow(lv.world), wet, h, atmo.night, atmo.rain);
 }
-let autumnOverride: number | null = null;   // (testing: a fixed amount of autumn, see __game.setAutumn)
+let autumnOverride: number | null = null;
+let rainOverride: number | null = null;   // (testing: a fixed shower, see __game.setRain)   // (testing: a fixed amount of autumn, see __game.setAutumn)
 let last = 0, miniT = 0, scareT = 0, scares: { x: number; z: number }[] = [];
 let forestShadowVersion = -1;
 /** Draw the scene: through the image effects when any is on, else straight to the screen. */
@@ -4760,6 +4765,10 @@ function frame(now: number) {
     const ph = photoPhase ?? dayPhase(Number(lv.world.tick()) + (replay ? 0 : Math.min(acc, 1)));   // (photo mode can hold any hour)
     snowUniform.value = snowOverride ?? snowCover(Number(lv.world.tick()));   // snow in winter (render/snow.ts)
     autumnUniform.value = autumnOverride ?? autumnCover(Number(lv.world.tick()));   // and the leaves turn in autumn
+    // showers: the light and haze follow at once (by setting the clock again), the ground gets wet in a few seconds and dries over a minute or so
+    const wet = rainOverride ?? rainAt(Number(lv.world.tick()));
+    if (Math.abs(wet - atmo.rain) > 0.01 || (wet === 0 && atmo.rain !== 0)) { atmo.rain = wet; lastPhase = -1; }
+    wetUniform.value += (wet - wetUniform.value) * Math.min(1, dt * (wet > wetUniform.value ? 0.35 : 0.02));
     if (Math.abs(ph - lastPhase) > 0.0008 || lastPhase < 0) { lastPhase = ph; atmo.setClock(ph); forest.setLight(atmo.lightDirection, atmo.sun, atmo.hemi); setNightLight(atmo.night); post.setNight(atmo.night); for (const v of all) v.props.setNight(atmo.night); }
   }
   lightLamps(all, now);
@@ -4787,6 +4796,7 @@ function frame(now: number) {
   mist.update(atmo.phase, now / 1000, rig.target.x, rig.target.z, (scene.fog as THREE.FogExp2).color); if (showroom) mist.group.visible = false;
   birds?.update(Math.min(dt, 0.1), now / 1000, rig.target.x, rig.target.z, atmo.night, settings().crowds && !showroom);
   leaves?.update(now / 1000, rig.target, showroom ? 1e9 : rig.cam.position.y - rig.target.y);
+  rain?.update(now / 1000, atmo.rain, rig.target, showroom ? 1e9 : rig.cam.position.y - rig.target.y);
   perf.stop('animals');
   perf.start('crowd upload');
   travellers.update(worldDt, sceneTime, travellerVillages());
@@ -4858,7 +4868,7 @@ function debugPlace(kind: number, dx: number, dy: number, r = 0) {
 }
 if (DEBUG_HOOKS) (window as any).__game = {
   get worldShips() { return worldShips; }, selectDets, runShowcaseVillage, startReplay, stopReplay, get replay() { return replay; }, debugPlace, runModelVillage, selectBuilding, toggleMulti, selectWallRun, selectRuin, KIND_ICON, setSpeed, selectKind, frame, updateGhost,
-  get renderer() { return renderer; }, get forest() { return forest; }, get atmo() { return atmo; }, get post() { return post; }, toggleShowroom, setSnow(v: number | null) { snowOverride = v; }, setAutumn(v: number | null) { autumnOverride = v; }, get scene() { return scene; }, get terrain() { return terrain; }, get rig() { return rig; },
+  get renderer() { return renderer; }, get forest() { return forest; }, get atmo() { return atmo; }, get post() { return post; }, toggleShowroom, setSnow(v: number | null) { snowOverride = v; }, setAutumn(v: number | null) { autumnOverride = v; }, setRain(v: number | null) { rainOverride = v; }, get scene() { return scene; }, get terrain() { return terrain; }, get rig() { return rig; },
   get paintTool() { return paintTool; }, syncPaint, get grass() { return grass; }, get birds() { return birds; }, get sound() { return sound; }, hear, cloudShadows,
   get perf() { return perf; }, get world() { return lv.world; }, get lv() { return lv; }, get rivals() { return rivals; }, get wildlife() { return wildlife; }, get fx() { return fx; }, get crowd() { return crowd; }, ui, afterLocalChange, refreshTerrain,
   /** (testing) run n whole ticks of the live game at once: your village and, in a PVE game, the computer's. */

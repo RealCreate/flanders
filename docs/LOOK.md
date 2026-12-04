@@ -191,6 +191,10 @@ before (`HEAD_SCALE`, `HEAD_LIFT`, `TORSO_ROUND`).
   grazing angles (Fresnel).
 - Photo mode (F9, `photo.ts`) gains a light slider (any hour from dawn to night; the game's clock takes the light back when photo mode ends) and a
   miniature blur switch, beside Save picture.
+- Rain (`rainAt` in `snow.ts`, from the game clock like the snow: on some days a shower of a few hours, most often in spring and autumn, never in
+  winter): the sun all but goes, a grey haze closes in (denser fog) and an overcast dome of the haze's colour hides the blue sky (`Atmosphere.rain`);
+  streaks fall round the camera (`render/rain.ts`, lines on a repeating lattice like the leaves); surfaces get wet (`uWet` in the snow patch: darker,
+  and glossier where they face up) in a few seconds and dry over a minute or so; and the soundscape gets a hiss and drops, and the birds go quiet.
 
 ## Next
 

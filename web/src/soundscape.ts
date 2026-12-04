@@ -17,9 +17,11 @@ export type Ambience = {
   height: number;
   /** 0 by day, 1 at night. */
   night: number;
+  /** How hard it rains: 0..1. */
+  rain: number;
 };
 
-export const SILENCE: Ambience = { water: 0, village: 0, forge: 0, timber: 0, stone: 0, country: 0, height: 0, night: 0 };
+export const SILENCE: Ambience = { water: 0, village: 0, forge: 0, timber: 0, stone: 0, country: 0, height: 0, night: 0, rain: 0 };
 
 /** Building kinds that make a sound of their own while they work (the core's kind numbers, see buildings.ts's MODELS). */
 const FORGE = new Set([12, 13, 14]);         // smelter, blacksmith, mint
@@ -36,8 +38,9 @@ const smooth = (a: number, b: number, x: number) => { const t = clamp01((x - a) 
  * @param wet the share (0..1) of points round (x, z) that are water
  * @param height the camera's height above (x, z)
  * @param night 0 by day, 1 at night
+ * @param rain how hard it rains, 0..1
  */
-export function listen(x: number, z: number, buildings: ArrayLike<number>, wet: number, height: number, night: number): Ambience {
+export function listen(x: number, z: number, buildings: ArrayLike<number>, wet: number, height: number, night: number, rain = 0): Ambience {
   const R = 38;   // how far a building is heard (at the ground)
   let people = 0, forge = 0, timber = 0, stone = 0;
   for (let i = 0; i + STRIDE <= buildings.length; i += STRIDE) {
@@ -59,5 +62,6 @@ export function listen(x: number, z: number, buildings: ArrayLike<number>, wet: 
     country: clamp01(1 - village * 0.8) * (1 - 0.6 * h),
     height: h,
     night: clamp01(night),
+    rain: clamp01(rain),
   };
 }
