@@ -3,7 +3,7 @@ import { touchHint, touchWording } from '../touchtext';
 import { studyLock, ARMY_STUDIES, type Study } from '../research';
 import { dayPhase, clockText, nightFactor } from '../daycycle';
 import { HALF } from '../render/terrain';
-import { CATS, RES, defs, units, fmtCost, resIcon, KIND_ICON, LEVEL_TOOL, PLANT_TOOL, TIER_NAMES, tierName, type BuildingDef } from '../data';
+import { CATS, RES, defs, units, fmtCost, resIcon, KIND_ICON, LEVEL_TOOL, PLANT_TOOL, PAINT_TOOL, TIER_NAMES, tierName, type BuildingDef } from '../data';
 import { buildSearch } from '../buildsearch';
 import { ORDER_NAMES, TROOP_GROUPS } from '../battlefield';
 import type { BribeOffer } from '../bribe';
@@ -142,6 +142,7 @@ const isTouchUi = () => typeof document !== 'undefined' && document.body.classLi
 const forTouch = (text: string) => typeof document !== 'undefined' && document.body.classList.contains('mobile') ? touchWording(text) : text;
 const SEASONS = ['Spring', 'Summer', 'Autumn', 'Winter'];
 const BUILDABLE = defs.filter(d => d.id !== 15).sort((a, b) => a.cat - b.cat || a.id - b.id);
+const PAINT_DESC = 'Paints the ground: lush grass, dry meadow, packed earth, gravel, sand, a flower meadow, forest floor or mud, with a brush or by dragging out a rectangle (Area). Wipe brings back the natural ground. Free: it only changes the look.';
 const PLANT_DESC = 'Plants young trees with a brush for one wood each, so forests can grow back for woodcutters and hunters. R changes the brush size. A Forester does it for you.';
 const LEVEL_DESC = 'Levels a round patch of ground to a Target height you choose in the bar (or Auto: the land just outside it): fills pits and cuts bumps, and takes away any ditch or earthworks inside. R changes the size. Buildings in the patch must already stand at that height.';
 const findBuildCards = buildSearch([
@@ -153,6 +154,7 @@ const findBuildCards = buildSearch([
       description: `${CATS[category].name} ${d.desc}` };
   }),
   { id: PLANT_TOOL, category: defs[33].cat, name: 'Plant Trees', keywords: ['forest', 'wood', 'tree', 'forester', 'grow'], description: PLANT_DESC },
+  { id: PAINT_TOOL, category: defs[33].cat, name: 'Paint Ground', keywords: ['paint', 'brush', 'texture', 'dirt', 'gravel', 'sand', 'meadow', 'flowers', 'mud', 'grass', 'area'], description: PAINT_DESC },
   { id: LEVEL_TOOL, category: defs[33].cat, name: 'Level Ground', keywords: ['flatten', 'terrain'], description: `Land ${LEVEL_DESC}` },
 ]);
 
@@ -948,6 +950,11 @@ export class UI {
     pc.innerHTML = `<span class="ico">${icon('park', 30)}</span><span><span class="nm">Plant Trees</span><span class="ds">${PLANT_DESC}</span><span class="cost"><span data-r="0" data-n="1">${resIcon(0)} 1 a tree</span></span></span>`;
     pc.onclick = () => this.h.select(PLANT_TOOL);
     el.appendChild(pc); this.cards.set(PLANT_TOOL, pc);
+    const gc = document.createElement('button');
+    gc.type = 'button'; gc.className = 'card'; gc.dataset.id = String(PAINT_TOOL); gc.setAttribute('aria-label', 'Paint Ground'); gc.setAttribute('aria-pressed', 'false');
+    gc.innerHTML = `<span class="ico">${icon('garden', 30)}</span><span><span class="nm">Paint Ground</span><span class="ds">${PAINT_DESC}</span><span class="cost"><span>Free</span></span></span>`;
+    gc.onclick = () => this.h.select(PAINT_TOOL);
+    el.appendChild(gc); this.cards.set(PAINT_TOOL, gc);
     this.updateBuildResults();
   }
 

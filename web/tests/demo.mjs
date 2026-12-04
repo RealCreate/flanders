@@ -28,6 +28,8 @@ export function buildDemo(seed = 1337n) {
     deposit(kind, x, y) { return w.demo(1, kind, x, y); },
     grove(x, y, r) { w.demo(2, x, y, r); },
     forestSpot(minR, maxR, from, to) { const v = w.forest_spot(minR, maxR, from, to); return v.length ? [v[0], v[1], v[2]] : null; },
+    road(pts) { const before = w.building_count(); w.lay_road(Int32Array.from(pts.flat().map(Math.round))); const out = []; for (let i = before; i < w.building_count(); i++) out.push(i); return out; },
+    upgradeRoad(i) { let c = w.upgrade_road(i); if (c === -6) { fill(); c = w.upgrade_road(i); } return c === 0; },
   };
   buildModelVillage(api);
   return w;

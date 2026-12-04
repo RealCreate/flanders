@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import { buildModel } from './buildings';
 import { ROOFS } from '../flag';
+import { groundMaterial } from './groundtex';
+import { addSnow } from './snow';
+
+/** The hall's floor: the village's grass (groundtex.ts), and snow on it in winter like everywhere else. */
+function platformMat() { const m = groundMaterial(0x6f8a4a); addSnow(m); return m; }
 
 const PLAIN_SKIP = new Set([24, 32, 33, 34, 37, 38]);   // earthworks and the road/bridge previews have nothing to show
 const STEP = 30;
@@ -9,7 +14,7 @@ const STEP = 30;
  *  nothing here exists in the game), so every stage of every building can be looked at side by side. */
 export function buildShowroom(defs: { id: number; name: string; maxTier: number }[], tierName: (kind: number, tier: number) => string, x0: number, z0: number) {
   const g = new THREE.Group(), rows = defs.filter(d => !PLAIN_SKIP.has(d.id)), cols = 4 + 1 + 1 + 1, roofRow = rows.length;   // (and one more row below them: the village roof palettes)
-  const platform = new THREE.Mesh(new THREE.BoxGeometry(cols * STEP + 80, 1, (rows.length + 1) * STEP + 20), new THREE.MeshStandardMaterial({ color: 0x6f8a4a, roughness: 1 }));
+  const platform = new THREE.Mesh(new THREE.BoxGeometry(cols * STEP + 80, 1, (rows.length + 1) * STEP + 20), platformMat());
   platform.position.set(x0 + (cols * STEP) / 2 - 50, 0.1, z0 + ((rows.length + 1) * STEP) / 2 - STEP / 2); platform.receiveShadow = true; g.add(platform);
   const label = (text: string, x: number, z: number, big = false) => {
     const c = document.createElement('canvas'); c.width = 512; c.height = 96; const k = c.getContext('2d')!;

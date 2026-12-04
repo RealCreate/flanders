@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { WIND } from './clouds';
 import type { Terrain } from './terrain';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
@@ -41,7 +42,7 @@ export class Particles {
       transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
       uniforms: { projectionScale: { value: projectionScale } },
       vertexShader: 'uniform float projectionScale; attribute float aSize; attribute vec4 aCol; varying vec4 vC; void main(){ vC=aCol; vec4 mv=modelViewMatrix*vec4(position,1.); gl_PointSize=clamp(aSize*projectionScale/max(-mv.z,1.),1.,80.); gl_Position=projectionMatrix*mv; }',
-      fragmentShader: 'varying vec4 vC; void main(){ float d=length(gl_PointCoord-.5)*2.; float a=smoothstep(1.,.15,d)*vC.a; if(a<.01) discard; gl_FragColor=vec4(vC.rgb,a); }',
+      fragmentShader: 'varying vec4 vC; void main(){ float d=length(gl_PointCoord-.5)*2.; float a=(1.-smoothstep(.15,1.,d))*vC.a; if(a<.01) discard; gl_FragColor=vec4(vC.rgb,a); }',
     });
     this.points = new THREE.Points(g, mat); this.points.frustumCulled = false; this.points.renderOrder = 5; this.points.visible = false;
   }
@@ -217,7 +218,7 @@ export class Effects2 {
         const py = (kind === 0 ? gy + 1.2 + Math.random() * 3.6 : this.terrain.heightAt(px, pz) + 0.3 + Math.random() * 1.2);
         const hot = Math.random();
         this.flames.emit(px, py, pz, (Math.random() - 0.5) * 0.7, 1.4 + Math.random() * 2.4, (Math.random() - 0.5) * 0.7, 0.55 + Math.random() * 0.6, kind === 0 ? 3.4 : 4.2, 0.6, 1, 0.35 + hot * 0.5, 0.05 + hot * 0.12, 0.85);
-        if (Math.random() < 0.55) this.smoke.emit(px, py + 1.4, pz, 0.6 + Math.random() * 0.6, 1.6 + Math.random() * 1.2, (Math.random() - 0.5) * 0.7, 3 + Math.random() * 2.5, 3.2, 12, 0.16, 0.15, 0.15, 0.55);
+        if (Math.random() < 0.55) { const lean = 0.6 + Math.random() * 0.6; this.smoke.emit(px, py + 1.4, pz, WIND.x * lean + (Math.random() - 0.5) * 0.3, 1.6 + Math.random() * 1.2, WIND.z * lean + (Math.random() - 0.5) * 0.7, 3 + Math.random() * 2.5, 3.2, 12, 0.16, 0.15, 0.15, 0.55); }
         if (Math.random() < 0.05) this.flames.emit(px, py, pz, (Math.random() - 0.5) * 3, 3 + Math.random() * 3, (Math.random() - 0.5) * 3, 0.9, 0.35, 0.1, 1, 0.85, 0.3, 1);
       }
     }

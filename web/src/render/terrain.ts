@@ -1,9 +1,11 @@
 import * as THREE from 'three';
-import { addSnow } from './snow';
+import { addSnow, setGround } from './snow';
 import { terrain_land_rows, type World } from '../wasm/game_core.js';
 import { patchWater, waterNormalTexture, type WaterSurface } from './water';
 import { freeze } from './static';
 import { groundDetailTexture, patchGround } from './groundtex';
+import { GROUND_COLOURS, GroundPaint, paintAt, strokeBox } from './groundpaint';
+import { WearMap } from './wear';
 import { renderedRiverAt, riverFootprint, riverGrid, riverStageAt, seaGrid, triangleHeight } from './rivergrid';
 
 export const HALF = 1200;
@@ -70,6 +72,13 @@ export const deck = (ax: number, az: number, bx: number, bz: number, half: numbe
 
 export class Terrain {
   scorch: Float32Array = new Float32Array(0); // burnt ground discs [x, z, r, ...] from every village
+  /** Painted ground round your village, read by the ground shader (groundpaint.ts). */
+  readonly paint = new GroundPaint();
+  /** Worn ground round your village, where the villagers walk most (wear.ts): centred with the paint map. */
+  readonly wear = new WearMap();
+  /** Every village's paint strokes [x, z, half_w, half_h, rot, kind, ...]: where the map of `paint` does not reach, they tint the vertex colours. Set with `setPaints`. */
+  private paintsAll: Float32Array = new Float32Array(0);
+  private paintsBox = [0, 0, -1, -1];
   heights: Float32Array;       // current (with pads, with coast drop)
   private heightBits: Uint32Array;   // the same memory read as bits, for `heightsHash`
   base: Float32Array;          // base terrain
@@ -106,7 +115,7 @@ export class Terrain {
       this.riverStages[k] = raw[k * 2 + 1];
     }
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, map: grainTexture(), roughness: 0.96, metalness: 0 });
-    patchGround(mat, groundDetailTexture());
+    patchGround(mat, groundDetailTexture(), this.paint, this.wear);
     addSnow(mat);   // (after the ground's own patch: see snow.ts)
     this.mesh = new THREE.Group();
     const S = CHUNK + 1;   // vertices per chunk side
@@ -135,6 +144,7 @@ export class Terrain {
     this.heightData = new Uint16Array(NV * NV);
     this.heightTex = new THREE.DataTexture(this.heightData, NV, NV, THREE.RedFormat, THREE.HalfFloatType);
     this.heightTex.minFilter = this.heightTex.magFilter = THREE.NearestFilter; this.heightTex.generateMipmaps = false;
+    setGround(this.heightTex, HALF, STEP, NV);   // (walls read the ground's height for the grime at their foot: snow.ts)
     this.uploadHeights();
     // The sea extends past the camera's far plane and leaves room for each river surface.
     const footprint = this.riverCells = riverFootprint(this.riverStages, NV);
@@ -253,6 +263,39 @@ export class Terrain {
     this.dirtyHeightRows.clear(); this.heightTex.needsUpdate = true; this.heightAt0 = t;
   }
 
+  /** The paint strokes of every village (`all`), and yours with your hall at (x, z), which the shader's map holds. Returns the world box whose ground needs redrawing
+   *  ([x0, z0, x1, z1]), or null when nothing changed. */
+  setPaints(all: Float32Array, own: Float32Array, x: number, z: number): [number, number, number, number] | null {
+    this.paint.set(own, x, z); this.wear.centre(x, z);
+    // only the strokes the map does not wholly hold tint the vertices
+    const far: number[] = [];
+    for (let o = 0; o + 5 < all.length; o += 6) { const b = strokeBox(all, o); if (!this.paint.covers(b[0], b[1]) || !this.paint.covers(b[2], b[3])) for (let k = 0; k < 6; k++) far.push(all[o + k]); }
+    if (far.length === this.paintsAll.length && far.every((v, i) => v === this.paintsAll[i])) return null;
+    const box = (a: ArrayLike<number>) => { const b = [Infinity, Infinity, -Infinity, -Infinity]; for (let o = 0; o + 5 < a.length; o += 6) { const s = strokeBox(a, o); b[0] = Math.min(b[0], s[0]); b[1] = Math.min(b[1], s[1]); b[2] = Math.max(b[2], s[2]); b[3] = Math.max(b[3], s[3]); } return b; };
+    const before = this.paintsBox, after = box(far);
+    this.paintsAll = Float32Array.from(far); this.paintsBox = after;
+    const u = [Math.min(before[0], after[0]), Math.min(before[1], after[1]), Math.max(before[2], after[2]), Math.max(before[3], after[3])];
+    return u[2] >= u[0] ? [u[0], u[1], u[2], u[3]] : null;
+  }
+
+  /** The ground's vertex colour nearest (x, z) (linear, as the shader gets it before its own detail). */
+  groundColour(x: number, z: number, out: THREE.Color) {
+    const i = Math.min(NV - 1, Math.max(0, Math.round((x + HALF) / STEP))), j = Math.min(NV - 1, Math.max(0, Math.round((z + HALF) / STEP)));
+    const last = this.chunkAt.length - 1, c = this.chunkAt[Math.min(last, Math.floor(j / CHUNK))][Math.min(last, Math.floor(i / CHUNK))];
+    const o = ((j - c.j0) * (CHUNK + 1) + (i - c.i0)) * 3, a = c.col.array as Float32Array;
+    return out.setRGB(a[o], a[o + 1], a[o + 2]);
+  }
+  /** How steep the ground is at (x, z): 0 flat, about 1 a slope of 45 degrees. */
+  slopeAt(x: number, z: number) {
+    const e = STEP;
+    return Math.hypot(this.heightAt(x + e, z) - this.heightAt(x - e, z), this.heightAt(x, z + e) - this.heightAt(x, z - e)) / (2 * e);
+  }
+
+  /** Recompute the colours (and the rest) of the ground in a world box. */
+  recolour(x0: number, z0: number, x1: number, z1: number) {
+    this.updateRegion(Math.floor((x0 + HALF) / STEP) - 1, Math.floor((z0 + HALF) / STEP) - 1, Math.ceil((x1 + HALF) / STEP) + 1, Math.ceil((z1 + HALF) / STEP) + 1);
+  }
+
   /** Recompute vertices in grid index rectangle [i0,i1]x[j0,j1] from heights (and refresh colours/normals). */
   updateRegion(i0: number, j0: number, i1: number, j1: number) {
     i0 = Math.max(0, i0); j0 = Math.max(0, j0); i1 = Math.min(NV - 1, i1); j1 = Math.min(NV - 1, j1);
@@ -288,9 +331,15 @@ export class Terrain {
         const d = Math.hypot(sx, sz), edge = sr * (0.8 + 0.2 * Math.sin(Math.atan2(sz, sx) * 5 + q));
         if (d < edge) { const a = 1 - THREE.MathUtils.smoothstep(d, edge * 0.45, edge); col.lerp(d < edge * 0.5 ? char : ash, Math.min(1, a * 1.3) * 0.92); }
       }
-      // levelled building ground turns to packed earth
+      // painted ground beyond the map the shader reads (another village's, or far along a road): a softer tint into the vertex colour
+      if (x >= this.paintsBox[0] && x <= this.paintsBox[2] && z >= this.paintsBox[1] && z <= this.paintsBox[3] && !this.paint.covers(x, z)) {
+        const kind = paintAt(this.paintsAll, x, z);
+        if (kind > 0) col.copy(GROUND_COLOURS[kind]).multiplyScalar(1 / 1.18);
+      }
+      // levelled ground: a deep cut or fill shows packed earth, in ragged patches; gentle grading (a building pad, a plaza levelled by a hand's breadth) grows
+      // back to grass, so a big levelled village is not one sheet of brown
       const diff = Math.abs(h - this.base[k]);
-      if (diff > 0.04) col.lerp(dirt, Math.min(1, diff * 0.9 + 0.35) * 0.8);
+      if (diff > 0.04) col.lerp(dirt, THREE.MathUtils.smoothstep(diff + noise * 0.25, 0.3, 1.4) * 0.8);
       // into every chunk that holds this vertex (one, or two or four on a seam between chunks)
       const cr = col.r * 1.18, cg = col.g * 1.18, cb = col.b * 1.18, nX = nx * invLength, nZ = nz * invLength;
       const ciHi = Math.min(last, Math.floor(i / CHUNK)), cjHi = Math.min(last, Math.floor(j / CHUNK));

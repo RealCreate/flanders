@@ -89,7 +89,15 @@ export function patchWater(mat: THREE.MeshStandardMaterial, src: DepthSource, su
         vec2 uvB = mat2(0.8, -0.6, 0.6, 0.8) * vWP.xz * 0.43${sea ? ' + uTime * vec2(-0.0072, 0.0108)' : ''};
         float shallow = exp(-depth * 0.62);
         vec3 deepC = vec3(0.055, 0.215, 0.33), midC = vec3(0.10, 0.36, 0.46), shoreC = vec3(0.34, 0.66, 0.66);
-        vec3 wc = mix(mix(deepC, midC, 1.0 - smoothstep(1.2, 5.0, depth)), shoreC, shallow * 0.85);
+        // (rivers are shallow: read their depth as about twice as much, or they are the light shore colour from bank to bank)
+        float cd = depth${sea ? '' : ' * 2.4'}; shallow = exp(-cd * 0.62);
+        vec3 wc = mix(mix(deepC, midC, 1.0 - smoothstep(1.2, 5.0, cd)), shoreC, shallow * 0.85);
+        ${sea ? '' : `// a soft wet band where the river (or a dug channel) meets its bank, ragged with the ripple texture
+        float bank = 1.0 - smoothstep(0.02, 0.22, depth + (texture2D(normalMap, vWP.xz * 0.11).g - 0.5) * 0.12);
+        wc = mix(wc, vec3(0.62, 0.74, 0.70), bank * 0.45);`}
+        // the sky in the water at grazing angles (Fresnel), most of all from low down
+        float fres = pow(1.0 - clamp(normalize(cameraPosition - vWP).y, 0.0, 1.0), 4.0);
+        wc = mix(wc, vec3(0.6, 0.72, 0.84), fres * 0.45);
         ${sea ? `float nz = texture2D(normalMap, vWP.xz * 0.09 + uTime * vec2(0.006, -0.004)).g;
         float edge = 1.0 - smoothstep(0.06, 0.5, depth + (nz - 0.5) * 0.24 + 0.045 * sin(uTime * 1.4 + vWP.x * 0.7 + vWP.z * 0.5));
         float crest = smoothstep(0.78, 0.96, texture2D(normalMap, uvA * 2.1).g) * (1.0 - smoothstep(0.4, 2.2, depth)) * 0.35;

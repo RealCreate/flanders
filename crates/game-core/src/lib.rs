@@ -30,6 +30,7 @@ mod roadnet;
 #[cfg(test)]
 mod roadnet_tests;
 mod flatten;
+mod paint;
 mod forestry;
 mod plague;
 pub mod radii;
@@ -443,6 +444,8 @@ pub struct World {
     #[serde(skip)] net_base: std::cell::RefCell<Option<(u64, std::rc::Rc<pathnet::Net>)>>,   // the same without the road marks: what the roads themselves are routed over (derived)
     #[serde(skip)] link_stamp: std::cell::Cell<u64>,   // what the village looked like when the invisible paths were last worked out (derived: see `refresh_links`)
     moat_water: Vec<[f32; 4]>,   // the surface of the water in each moat piece, for drawing: [x, y, reach, level] (derived: see `compute_moat_water`)
+    #[serde(skip)] paints: Vec<[f32; 6]>,   // ground the player painted [x, y, half_w, half_h, rot, kind] (paint.rs): only its look; carried in a snapshot (layout I), part of the state hash
+    #[serde(skip)] paint_ver: u32,
     #[serde(skip)] planted: Vec<forestry::Planted>,   // trees the player (or a forester) planted [x, y, tick]: carried beside the world in a snapshot (see `snapshot`), part of the state hash
     groves: Vec<[f32; 3]>,       // patches of forest kept standing inside a big cleared area [x, y, radius] (the model village's woodcutter grove)
     bridges: Vec<[f32; 4]>,      // bridges built over water [ax, ay, bx, by]
@@ -460,6 +463,7 @@ pub struct World {
 }
 
 /// Start of every world snapshot: a name and the layout version. Bump the version when a field of the world is added, removed or changes type (a snapshot of another layout is refused).
+const PAINT_SNAP_MAGIC: &[u8; 8] = b"FLWORLDI";   // + the ground the player painted (paint.rs)
 const COMPANY_SNAP_MAGIC: &[u8; 8] = b"FLWORLDH";   // + the battle's companies and which soldier stands in which (company.rs)
 const AUDIT_SNAP_MAGIC: &[u8; 8] = b"FLWORLDG";   // + the armies away per target village (audit A1.4) and what each ruin was (A1.6)
 /// What a ruin from before A1.6 remembers: nothing (no aux, no mode, no options, automatic workers).
@@ -505,6 +509,15 @@ pub fn world_restore(bytes: &[u8]) -> Option<World> {
     // layout H: a layout G body, then a block with the battle's companies and each soldier's company, then that block's length
     type CompanyState = Option<(Vec<company::Company>, Vec<u16>)>;
     let mut companies: CompanyState = None;
+    // layout I: a layout H body, then a block with the painted ground, then that block's length
+    let mut paints: Vec<[f32; 6]> = vec![];
+    let (magic, payload) = if magic == PAINT_SNAP_MAGIC {
+        let (rest, len) = payload.split_at_checked(payload.len().checked_sub(4)?)?;
+        let (body, i) = rest.split_at_checked(rest.len().checked_sub(u32::from_le_bytes(len.try_into().ok()?) as usize)?)?;
+        paints = bincode::deserialize(i).ok()?;
+        if !World::paints_valid(&paints) { return None; }
+        (COMPANY_SNAP_MAGIC as &[u8], body)
+    } else { (magic, payload) };
     let (magic, payload) = if magic == COMPANY_SNAP_MAGIC {
         let (rest, len) = payload.split_at_checked(payload.len().checked_sub(4)?)?;
         let (body, h) = rest.split_at_checked(rest.len().checked_sub(u32::from_le_bytes(len.try_into().ok()?) as usize)?)?;
@@ -537,6 +550,7 @@ pub fn world_restore(bytes: &[u8]) -> Option<World> {
         w.emergency_tools = tools;
         if planted.len() > forestry::MAX_PLANTED || planted.iter().any(|p| !p.0.is_finite() || !p.1.is_finite()) { return None; }
         w.planted = planted;
+        w.paints = paints;
         if w.battle.is_some() != state.is_some() || tech > tactics::TECH_MASK { return None; }
         if !estate.valid() { return None; }
         w.estate = estate;
@@ -756,7 +770,7 @@ fn demolition_refund_of(b: &Building) -> Vec<Amount> {
 impl World {
     /// The whole state of the village as bytes (the caches are not in it: they are rebuilt on demand). `world_restore` turns it back into the same world, to the last bit.
     pub fn snapshot(&self) -> Vec<u8> {
-        let mut v = COMPANY_SNAP_MAGIC.to_vec();
+        let mut v = PAINT_SNAP_MAGIC.to_vec();
         let marches: Vec<_> = self.dets.iter().map(march::Det::save_march).collect();
         let battle = self.battle.as_ref();
         let tactical_state = (self, marches, self.military_tech, self.auto_bridge, battle.map(|b| &b.tactics));
@@ -770,6 +784,9 @@ impl World {
         let companies = battle.map(|b| (&b.tactics.companies, b.units.iter().map(|u| u.co).collect::<Vec<u16>>()));
         let h = bincode::serialize(&companies).expect("a world can be written");
         v.extend(&h); v.extend((h.len() as u32).to_le_bytes());
+        // layout I: then the painted ground, then that block's length
+        let i = bincode::serialize(&self.paints).expect("a world can be written");
+        v.extend(&i); v.extend((i.len() as u32).to_le_bytes());
         v
     }
 
@@ -779,7 +796,7 @@ impl World {
             seed, ox, oy, tick: 0, rng: Rng(seed ^ 0x9E3779B97F4A7C15 ^ ((ox as i64 as u64) << 20) ^ (oy as i64 as u64)),
             buildings: vec![], deposits: terrain::deposits(seed), stock: [0; N_RES], population: 10, sick: 0, children: 3, elders: 0, born: 0, arrived: 0, enlisted: 0, left: 0, died: [0; 5], unburied: 0, buried: 0, graves_used: 0, devotion: 0, relations: vec![], married: vec![], last_envoy: vec![], market_sold: [0; market::MARKET_GOODS.len()], style: 0, hero: None, defer_roads: false, neutral_done: vec![], explored: vec![0; (FOG_N * FOG_N) as usize], choice: None, mood: 0, mood_until: 0, quarantine_until: 0, plague_start: 0, plague_end: 0, plague_camp: None, share_until: 0, caravans: vec![], journeys: vec![], arrivals: vec![], awaiting: vec![], delivered: vec![], treaties: vec![], warm: true, cold_days: 0, eff: 100, eff_first: 100, eff_rest: 100, jobs: 0,
             events: vec![], sites: terrain::sites(seed), flow: [0; N_RES], meal_credit: 0, emergency_tools: [0; 2], estate: estate::Estate { active: true, ..Default::default() }, ledger: ledger::Ledger::new(DEFS.len()), levels: vec![], flats: vec![], roads: vec![], road_links: vec![], road_tier: vec![], road_conn: vec![], military_tech: 0, auto_bridge: false, rally: [None; 2], vets: [0; NK], train_acc: [0; NK], last_battle_frame: vec![], wilds: wilds::Wilds::default(), realm: realm::Realm::default(),
-            army: [0; NK], queue: [0; NK], train_prog: 0, away: [0; NK], away_to: vec![], battle: None, raid_warning_ticks: 0, raid_warning_angle: 0.0, raid_warning_rf: 0.0, raid_warning_boss: false, raid_warning_name: 0, wildfires: vec![], craters: vec![], scorch: vec![], ruins: vec![], ruin_extra: vec![], shots: vec![], terrain_ver: 0, report: vec![], report_seq: 0, report_bought: false, greed: 0, dets: vec![], next_det: 0, felled: vec![], planted: vec![], groves: vec![], ov_cache: Default::default(), march_heights: Default::default(), march_routes: Default::default(), mem_cache: Default::default(), deposit_layout: Default::default(), links: vec![], moat_water: vec![], bridges: vec![], db_want: vec![], map_ver: 0, road_sig: 0, net_base: Default::default(), link_stamp: Default::default(), ground_cache: Default::default(), tree_memo: Default::default(), terrain_box: no_box(), terrain_box_n: 0, height_cache: Default::default(),
+            army: [0; NK], queue: [0; NK], train_prog: 0, away: [0; NK], away_to: vec![], battle: None, raid_warning_ticks: 0, raid_warning_angle: 0.0, raid_warning_rf: 0.0, raid_warning_boss: false, raid_warning_name: 0, wildfires: vec![], craters: vec![], scorch: vec![], ruins: vec![], ruin_extra: vec![], shots: vec![], terrain_ver: 0, report: vec![], report_seq: 0, report_bought: false, greed: 0, dets: vec![], next_det: 0, felled: vec![], paints: vec![], paint_ver: 0, planted: vec![], groves: vec![], ov_cache: Default::default(), march_heights: Default::default(), march_routes: Default::default(), mem_cache: Default::default(), deposit_layout: Default::default(), links: vec![], moat_water: vec![], bridges: vec![], db_want: vec![], map_ver: 0, road_sig: 0, net_base: Default::default(), link_stamp: Default::default(), ground_cache: Default::default(), tree_memo: Default::default(), terrain_box: no_box(), terrain_box_n: 0, height_cache: Default::default(),
         };
         w.stock[W as usize] = 160;
         w.stock[PL as usize] = 20;
@@ -3673,6 +3690,7 @@ impl World {
             part(&|mix| {   // the land the soldiers and the builders changed
                 for f in &self.felled { for v in f { mix(v.to_bits() as u64); } } mix(self.groves.len() as u64);
                 for p in &self.planted { mix(p.0.to_bits() as u64); mix(p.1.to_bits() as u64); mix(p.2); }
+                if !self.paints.is_empty() { mix(self.paints.len() as u64); for p in &self.paints { for v in p { mix(v.to_bits() as u64); } } }   // (nothing when unpainted: the hash of a village that never painted is as before)
                 for b in &self.bridges { for v in b { mix(v.to_bits() as u64); } }
                 for l in &self.levels { for v in l { mix(v.to_bits() as u64); } } for l in &self.flats { for v in l { mix(v.to_bits() as u64); } } for c in &self.craters { mix(c[0].to_bits() as u64); mix(c[1].to_bits() as u64); }
                 mix(self.scorch.len() as u64); mix(self.ruins.len() as u64); for e in &self.ruin_extra { for &v in e { mix(v as u32 as u64); } }
@@ -4287,6 +4305,21 @@ mod tests {
         let up = b.units.iter().filter(|u| u.side == 0 && u.alive && u.elev > 0.0).count();
         assert!(up >= 4, "defenders climbed the wall facing the attackers ({up} on top)");
         assert!(b.units.iter().filter(|u| u.side == 0 && u.elev > 0.0).all(|u| u.x > hx + 18.0), "they stand on the eastern wall");
+    }
+
+    #[test]
+    fn horsemen_hold_the_ground_behind_the_wall_not_its_walk() {
+        let mut w = World::new(1337, 0, 0);
+        w.stock = [3000; N_RES]; w.population = 20;
+        let (hx, hy) = (w.buildings[0].x, w.buildings[0].y);
+        for i in 0..8 { put(&mut w, WALL, hx + 24.0, hy - 21.0 + i as f32 * 6.0, 0); let n = w.buildings.len() - 1; w.buildings[n].tier = 2; w.buildings[n].hp = battle::max_hp(WALL, 2); }
+        w.army = [4, 6, 4, 4, 0, 0];
+        w.begin_battle([6, 0, 0, 0, 0, 0], 0.0, 0);
+        for _ in 0..40 {
+            w.step();
+            let Some(b) = w.battle.as_ref() else { break };
+            assert!(b.units.iter().filter(|u| u.side == 0 && u.kind == 3).all(|u| u.elev <= 0.0 && u.pelev <= 0.0), "no horse on the wall walk");
+        }
     }
 
     #[test]

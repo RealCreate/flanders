@@ -74,7 +74,7 @@ export class Village {
     const channel = (x: number, z: number) => this.moats.levelAt(x, z);
     this.army.channelLevelAt = this.field.channelLevelAt = channel;
     this.boats = new Boats(sh.terrain, channel);
-    this.army.friend = color; this.army.radii = sh.radii; this.army.onHit = (x, z, y, k) => sh.fx.hit(x, y, z, k); this.army.onRage = (x, y, z) => sh.fx.rageSpark(x, y, z);
+    this.army.friend = color; this.army.radii = sh.radii; this.army.onHit = (x, z, y, k) => sh.fx.hit(x, y, z, k); this.army.onLoose = (a, b, c, d, e, f) => sh.fx.arrowAt(a, b, c, d, e, f); this.army.onRage = (x, y, z) => sh.fx.rageSpark(x, y, z);
     // villagers' routes are planned off the main thread (walk-route.worker.ts): the page never waits for one
     this.walker = new WalkRouter(() => this.world, mine);   // (your own village: the worker starts and maps the ground while the page loads)
     this.people.router = (a, b, c, d) => this.walker.get(a, b, c, d);
@@ -178,7 +178,8 @@ export class Village {
     this.sh.forestDirty();
   }
 
-  private clearBase: { x: number; z: number; r: number }[] = []; private lastFelled = -Infinity;
+  /** What keeps trees off apart from felling and scorch marks (buildings, earthworks): also what keeps tall grass off. */
+  clearBase: { x: number; z: number; r: number }[] = []; private lastFelled = -Infinity;
   private refreshFelled(w: World) {
     this.lastFelled = performance.now();
     this.clear = this.clearBase.slice();

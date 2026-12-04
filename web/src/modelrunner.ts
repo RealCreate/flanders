@@ -1,6 +1,7 @@
 // Builds the planned model village in your own village through signed commands (a testing tool; see modelvillage.ts for the plan).
 import { natural_river_level, type World } from './wasm/game_core.js';
 import { defs } from './data';
+import { subdivide } from './roadtool';
 import { buildModelVillage, modelGroundTenths, type ModelApi } from './modelvillage';
 import type { Cmd } from './net/p2p';
 
@@ -46,6 +47,19 @@ export function runModelVillageIn(ctx: ModelCtx, plan: (api: ModelApi) => string
     clearLand(r) { w.demo(0, r, 0, 0); commit({ op: 'demo', kind: 0, x: r, y: 0, idx: 0 }); },
     deposit(kind, x, y) { const i = w.demo(1, kind, x, y); if (i >= 0) commit({ op: 'demo', kind: 1, x: kind, y: x, idx: y }); return i; },
     grove(x, y, r) { if (w.demo(2, x, y, r) === 0) commit({ op: 'demo', kind: 2, x, y, idx: r }); },
+    road(pts) {
+      const laid: number[] = [];
+      for (let s = 0; s + 1 < pts.length; s += 40) {   // the core takes at most 64 points at once: lay a long road in stretches that share their end points
+        const flat = subdivide(pts.slice(s, s + 41).map(([x, y]) => ({ x, z: y }))).flatMap(q => [Math.round(q.x), Math.round(q.z)]);
+        if (flat.length > 128) continue;
+        let before = w.building_count(), code = w.lay_road(Int32Array.from(flat));
+        if (w.building_count() === before && code === -6) { fill(); before = w.building_count(); code = w.lay_road(Int32Array.from(flat)); }
+        const after = w.building_count();
+        if (after > before) { commit({ op: 'road', units: flat }); for (let i = before; i < after; i++) laid.push(i); }
+      }
+      return laid;
+    },
+    upgradeRoad(i) { let c = w.upgrade_road(i); if (c === -6) { fill(); c = w.upgrade_road(i); } if (c === 0) { commit({ op: 'upgrade', idx: i, kind: 1 }); return true; } return false; },
     forestSpot(minR, maxR, from, to) { const v = w.forest_spot(minR, maxR, from, to); return v.length ? [v[0], v[1], v[2]] : null; },
     soldiers(kind, n) { if (w.cheat(2, kind, n)) commit({ op: 'cheat', kind: 2, x: kind, y: n }); },
   };

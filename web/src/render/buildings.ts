@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { WIND } from './clouds';
 import { packFlag, ROOFS, type Flag } from '../flag';
 import { flagTexture } from './flagtex';
 import { drawnUp } from '../defence';
@@ -8,8 +9,12 @@ import { PEN_HALF_DEPTH, PEN_HALF_WIDTH } from '../pasture';
 import { makeBoat } from './field';
 import { tileableNoise } from './water';
 import { painted, PAINTERS } from './painted';
+import { batteryParts } from './battery';
+import { treeModel } from './treemodels';
+import { growIvy, type IvyFace } from './ivy';
 import { chamferBox, bevelFor } from './chamfer';
-import { addSnow, keepSnow } from './snow';
+import { addSnow, keepSnow, type PatchFn } from './snow';
+import { groundMaterial } from './groundtex';
 
 // ---------- procedural textures & materials ----------
 const TILE = 2; // one texture repeat covers 2 world units
@@ -77,6 +82,9 @@ function makeMats() {
     thatch: pt('thatch', { normalScale: new THREE.Vector2(0.75, 0.75) }),
     tile: pt('tile'),
     slate: pt('slate'),
+    copper: pt('copper', { roughness: 0.72, metalness: 0.1 }),
+    castmetal: pt('castmetal', { roughness: 0.42, metalness: 0.55, normalScale: new THREE.Vector2(0.6, 0.6) }),
+    canvas: (['canvasRed', 'canvasBlue', 'canvasGreen', 'canvasGold'] as const).map(n => pt(n, { roughness: 0.95, side: THREE.DoubleSide })),
     trampled: std(grainTile([96, 75, 56], (_u, _v, wear, grit) => 0.96 + 0.62 * wear + 0.25 * grit)),
     wallow: std(grainTile([85, 68, 54], (u, v, wear, grit) => 0.97 + 0.43 * wear + 0.10 * grit + 0.05 * wave(u * 2 - v * 3)), { roughness: 0.67 }),
     field: pt('field', { roughness: 1 }),
@@ -100,19 +108,44 @@ function makeMats() {
     glow: col(0xff8a2a, { emissive: 0xff6a10, emissiveIntensity: 2.4 }),
     hay: col(0xd9b95a),
     log: col(0x8a6842),
+    foliage: Object.assign(col(0xc4ccbc, { roughness: 0.95 }), { userData: { leaves: true } }),   // the forest's trees (treemodels.ts) carry their colour in the vertices
     rock: col(0x8d8a85, { roughness: 1 }),
     lead: col(0x7a8390, { metalness: 0.5 }),
     stained: col(0x4a7ad8, { emissive: 0x2244aa, emissiveIntensity: 0.9 }),
     stained2: col(0xd84a5a, { emissive: 0xaa2233, emissiveIntensity: 0.9 }),
   };
 }
-const M = () => (_m ??= withSnow(makeMats()));
+/** Which shared materials weather at the foot of a wall (snow.ts's GRIME): moss on stone and brick, grime on wood and plaster. Set before the snow patch reads it. */
+const GRIME: Record<string, 'dirt' | 'moss'> = { stone: 'moss', darkstone: 'moss', brick: 'moss', flemish: 'moss', stoneMat: 'moss', wood: 'dirt', darkwood: 'dirt', plaster: 'dirt', timber: 'dirt', mud: 'dirt' };
+const weathered = <T extends Record<string, unknown>>(mats: T): T => { for (const [k, v] of Object.entries(mats)) if (GRIME[k] && v instanceof THREE.Material) v.userData.grime = GRIME[k]; return mats; };
+const M = () => (_m ??= withSnow(weathered(makeMats())));
 /** The shared materials take snow in winter too (walls and fences draw with them without passing through `B.add`). */
 function withSnow<T extends Record<string, THREE.Material | THREE.Material[]>>(mats: T): T { for (const m of Object.values(mats)) snowOn(m); return mats; }
+/** Burlap sacks (the market's weigh house, goods piles). */
+const SACK = new THREE.MeshStandardMaterial({ color: 0xb39a6c, roughness: 1, flatShading: true });
 /** Wall materials by tier: palisade, timber, stone, battlemented stone. */
 /** Kinds drawn by something else (walls, fences and gates by the Walls mesh, moats by the terrain): an empty placeholder keeps the indices lined up. */
 const PLAIN = new Set([2, 21, 22, 24, 32, 33, 34, 37, 38]);
 export const wallMats = (): THREE.MeshStandardMaterial[] => [M().wood, M().timber, M().stone, M().stone];
+/** Cast and worked metal (a neutral grey that vertex colours make bronze or iron): the guns and ironwork on the walls. */
+/** The ivy's leaves (ivy.ts): the forest's foliage, which carries its colour in the vertices and turns in autumn. */
+export const ivyMat = (): THREE.MeshStandardMaterial => M().foliage;
+/** The wall stairs' dressed stone: darker and finer than the wall's own masonry. */
+export const stairMat = (): THREE.MeshStandardMaterial => M().darkstone;
+export const metalMat = (): THREE.MeshStandardMaterial => M().castmetal;
+/** A speck of every shared building material, for the warm-up behind the loading screen: their shaders are compiled there, so the first smithy, copper
+ *  roof or cannon built later does not stall a frame while its shader compiles. Add it to the scene for the compile, then take it out. */
+export function warmBuildingMaterials(): THREE.Group {
+  const g = new THREE.Group(), geo = new THREE.BufferGeometry(), seen = new Set<THREE.Material>();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0.01, 0, 0, 0, 0.01, 0], 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1], 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1], 2));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute([1, 1, 1, 1, 1, 1, 1, 1, 1], 3));
+  const add = (v: unknown) => { if (!(v instanceof THREE.Material) || seen.has(v)) return; seen.add(v); const m = new THREE.Mesh(geo, v); m.frustumCulled = false; g.add(m); };
+  for (const v of Object.values(M())) if (Array.isArray(v)) v.forEach(add); else add(v);
+  glassVariants.forEach(add);
+  return g;
+}
 
 /** Snow in winter (snow.ts) on every opaque surface of a building that does not glow (lit windows, fires and coloured glass stay clear). */
 function snowOn(mat: THREE.Material | THREE.Material[]) {
@@ -152,6 +185,15 @@ class B {
     geo.setAttribute('color', new THREE.BufferAttribute(c, 3));
   }
   private add<T extends THREE.Object3D>(o: T, x: number, y: number, z: number) { o.position.set(x, y, z); o.traverse(c => { const m = c as THREE.Mesh; m.castShadow = true; m.receiveShadow = true; if (m.isMesh) { this.shade(m.geometry, y); if (this.roof && m.material === M().tile) m.material = roofTile(this.roof); snowOn(m.material); } }); this.g.add(o); return o; }
+  /** A battery's gun (battery.ts): its timber parts in `wood`, its iron and bronze in `metal`, each tinted by its own colour, scaled by `k`, facing +x. */
+  weapon(gun: boolean, wood: THREE.Material, metal: THREE.Material, x: number, y: number, z: number, k: number) {
+    for (const part of batteryParts(gun)) {
+      const geo = part.geo.clone(), n = geo.attributes.position.count, c = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) c.set(part.col, i * 3);
+      geo.setAttribute('color', new THREE.BufferAttribute(c, 3));
+      this.add(new THREE.Mesh(geo, part.metal ? metal : wood), x, y, z).scale.setScalar(k);
+    }
+  }
   box(w: number, h: number, d: number, mat: THREE.Material, x = 0, y = 0, z = 0, ry = 0) {
     // soft edges on anything big enough to show them (see chamfer.ts); small trim stays a plain box
     const r = bevelFor(w, h, d), geo = r > 0 ? chamferBox(w, h, d, r, TILE) : new THREE.BoxGeometry(w, h, d);
@@ -204,7 +246,9 @@ class B {
     const m = this.add(new THREE.Mesh(geo, mat), x, y, z); if (axis === 'x') m.rotation.z = Math.PI / 2; else m.rotation.x = Math.PI / 2; return m;
   }
   cyl(rt: number, rb: number, h: number, mat: THREE.Material, x = 0, y = 0, z = 0, seg = 14) {
-    const geo = new THREE.CylinderGeometry(rt, rb, h, seg); const uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * Math.max(rt, rb) * 3 / TILE, uv.getY(i) * h / TILE);
+    // the texture runs round the circumference (it used 3r, so round towers' stones were twice as wide as the walls'), a whole number of times where it can so the seam matches
+    const k = Math.max(rt, rb) * 2 * Math.PI / TILE, around = k >= 1 ? Math.round(k) : k;
+    const geo = new THREE.CylinderGeometry(rt, rb, h, seg); const uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * around, uv.getY(i) * h / TILE);
     return this.add(new THREE.Mesh(geo, mat), x, y + h / 2, z);
   }
   cone(r: number, h: number, mat: THREE.Material, x = 0, y = 0, z = 0, seg = 14) {
@@ -219,6 +263,19 @@ class B {
   dome(r: number, mat: THREE.Material, x = 0, y = 0, z = 0, sy = 1) {
     const geo = new THREE.SphereGeometry(r, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2); geo.scale(1, sy, 1);
     return this.add(new THREE.Mesh(geo, mat), x, y, z);
+  }
+  /** One of the forest's trees (0 conifer, 1 oak, 2 birch), `s` times its forest size (about 6.5 tall), turned by `ry`. */
+  tree(type: number, s: number, x = 0, y = 0, z = 0, ry = 0) { const t = this.add(new THREE.Mesh(treeModel(type).clone(), M().foliage), x, y, z); t.scale.setScalar(s); t.rotation.y = ry; return t; }
+  /** Ivy grown on a face of the model (ivy.ts). */
+  ivy(face: IvyFace, seed: number) {
+    const out = { pos: [] as number[], nrm: [] as number[], col: [] as number[] };
+    if (!growIvy(out, face, seed)) return null;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(out.pos, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(out.nrm, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(out.col, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(out.pos.length / 3 * 2), 2));
+    return this.add(new THREE.Mesh(geo, M().foliage), 0, 0, 0);
   }
   sphere(r: number, mat: THREE.Material, x = 0, y = 0, z = 0) { return this.add(new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1), mat), x, y, z); }
   window(x: number, y: number, z: number, ry = 0, w = 0.5, h = 0.65) {
@@ -274,16 +331,18 @@ const variantCache = new Map<string, THREE.Material>();
 const glows = (m: THREE.Mesh) => ((m.material as THREE.MeshStandardMaterial).emissiveIntensity ?? 0) >= 1.5;
 const glassVariants: THREE.MeshStandardMaterial[] = [];
 let nightLevel = 0;
+/** Lamplight in the windows: candle-orange rather than white, and bright enough at night that the glow (post.ts, whose threshold drops after dark) haloes it. */
+const WINDOW_LIGHT = [1, 0.6, 0.24] as const, WINDOW_GLOW = 2.3;
 /** At night the windows glow a warm yellow: the glass material and its per-building colour variants. `n` is 0 by day, 1 at night. */
 export function setNightLight(n: number) {
   nightLevel = n;
-  for (const g of [M().glass as THREE.MeshStandardMaterial, ...glassVariants]) { g.emissive.setRGB(1, 0.72, 0.35); g.emissiveIntensity = n * 1.7; }
+  for (const g of [M().glass as THREE.MeshStandardMaterial, ...glassVariants]) { g.emissive.setRGB(...WINDOW_LIGHT); g.emissiveIntensity = n * WINDOW_GLOW; }
 }
 function variantOf(mat: THREE.Material, v: number): THREE.Material {
   const key = mat.uuid + ':' + v; let c = variantCache.get(key);
   if (!c) {
-    c = mat.clone(); keepSnow(mat, c); const sm = c as THREE.MeshStandardMaterial;
-    if (mat === M().glass && v !== -1) { glassVariants.push(sm); sm.emissive.setRGB(1, 0.72, 0.35); sm.emissiveIntensity = nightLevel * 1.7; }
+    c = mat.clone(); c.onBeforeCompile = mat.onBeforeCompile; c.customProgramCacheKey = mat.customProgramCacheKey; keepSnow(mat, c); const sm = c as THREE.MeshStandardMaterial;   // (a clone loses a shader patch: the painted ground of lawns, the snow)
+    if (mat === M().glass && v !== -1) { glassVariants.push(sm); sm.emissive.setRGB(...WINDOW_LIGHT); sm.emissiveIntensity = nightLevel * WINDOW_GLOW; }
     if (v === -1) { sm.color.multiplyScalar(0.22); sm.roughness = 1; if (sm.emissive) sm.emissive.setHex(0x1a0600); }
     else { const shade = 0.88 + v * 0.07; sm.color.multiplyScalar(shade); sm.color.offsetHSL((v - 1.5) * 0.012, 0, 0); }
     variantCache.set(key, c);
@@ -300,6 +359,8 @@ export function applyVariant(g: THREE.Object3D, v: number) {
 // roughness, metalness, glow, sides...) shares one material. The picture is the same; the CPU prepares far fewer draws each frame.
 const foldIds = new WeakMap<object, number>(); let foldNext = 1;
 const idOf = (o: object | null | undefined) => { if (!o) return 0; let n = foldIds.get(o); if (!n) { n = foldNext++; foldIds.set(o, n); } return n; };
+/** What a shader patch does, as a key: patches made one material at a time that do the same thing share it (`PatchFn`). */
+const patchId = (fn: PatchFn): string => fn.patchOf ? patchId(fn.patchOf) + '|snow' : fn.patchTag ?? String(idOf(fn));
 const foldedMats = new Map<string, THREE.MeshStandardMaterial>();
 /** The surface a material draws, without its base colour; null when its parts must keep their own material (anything that changes while the game runs: glass glows at night). */
 function foldKey(mat: THREE.Material): string | null {
@@ -308,7 +369,7 @@ function foldKey(mat: THREE.Material): string | null {
   return ['std', idOf(m.map), idOf(m.normalMap), idOf(m.roughnessMap), idOf(m.emissiveMap), idOf(m.aoMap), idOf(m.metalnessMap), idOf(m.bumpMap), idOf(m.alphaMap), idOf(m.lightMap),
     idOf(m.envMap), idOf(m.displacementMap), m.envMapIntensity, m.normalScale.x, m.normalScale.y, m.bumpScale, m.aoMapIntensity, m.wireframe ? 1 : 0, m.toneMapped ? 1 : 0, m.shadowSide ?? '',
     m.roughness, m.metalness, m.emissive.getHexString(), m.emissiveIntensity, m.side, m.flatShading ? 1 : 0,
-    m.fog ? 1 : 0, m.depthWrite ? 1 : 0, m.depthTest ? 1 : 0, m.colorWrite ? 1 : 0, m.polygonOffset ? `${m.polygonOffsetFactor}/${m.polygonOffsetUnits}` : '', idOf(m.onBeforeCompile), m.customProgramCacheKey ? m.customProgramCacheKey() : ''].join('|');
+    m.fog ? 1 : 0, m.depthWrite ? 1 : 0, m.depthTest ? 1 : 0, m.colorWrite ? 1 : 0, m.polygonOffset ? `${m.polygonOffsetFactor}/${m.polygonOffsetUnits}` : '', patchId(m.onBeforeCompile), m.customProgramCacheKey ? m.customProgramCacheKey() : ''].join('|');
 }
 /** One shared material per surface: the first material's settings with a white base colour, drawing the vertex colours. */
 function foldedMaterial(key: string, like: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
@@ -442,10 +503,10 @@ const woodcutter: Model = b => {
 
 /** A forester's hut: a small timber cabin with a sapling bed, a wheelbarrow and a few young trees. */
 const forester: Model = b => {
-  const t = b.t, m = M(), leaf = new THREE.MeshStandardMaterial({ color: 0x4c8c42, roughness: 0.9 });
+  const t = b.t, m = M();
   b.box(2.8, 1.8, 2.3, t >= 1 ? m.timber : m.wood, -0.3, 0, -0.4); b.gable(2.8, 2.3, 1.2 + t * 0.2, t >= 1 ? m.tile : m.thatch, -0.3, 1.8, -0.4, 0.35);
   b.box(0.7, 1.3, 0.12, m.door, -0.3, 0, 0.78);
-  for (let i = 0; i < 4; i++) { b.cyl(0.05, 0.07, 0.7 + (i % 2) * 0.25, m.log, 1.9 + (i % 2) * 0.5, 0, -1 + i * 0.55, 5); b.sphere(0.3 + (i % 2) * 0.08, leaf, 1.9 + (i % 2) * 0.5, 0.95 + (i % 2) * 0.25, -1 + i * 0.55); }
+  for (let i = 0; i < 4; i++) b.tree(i % 3, 0.17 + (i % 2) * 0.05, 1.9 + (i % 2) * 0.5, 0, -1 + i * 0.55, i * 1.7);   // young trees of the forest's kinds
   b.box(0.9, 0.35, 0.6, m.wood, -2.3, 0.3, 1.5); b.cyl(0.22, 0.22, 0.08, m.iron, -2.3, 0.22, 1.9, 10).rotation.x = Math.PI / 2; b.box(0.08, 0.08, 0.9, m.darkwood, -2.3, 0.5, 2.2);
   if (t >= 2) b.chimney(0.6, 2.2, -0.9);
 };
@@ -454,9 +515,15 @@ const sawmill: Model = b => {
   const t = b.t, m = M();
   for (const [x, z] of [[-2.4, -1.6], [2.4, -1.6], [-2.4, 1.6], [2.4, 1.6]]) b.box(0.35, 2.6, 0.35, m.darkwood, x, 0, z);
   b.gable(5.4, 4, 1.6, t >= 1 ? m.tile : m.thatch, 0, 2.6, 0, 0.5);
-  b.box(4.4, 0.7, 1, m.wood, 0, 0, 0); b.box(0.2, 1.1, 1.3, m.iron, 0.4, 0.7, 0);
+  b.box(4.4, 0.7, 1, m.wood, 0, 0, 0);
+  // the saw: a round blade half sunk in the bench through a slot, with its teeth and hub, and a log half way through it
+  const blade = b.cyl(0.62, 0.62, 0.04, m.castmetal, 0.4, 0, 0, 28); blade.rotation.x = Math.PI / 2; blade.position.y = 0.72;
+  for (let k = 0; k < 18; k++) { const a = (k / 18) * Math.PI; const tooth = b.box(0.07, 0.1, 0.045, m.castmetal, 0.4 + Math.cos(a) * 0.65, 0.72 + Math.sin(a) * 0.65 - 0.05, 0); tooth.rotation.z = a + 0.5; }
+  const hub = b.cyl(0.12, 0.12, 0.16, m.darkwood, 0.4, 0, 0, 10); hub.rotation.x = Math.PI / 2; hub.position.y = 0.72;
+  b.box(0.5, 0.08, 0.2, m.darkwood, 0.4, 0.7, 0);   // the slot's lips
+  b.logH(1.6, 0.24, m.log, -0.55, 0.94, 0.02, 'x');
   for (let i = 0; i < 3; i++) { b.logH(3.4, 0.35, m.log, -3.2, 0.35 + (i % 2) * 0.62, -2 + i * 0.7, 'x'); }
-  for (let i = 0; i < 5; i++) b.box(2.6, 0.12, 0.8, m.plaster, 3.2, 0.1 + i * 0.14, 2.2);
+  for (let i = 0; i < 5; i++) b.box(2.6 - (i % 2) * 0.3, 0.12, 0.8 - (i % 3) * 0.08, m.wood, 3.2 + (i % 2) * 0.12, 0.1 + i * 0.14, 2.2 + ((i * 7) % 3 - 1) * 0.05).rotation.y = ((i * 5) % 3 - 1) * 0.04;   // sawn boards, stacked
   if (t >= 1) { const wheel = new THREE.Group(); const rim = new THREE.Mesh(new THREE.TorusGeometry(1.5, 0.12, 6, 16), m.darkwood); wheel.add(rim); for (let i = 0; i < 6; i++) { const sp = new THREE.Mesh(new THREE.BoxGeometry(0.1, 3, 0.1), m.darkwood); sp.rotation.z = i * Math.PI / 3; wheel.add(sp); } wheel.rotation.y = Math.PI / 2; wheel.position.set(3.8, 1.6, -1); b.g.add(wheel); b.spin.push(wheel); }
 };
 
@@ -516,7 +583,7 @@ const mine = (gold: boolean): Model => b => {
 let _charTurf: THREE.MeshStandardMaterial | null = null, _charCoal: THREE.MeshStandardMaterial | null = null, _charHole: THREE.MeshStandardMaterial | null = null;
 const charcoal: Model = b => {
   const t = b.t, m = M();
-  const turf = (_charTurf ??= new THREE.MeshStandardMaterial({ color: 0x5f6e32, roughness: 1, vertexColors: true }));
+  const turf = (_charTurf ??= groundMaterial(0x5f6e32, { vertexColors: true }));
   const coal = (_charCoal ??= new THREE.MeshStandardMaterial({ color: 0x2a2a2d, roughness: 0.95, vertexColors: true }));
   const hole = (_charHole ??= new THREE.MeshStandardMaterial({ color: 0x0a0806, roughness: 1, vertexColors: true }));
   let seed = 1234567;   // fixed seed: every client draws the same site
@@ -648,7 +715,7 @@ const chapel: Model = b => {
   b.box(0.9, 1.6, 0.15, m.door, nave / 2 + 0.4 - 0.05, 0, 0).rotation.y = Math.PI / 2;
   for (let i = 0; i < 2 + t; i++) { const x = -nave / 2 + 1.6 + i * (nave - 2.4) / (1 + t); b.window(x, nh * 0.55, nw / 2 + 0.02, 0, 0.5, 1.1); b.window(x, nh * 0.55, -nw / 2 - 0.02, 0, 0.5, 1.1); }
   if (t >= 2) { for (let i = 0; i < 3; i++) b.box(0.4, nh + 0.8, 0.5, m.stone, -nave / 2 + 2 + i * 1.8, 0, nw / 2 + 0.3), b.box(0.4, nh + 0.8, 0.5, m.stone, -nave / 2 + 2 + i * 1.8, 0, -nw / 2 - 0.3); }
-  if (t === 3) { b.box(tw, th, tw, m.stone, nave / 2 + 0.4 - 0.5 + tw / 2, 0, 0); b.pyramid(tw + 0.5, tw + 0.5, 3, m.slate, nave / 2 + 0.4 - 0.5 + tw / 2, th, 0); b.box(0.12, 0.9, 0.12, m.gold, nave / 2 - 0.1 + tw / 2, th + 3, 0); b.box(1.6, 1.6, 0.1, m.stained, 0.4, nh * 0.7, nw / 2 + 0.06); b.box(1.2, 1.2, 0.1, m.stained2, 0.4, nh * 0.7, -nw / 2 - 0.06); }
+  if (t === 3) { b.box(tw, th, tw, m.stone, nave / 2 + 0.4 - 0.5 + tw / 2, 0, 0); b.pyramid(tw + 0.5, tw + 0.5, 3, m.copper, nave / 2 + 0.4 - 0.5 + tw / 2, th, 0); b.box(0.12, 0.9, 0.12, m.gold, nave / 2 - 0.1 + tw / 2, th + 3, 0); b.box(1.6, 1.6, 0.1, m.stained, 0.4, nh * 0.7, nw / 2 + 0.06); b.box(1.2, 1.2, 0.1, m.stained2, 0.4, nh * 0.7, -nw / 2 - 0.06); }
 };
 
 // A village house evolves through four regional styles: wattle-and-daub hut, jettied half-timber cottage,
@@ -762,7 +829,7 @@ const townhall: Model = b => {
     // the outer ward holds stables, smithy, stalls, gardens and a training yard; an inner screen wall with its own gate opens on the palace court; the palace stands across the back
     // with a donjon rising behind its hall; the chapel, kitchens and granary stand in the side wards. Its footprint (30) is the largest of any building (see `footprint` in the core).
     const X = 22, Z = 19, wh = 6.2, Y = 0.2, black = new THREE.MeshStandardMaterial({ color: 0x0a0806, roughness: 1 });
-    const lawn = new THREE.MeshStandardMaterial({ color: 0x6f8a45, roughness: 1 }), gravel = new THREE.MeshStandardMaterial({ color: 0xb9ab8a, roughness: 1 });
+    const lawn = groundMaterial(0x6f8a45), gravel = groundMaterial(0xb9ab8a);
     const hedge = new THREE.MeshStandardMaterial({ color: 0x2f5a2f, roughness: 0.95 }), leaf = new THREE.MeshStandardMaterial({ color: 0x3f7a35, roughness: 1 });
     const bloom = [0xe04a5a, 0xf2c14e, 0xf0f0f0, 0xd070d0], sack = new THREE.MeshStandardMaterial({ color: 0xcdb98a, roughness: 1 });
     const awn = [new THREE.MeshStandardMaterial({ color: 0xb03a2e, roughness: 1 }), new THREE.MeshStandardMaterial({ color: 0xe8e0cc, roughness: 1 })];
@@ -818,9 +885,9 @@ const townhall: Model = b => {
     b.box(4.4, 0.4, 2.0, m.stoneMat, 0, 4.2, -6.3); b.box(4.4, 0.7, 0.1, m.iron, 0, 4.6, -5.35);
     for (const sx of [-1, 1]) for (const z of [-9.5, -6.5, -3.5, -0.5]) for (const y of [1.6, 3.8]) b.window(sx * 9.76, y, z, -sx * Math.PI / 2, 0.55, 1.0);
     for (const x of [-12, -8, 8, 12]) { b.window(x, 2.2, -11.14, 0, 0.55, 1.3); b.window(x, 5.2, -11.14, 0, 0.5, 1.0); }
-    // corner pavilions topped with cupolas (Blenheim's four towers)
+    // corner pavilions topped with copper cupolas (Blenheim's four towers)
     for (const sx of [-1, 1]) {
-      b.box(5.2, 11.5, 5.2, m.stoneMat, sx * 14.9, 0, -14.2); b.box(5.8, 0.5, 5.8, m.darkstone, sx * 14.9, 11.5, -14.2); b.cyl(1.1, 1.3, 1.8, m.stone, sx * 14.9, 12.0, -14.2, 10); b.cone(1.5, 2.4, m.slate, sx * 14.9, 13.8, -14.2, 10); b.sphere(0.3, m.gold, sx * 14.9, 16.4, -14.2); b.flag(sx * 14.9, 16.6, -14.2, 2.4, 1.3);
+      b.box(5.2, 11.5, 5.2, m.stoneMat, sx * 14.9, 0, -14.2); b.box(5.8, 0.5, 5.8, m.darkstone, sx * 14.9, 11.5, -14.2); b.cyl(1.1, 1.3, 1.8, m.stone, sx * 14.9, 12.0, -14.2, 10); b.cone(1.5, 2.4, m.copper, sx * 14.9, 13.8, -14.2, 10);   /* copper cupolas gone green: the top tier's mark (painted.ts) */ b.sphere(0.3, m.gold, sx * 14.9, 16.4, -14.2); b.flag(sx * 14.9, 16.6, -14.2, 2.4, 1.3);
       for (const y of [3.0, 6.0, 9.0]) b.window(sx * 14.9, y, -11.54, 0, 0.6, 1.2);
     }
     // the donjon: a tall square tower rising out of the back range, with corner turrets and a spire
@@ -855,7 +922,7 @@ const townhall: Model = b => {
     for (let k = 0; k < 7; k++) b.box(0.12, 1.1, 0.12, m.darkwood, -17.8 + k * 1.2, Y, 12.4); b.box(7.2, 0.1, 0.1, m.darkwood, -14.2, 0.7, 12.4); b.box(7.2, 0.1, 0.1, m.darkwood, -14.2, 0.35, 12.4);
     b.cone(1.1, 1.5, m.hay, -20, Y, 5.4, 8); b.cone(0.9, 1.2, m.hay, -19.4, Y, 12.0, 8);
     for (let r = 0; r < 3; r++) for (let c = 0; c < 2; c++) b.box(3.0, 0.3, 1.1, m.field, -9 - c * 3.6, Y, 13.8 + r * 1.5);
-    for (const [x, z] of [[-19.4, 16.4], [-16.4, 16.8], [-8.0, 17.4]]) { b.cyl(0.2, 0.28, 1.8, m.darkwood, x, Y, z, 6); b.sphere(1.2, leaf, x, Y + 2.5, z); }
+    for (const [x, z] of [[-19.4, 16.4], [-16.4, 16.8], [-8.0, 17.4]]) b.tree(1, 0.55, x, Y, z, x);
     // ---- the outer ward, east: the smithy, a training yard and the well
     b.box(5.4, 3.2, 4.2, m.timber, 15, 0, 7.6); b.gable(5.4, 4.2, 1.7, m.tile, 15, 3.2, 7.6, 0.35); b.chimney(16.8, 4.0, 7.0, 2.0); b.box(1.1, 1.9, 0.1, m.door, 15, 0, 9.74); b.box(0.9, 0.5, 0.9, m.glow, 17.8, Y, 8.0);
     for (const x of [12.6, 14.4]) { b.cyl(0.04, 0.04, 1.6, m.darkwood, x, Y, 15.2, 6); b.cyl(0.3, 0.32, 0.7, m.hay, x, 0.95, 15.2, 8); b.sphere(0.22, m.hay, x, 1.8, 15.2); }
@@ -887,7 +954,7 @@ const lodge: Model = b => {
   b.cyl(0.5, 0.55, 0.3, m.log, -w / 2 - 1, 0, 1.3, 8); b.box(0.1, 0.5, 0.1, m.darkwood, -w / 2 - 1, 0.3, 1.3);
   b.chimney(-w * 0.3, wh + 0.8, -d * 0.1, 1.3, m.stone);
   if (t >= 2) { b.box(1.6, 0.9, 0.12, m.darkwood, 0, wh + 0.05, d / 2 + 0.22); b.sphere(0.28, new THREE.MeshStandardMaterial({ color: 0x8a6a4a }), 0, 2.4, d / 2 + 0.4); }
-  if (t === 3) { b.cyl(0.8, 0.9, 5.4, m.stone, w / 2 + 0.3, 0, -d / 2 + 0.2, 12); b.cone(1.1, 1.8, m.slate, w / 2 + 0.3, 5.4, -d / 2 + 0.2, 12); b.flag(-w * 0.2, wh + 1.4, 0, 1.8); }
+  if (t === 3) { b.cyl(0.8, 0.9, 5.4, m.stone, w / 2 + 0.3, 0, -d / 2 + 0.2, 12); b.cone(1.1, 1.8, m.copper, w / 2 + 0.3, 5.4, -d / 2 + 0.2, 12); b.flag(-w * 0.2, wh + 1.4, 0, 1.8); }
 };
 
 // Barracks: a timber drill yard that grows into a stone fortress.
@@ -992,7 +1059,7 @@ const keep: Model = b => {
     for (let i = 0; i < 5; i++) b.box(2.4, 0.2, 0.7, m.stoneMat, 0, 0.2 + i * 0.2, w / 2 + 1.2 - i * 0.2);
     for (const y of [H * 0.35, H * 0.65]) for (const x of [-w / 4, w / 4]) b.window(x, y, w / 2 + 0.02, 0, 0.45, 1.0);
     if (t >= 2) for (const sx of [-1, 1]) for (const sz of [-1, 1]) { b.cyl(1.5, 1.7, H + 2.2, m.stone, sx * (w / 2), -0.3, sz * (w / 2), 14); b.cone(1.8, 2.4, m.slate, sx * (w / 2), H + 1.9, sz * (w / 2), 14); }
-    if (t === 3) { b.box(3.0, 3.6, 3.0, m.stone, 0, H + 0.4, 0); b.cone(2.4, 3.2, m.slate, 0, H + 4.0, 0, 4).rotation.y = Math.PI / 4; b.flag(0, H + 7, 0, 3.0); }
+    if (t === 3) { b.box(3.0, 3.6, 3.0, m.stone, 0, H + 0.4, 0); b.cone(2.4, 3.2, m.copper, 0, H + 4.0, 0, 4).rotation.y = Math.PI / 4; b.flag(0, H + 7, 0, 3.0); }
   }
 };
 // Courthouse: a hall with a columned porch, steps and a bell, the scales of justice over the door.
@@ -1025,11 +1092,11 @@ const library: Model = b => {
     const tx = W / 2 - 0.9, tz = -D / 2 + 0.9, th = h + 3.4;
     b.box(1.6, th, 1.6, m.stone, tx, 0.35, tz); b.pyramid(2.0, 2.0, 1.6, m.slate, tx, th + 0.35, tz); b.flag(tx, th + 1.9, tz, 1.8);
   }
-  if (t >= 3) { b.cyl(1.5, 1.6, 0.6, m.stone, 0, h + 1.7, 0, 16); b.dome(1.5, m.slate, 0, h + 2.3, 0, 1.0); b.cyl(0.25, 0.3, 0.7, m.gold, 0, h + 3.7, 0, 8); b.sphere(0.25, m.gold, 0, h + 4.5, 0); }
+  if (t >= 3) { b.cyl(1.5, 1.6, 0.6, m.stone, 0, h + 1.7, 0, 16); b.dome(1.5, m.copper, 0, h + 2.3, 0, 1.0); b.cyl(0.25, 0.3, 0.7, m.gold, 0, h + 3.7, 0, 8); b.sphere(0.25, m.gold, 0, h + 4.5, 0); }
 };
 // Market: stalls with striped awnings round a market cross and a well.
 const market: Model = b => {
-  const t = b.t, m = M(), awn = [0xb8402f, 0x2f6aa8, 0x4f8a3a, 0xd0a030].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.9 })), n = 3 + t;
+  const t = b.t, m = M(), awn = m.canvas, goods = [0xb8402f, 0x2f6aa8, 0x4f8a3a, 0xd0a030].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.9 })), n = 3 + t;   // striped canvas (painted.ts) over the stalls, fruit and cloth in flat colours
   b.cyl(5.2, 5.4, 0.12, t >= 1 ? m.cobble : m.earth, 0, -0.05, 0, 24);
   for (let i = 0; i < n; i++) {
     const a = (i / n) * Math.PI * 2 + 0.5, x = Math.cos(a) * 3.4, z = Math.sin(a) * 3.4, rot = -a + Math.PI / 2;
@@ -1037,7 +1104,7 @@ const market: Model = b => {
     const add = (geo: THREE.BufferGeometry, mat: THREE.Material, px: number, py: number, pz: number) => { const q = new THREE.Mesh(geo, mat); q.position.set(px, py, pz); q.castShadow = true; g.add(q); return q; };
     for (const sx of [-1, 1]) for (const sz of [-0.6, 0.6]) add(new THREE.BoxGeometry(0.12, 2.1, 0.12), m.darkwood, sx * 1.1, 1.05, sz);
     add(new THREE.BoxGeometry(2.6, 0.9, 0.12), m.wood, 0, 0.45, 0.6); add(new THREE.BoxGeometry(2.3, 0.1, 1.0), awn[i % 4], 0, 2.15, 0).rotation.x = 0.18;
-    for (let k = 0; k < 4; k++) add(new THREE.SphereGeometry(0.2, 6, 5), awn[(i + k) % 4], -0.8 + k * 0.5, 1.0, 0.5);
+    for (let k = 0; k < 4; k++) add(new THREE.SphereGeometry(0.2, 6, 5), goods[(i + k) % 4], -0.8 + k * 0.5, 1.0, 0.5);
     b.g.add(g);
   }
   b.cyl(0.35, 0.45, 1.6, m.stone, 0, 0, 0, 8); b.sphere(0.3, m.stone, 0, 1.8, 0);
@@ -1086,10 +1153,10 @@ const garden: Model = b => {
 };
 // Park: gravel paths, trees, benches and a fountain.
 const park: Model = b => {
-  const t = b.t, m = M(), pale = new THREE.MeshStandardMaterial({ color: 0xcfc3a4, roughness: 1 }), leaf = [0x3f7a2f, 0x58903a, 0x2f6a3a].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.9 }));
-  b.cyl(4.6, 4.8, 0.06, new THREE.MeshStandardMaterial({ color: 0x6f9a4a, roughness: 1 }), 0, 0, 0, 24);
+  const t = b.t, m = M(), pale = new THREE.MeshStandardMaterial({ color: 0xcfc3a4, roughness: 1 });
+  b.cyl(4.6, 4.8, 0.06, groundMaterial(0x6f9a4a), 0, 0, 0, 24);
   b.box(8.6, 0.08, 1.1, pale, 0, 0.04, 0); b.box(1.1, 0.08, 8.6, pale, 0, 0.04, 0);
-  for (const [x, z, k] of [[-2.8, -2.8, 0], [2.9, -2.6, 1], [-2.7, 2.9, 2], [3.0, 2.8, 0]] as const) { b.cyl(0.18, 0.26, 1.6 + (t > 0 ? 0.6 : 0), m.log, x, 0, z, 7); b.sphere(1.2 + t * 0.15, leaf[k], x, 2.0 + t * 0.4, z); }
+  for (const [x, z, k] of [[-2.8, -2.8, 0], [2.9, -2.6, 1], [-2.7, 2.9, 2], [3.0, 2.8, 0]] as const) b.tree(k === 1 ? 2 : 1, 0.42 + t * 0.07, x, 0, z, x * 1.3 + z);
   b.cyl(1.0, 1.1, 0.5, m.stone, 0, 0, 0, 14); b.cyl(0.9, 0.9, 0.1, new THREE.MeshStandardMaterial({ color: 0x4a8ab0, roughness: 0.15 }), 0, 0.5, 0, 14); b.cyl(0.14, 0.18, 1.2, m.stone, 0, 0.5, 0, 8); b.sphere(0.28, m.stone, 0, 1.8, 0);
   for (const [x, z, r] of [[0, 1.9, 0], [0, -1.9, Math.PI], [1.9, 0, Math.PI / 2], [-1.9, 0, -Math.PI / 2]] as const) { const bn = b.box(1.1, 0.12, 0.4, m.wood, x, 0.45, z); bn.rotation.y = r; b.box(1.1, 0.4, 0.08, m.wood, x, 0.55, z).rotation.y = r; }
   for (let i = 0; i < 6; i++) { const a = i * 1.05 + 0.3; b.sphere(0.16, [new THREE.MeshStandardMaterial({ color: 0xd9505a }), new THREE.MeshStandardMaterial({ color: 0xe8c04a }), new THREE.MeshStandardMaterial({ color: 0xb07ad0 })][i % 3], Math.cos(a) * 3.6, 0.2, Math.sin(a) * 3.6); }
@@ -1150,17 +1217,23 @@ const toll: Model = b => {
 /** The ghost of a road piece: a patch of beaten earth. */
 /** A plaza: a paved square with a node on each of its four sides (a post on either hand of each) where roads join it, and a medallion in the middle. Its benches, trees, fountain and lanterns are options. */
 const plaza: Model = b => {
-  const m = M(), paving = new THREE.MeshStandardMaterial({ color: 0xb9b2a0, roughness: 1 }), slab = new THREE.MeshStandardMaterial({ color: 0xcfc8b4, roughness: 1 });
+  const m = M();
+  // worn ground round the kerb (feet and carts leave the grass bare where the square meets it), widest where the roads come in
+  b.box(10.9, 0.03, 10.9, m.trampled, 0, 0, 0);
+  for (const [x, z] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) b.box(x ? 1.2 : 3.4, 0.035, z ? 1.2 : 3.4, m.trampled, x * 5.7, 0, z * 5.7);
   b.box(10.2, 0.12, 10.2, m.stone, 0, 0, 0);                               // the kerb all round
-  b.box(9.6, 0.16, 9.6, paving, 0, 0, 0);
-  b.box(2.6, 0.2, 9.6, slab, 0, 0, 0); b.box(9.6, 0.2, 2.6, slab, 0, 0, 0);   // the cross of lighter slabs between the nodes
-  b.cyl(1.2, 1.2, 0.24, m.stone, 0, 0, 0, 24); b.cyl(0.9, 0.9, 0.28, slab, 0, 0, 0, 24);   // the medallion
+  b.box(9.6, 0.16, 9.6, m.cobble, 0, 0, 0);                               // cobbles
+  b.box(2.2, 0.18, 9.6, m.stone, 0, 0, 0); b.box(9.6, 0.18, 2.2, m.stone, 0, 0, 0);   // a cross of flagstones between the nodes, where the carts go
+  // the market cross in the middle: three octagonal steps, a shaft and a cross head (a fountain, an option, takes the steps into its basin)
+  b.cyl(1.3, 1.35, 0.2, m.stone, 0, 0.12, 0, 8); b.cyl(0.95, 1.0, 0.2, m.stone, 0, 0.32, 0, 8); b.cyl(0.6, 0.65, 0.2, m.darkstone, 0, 0.52, 0, 8);
+  b.cyl(0.13, 0.17, 2.5, m.stone, 0, 0.72, 0, 8); b.box(0.2, 0.62, 0.2, m.stone, 0, 3.15, 0); b.box(0.7, 0.18, 0.18, m.stone, 0, 3.4, 0);
   for (const [x, z] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {   // the node of this side: a low post on either hand, where the road comes in
     const px = x ? x * 5.3 : 0, pz = z ? z * 5.3 : 0, sx = x ? 0 : 1.5, sz = z ? 1.5 : 0;
     for (const s of [-1, 1]) { b.box(0.5, 0.7, 0.5, m.stone, px + sx * s, 0, pz + sz * s); b.box(0.62, 0.12, 0.62, m.darkstone, px + sx * s, 0.7, pz + sz * s); }
   }
 };
-const pastureGrass = new THREE.MeshStandardMaterial({ color: 0x788d4b, roughness: 1, vertexColors: true });
+
+const pastureGrass = groundMaterial(0x788d4b, { vertexColors: true });
 const livestockPen = (pigs: boolean): Model => b => {
   const m = M(), x = PEN_HALF_WIDTH, z = PEN_HALF_DEPTH;
   const post = b.t === 2 ? m.stone : m.darkwood;
@@ -1211,7 +1284,7 @@ export const EMBASSY_HALL_SLOTS: [number, number][] = [[-12, 2.2], [12, 2.2], [-
  *  plot, so nothing overlaps. Upgrades raise the walls, make the roofs slate and gild the great hall's dome. */
 const embassy: Model = b => {
   const m = M(), t = b.t, X = 16, ZB = -18, ZF = 18, wh = 1.7 + 0.3 * t, roof = t >= 2 ? m.slate : m.tile;
-  const lawn = new THREE.MeshStandardMaterial({ color: 0x6f8a45, roughness: 1 }), hedge = new THREE.MeshStandardMaterial({ color: 0x2f5a2f, roughness: 0.95 });
+  const lawn = groundMaterial(0x6f8a45), hedge = new THREE.MeshStandardMaterial({ color: 0x2f5a2f, roughness: 0.95 });
   const bloom = [0xe04a5a, 0xf2c14e, 0xf0f0f0, 0xd070d0], sack = new THREE.MeshStandardMaterial({ color: 0xcdb98a, roughness: 1 });
   b.box(2 * X + 1.4, 0.2, ZF - ZB + 1.4, lawn, 0, 0, 0);   // the ground of the compound: its top is at 0.2, and everything flat on it starts there
   // the wall: a back and two sides, and a front with the gate between two towers
@@ -1359,8 +1432,8 @@ const hospital: Model = b => {
 };
 // Graveyard: a low wall round rows of headstones and crosses, a lych-gate and yew trees.
 const graveyard: Model = b => {
-  const t = b.t, m = M(), R = 4.2 + t * 0.8, leaf = new THREE.MeshStandardMaterial({ color: 0x2f5a2f, roughness: 0.9 });
-  b.cyl(R + 0.4, R + 0.4, 0.05, new THREE.MeshStandardMaterial({ color: 0x5f7f40, roughness: 1 }), 0, 0, 0, 24);
+  const t = b.t, m = M(), R = 4.2 + t * 0.8;
+  b.cyl(R + 0.4, R + 0.4, 0.05, groundMaterial(0x5f7f40), 0, 0, 0, 24);
   for (const [x, z, w, d] of [[0, -R, R * 2, 0.3], [0, R, R * 2, 0.3], [-R, 0, 0.3, R * 2], [R, 0, 0.3, R * 2]] as const) b.box(w, 0.7, d, t >= 1 ? m.stone : m.wood, x, 0, z);
   const rows = 3 + t;
   for (let r = 0; r < rows; r++) for (let c = 0; c < 4; c++) {
@@ -1370,7 +1443,7 @@ const graveyard: Model = b => {
     b.box(0.5, 0.1, 1.0, m.earth, x, 0, z + 0.7);
   }
   b.box(0.2, 2.2, 0.2, m.darkwood, -0.9, 0, R); b.box(0.2, 2.2, 0.2, m.darkwood, 0.9, 0, R); b.gable(2.4, 1.4, 0.7, t >= 1 ? m.tile : m.thatch, 0, 2.2, R, 0.25);
-  for (const [x, z] of [[-R + 0.5, -R + 0.5], [R - 0.5, -R + 0.5]] as const) { b.cyl(0.2, 0.3, 1.8, m.log, x, 0, z, 7); b.cone(0.9, 2.6, leaf, x, 1.0, z, 8); }
+  for (const [x, z] of [[-R + 0.5, -R + 0.5], [R - 0.5, -R + 0.5]] as const) b.tree(0, 0.55, x, 0, z, x);
   if (t >= 2) { b.box(0.5, 1.6, 0.5, m.stone, 0, 0, 0); b.box(1.1, 0.25, 0.25, m.stone, 0, 1.2, 0); }
 };
 let _fishSilver: THREE.MeshStandardMaterial | null = null, _fishNet: THREE.MeshStandardMaterial | null = null, _fishSmoked: THREE.MeshStandardMaterial | null = null;
@@ -1810,7 +1883,7 @@ function addOption(b: B, kind: number, bit: number, c: OptionCtx) {
   const surf = (x: number, z: number) => { let y = 0; for (const s of solid) if (s.max.x - s.min.x > 0.8 && s.max.z - s.min.z > 0.8 && x >= s.min.x && x <= s.max.x && z >= s.min.z && z <= s.max.z) y = Math.max(y, s.max.y); return y; };
   const pole = (h: number) => { const p = spot(0.5, 0.5, h); if (p) b.flag(p[0], 0, p[1], h); };
   const lantern = () => { const p = spot(0.4, 0.4, 1.7); if (p) { b.cyl(0.05, 0.06, 1.5, m.darkwood, p[0], 0, p[1], 6); b.box(0.24, 0.3, 0.24, m.glow, p[0], 1.45, p[1]); b.pyramid(0.34, 0.34, 0.2, m.iron, p[0], 1.75, p[1]); } };
-  const awning = () => { const p = spot(2.2, 1.5, 2.2); if (p) { b.cyl(0.05, 0.05, 2.0, m.darkwood, p[0] - 1.0, 0, p[1] - 0.6, 6); b.cyl(0.05, 0.05, 2.0, m.darkwood, p[0] + 1.0, 0, p[1] - 0.6, 6); b.cyl(0.04, 0.04, 1.4, m.darkwood, p[0] - 1.0, 0, p[1] + 0.6, 6); b.cyl(0.04, 0.04, 1.4, m.darkwood, p[0] + 1.0, 0, p[1] + 0.6, 6); const c = b.box(2.3, 0.07, 1.5, m.shutterRed, p[0], 1.95, p[1]); c.rotation.x = 0.12; } };
+  const awning = () => { const p = spot(2.2, 1.5, 2.2); if (p) { b.cyl(0.05, 0.05, 2.0, m.darkwood, p[0] - 1.0, 0, p[1] - 0.6, 6); b.cyl(0.05, 0.05, 2.0, m.darkwood, p[0] + 1.0, 0, p[1] - 0.6, 6); b.cyl(0.04, 0.04, 1.4, m.darkwood, p[0] - 1.0, 0, p[1] + 0.6, 6); b.cyl(0.04, 0.04, 1.4, m.darkwood, p[0] + 1.0, 0, p[1] + 0.6, 6); const c = b.box(2.3, 0.07, 1.5, m.canvas[0], p[0], 1.95, p[1]); c.rotation.x = 0.12; } };
   const footing = () => { if (kind === 29) { const W = 4.2 + c.tier * 0.5; b.box(W + 0.5, 0.3, 3.6 + 0.5, m.stone, 0, 0, 0).name = 'optfooting'; return; }   // the watermill's stone footing lies under the house only, never on towards the wheel
     if (kind === 41) { const W = 3.0 + c.tier * 0.3, back = -0.6 - (W + 0.7) / 2; b.box(hutLandX(c.tier) - back, 0.3, 2.6 + 0.7, m.stone, (hutLandX(c.tier) + back) / 2, 0, 0); return; } b.box(hw * 2 + 0.5, 0.3, hd * 2 + 0.5, m.stone, cx, 0, cz); };
   const ring = (rad: number, y: number, h: number, mat: THREE.Material, n = 16) => { for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2; const p = b.box(2 * Math.PI * rad / n + 0.1, h, 0.35, mat, cx + Math.cos(a) * rad, y, cz + Math.sin(a) * rad); p.rotation.y = -a + Math.PI / 2; } };
@@ -1895,7 +1968,7 @@ function addOption(b: B, kind: number, bit: number, c: OptionCtx) {
       // second tier: windmill, granary, orchard, bee skeps
       if (has(4)) { const p = spot(2.6, 2.6, 5.4); if (p) { b.cyl(0.9, 1.3, 3.0, m.plaster, p[0], 0, p[1], 10); b.cone(1.1, 1.0, m.thatch, p[0], 3.0, p[1], 10); for (const a of [0.5, 0.5 + Math.PI / 2]) { const bl = b.box(0.22, 3.6, 0.05, m.wood, p[0], 2.6 - 1.8, p[1] + 1.15); bl.rotation.z = a; } b.cyl(0.1, 0.1, 0.4, m.darkwood, p[0], 2.5, p[1] + 1.0, 6).rotation.x = Math.PI / 2; b.box(0.7, 1.1, 0.1, m.door, p[0], 0, p[1] + 1.25); } }
       if (has(5)) { const p = spot(2.2, 1.8, 2.6); if (p) { for (const dx of [-0.8, 0.8]) for (const dz of [-0.55, 0.55]) b.cyl(0.18, 0.22, 0.45, m.stone, p[0] + dx, 0, p[1] + dz, 8); b.box(2.0, 1.2, 1.6, m.wood, p[0], 0.45, p[1]); b.gable(2.2, 1.8, 0.8, m.thatch, p[0], 1.65, p[1], 0.3); b.box(0.6, 0.8, 0.1, m.door, p[0], 0.45, p[1] + 0.82); } }
-      if (has(6)) for (let i = 0; i < 3; i++) { const p = spot(1.5, 1.5, 2.6); if (p) { b.cyl(0.1, 0.15, 1.1, m.darkwood, p[0], 0, p[1], 6); b.sphere(0.85, new THREE.MeshStandardMaterial({ color: 0x4f8a3c, roughness: 1 }), p[0], 1.35, p[1]); for (let k = 0; k < 4; k++) b.sphere(0.1, new THREE.MeshStandardMaterial({ color: 0xd8402f }), p[0] + Math.cos(k * 1.6) * 0.7, 1.4 + (k % 2) * 0.35, p[1] + Math.sin(k * 1.6) * 0.7); } }
+      if (has(6)) for (let i = 0; i < 3; i++) { const p = spot(1.5, 1.5, 2.6); if (p) { b.tree(1, 0.3, p[0], 0, p[1], i * 2.3); for (let k = 0; k < 4; k++) b.sphere(0.1, new THREE.MeshStandardMaterial({ color: 0xd8402f }), p[0] + Math.cos(k * 1.6) * 0.7, 1.4 + (k % 2) * 0.35, p[1] + Math.sin(k * 1.6) * 0.7); } }
       if (has(7)) { const p = spot(1.9, 0.9, 1.3); if (p) { b.box(1.8, 0.1, 0.6, m.wood, p[0], 0.55, p[1]); for (const dx of [-0.8, 0.8]) b.box(0.1, 0.55, 0.5, m.darkwood, p[0] + dx, 0, p[1]); for (let k = 0; k < 3; k++) { b.dome(0.28, m.hay, p[0] - 0.55 + k * 0.55, 0.65, p[1], 1.1); b.cyl(0.1, 0.1, 0.1, m.hay, p[0] - 0.55 + k * 0.55, 0.9, p[1], 6); } } }
       break;
     case 3: case 26: { // tower, keep
@@ -1925,28 +1998,45 @@ function addOption(b: B, kind: number, bit: number, c: OptionCtx) {
           if (info) b.flag(0, info.y + (spire ? info.h * 2.4 + 1.2 : info.h) - 0.1, 0, 2.6);
         } else b.flag(cx, top, cz, 2.6);
       }
+      if (kind === 3 && bit(6) && b.t >= 1) {   // ivy up the round stone shaft, all round but over the door
+        const [rt, rb, H, y0] = b.t === 1 ? [1.7, 1.9, 4.6, -0.2] : b.t === 2 ? [1.8, 2.15, 7.2, -0.3] : [2.2, 2.55, 9, -0.3];
+        const rAt = (h: number) => rb + (rt - rb) * (h - y0) / H, gap = 0.5, a0 = Math.PI / 2 + gap, span = Math.PI * 2 - 2 * gap, rm = (rt + rb) / 2;
+        b.ivy({
+          width: span * rm, height: (b.t === 1 ? 4.2 : H - 0.9),
+          at: (s, h) => { const a = a0 + s / rm, r = rAt(h); return [Math.cos(a) * r, h, Math.sin(a) * r]; },
+          out: s => { const a = a0 + s / rm; return [Math.cos(a), Math.sin(a)]; },
+        }, 3.1 + b.t);
+      }
       if (bit(3)) {
         if (kind === 3) {   // fire baskets on the walkway, under the eaves
           const wt = [5.2, 4.6, 7.3, 9.1][b.t], rho = [1.0, 1.5, 1.5, 1.85][b.t];
           for (const a of [0.9, 0.9 + Math.PI]) { const x = Math.cos(a) * rho, z = Math.sin(a) * rho; b.cyl(0.3, 0.2, 0.4, m.iron, x, wt, z, 8); b.cone(0.26, 0.55, m.glow, x, wt + 0.4, z, 8); }
         } else { b.cyl(0.35, 0.22, 0.4, m.iron, cx + 1.0, top, cz, 8); b.cone(0.28, 0.6, m.glow, cx + 1.0, top + 0.4, cz, 8); }
       }
-      if (kind === 3 && (bit(4) || bit(5))) {   // a battery: a timber platform on brackets off the walkway, with the heavy crossbow or the cannon on it pointing out
-        const wt = [5.2, 4.6, 7.3, 9.1][b.t], rr = [1.9, 2.3, 2.3, 2.7][b.t], px = rr + 1.0;
-        b.box(2.6, 0.25, 2.6, m.wood, px, wt - 0.25, 0);
-        for (const dz of [-1.0, 1.0]) b.box(0.25, 1.4, 0.25, m.darkwood, px - 0.4, wt - 1.65, dz);
-        for (const dz of [-1.2, 1.2]) b.box(2.6, 0.5, 0.12, m.darkwood, px, wt, dz);   // a low rail either side
-        if (bit(5)) {   // the gun: a carriage and a bronze barrel
-          b.box(1.5, 0.5, 1.0, m.darkwood, px - 0.1, wt, 0);
-          for (const dz of [-0.55, 0.55]) b.box(0.7, 0.7, 0.12, m.iron, px - 0.1, wt, dz);
-          b.logH(2.3, 0.24, m.gold, px + 0.6, wt + 0.72, 0, 'x');
-          b.cyl(0.3, 0.3, 0.1, m.iron, px + 1.75, wt + 0.47, 0, 10);
-        } else {        // the crossbow: a stand, the stock, the bow across it and a bolt
-          b.cyl(0.18, 0.24, 0.8, m.darkwood, px - 0.2, wt, 0, 8);
-          b.box(1.9, 0.22, 0.3, m.wood, px + 0.2, wt + 0.8, 0);
-          b.logH(2.6, 0.07, m.darkwood, px + 0.95, wt + 0.92, 0, 'z');
-          b.box(1.5, 0.05, 0.05, m.iron, px + 0.45, wt + 1.04, 0);
+      if (kind === 3 && (bit(4) || bit(5))) {
+        // a battery: a platform built out from the top of the tower, its floor level with the walkway and its inner edge set into the wall, carried on
+        // stepped stone corbels (the stone tiers) or on diagonal timber struts (the wooden ones), with a breastwork round it; the heavy crossbow or the
+        // cannon on it points out over the breastwork
+        const wt = [5.2, 4.6, 7.3, 9.1][b.t], wall = [1.45, 2.1, 2.25, 2.65][b.t], stone = b.t >= 2;
+        const depth = 2.3, wide = 2.6, x0 = wall - 0.25, x1 = wall + depth, px = (x0 + x1) / 2, fy = wt - 0.3;
+        b.box(x1 - x0, 0.3, wide, stone ? m.darkstone : m.wood, px, fy, 0);
+        if (stone) {
+          for (const dz of [-0.95, 0, 0.95]) for (let k = 0; k < 3; k++) { const len = (depth - 0.2) * (1 - k / 3) + 0.25; b.box(len, 0.4, 0.42, m.stone, x0 + len / 2, fy - 0.4 * (k + 1), dz); }
+          b.box(0.4, 0.55, wide, m.stone, x1 - 0.2, wt, 0);                                              // the breastwork
+          for (const dz of [-1, 1]) { b.box(depth, 0.55, 0.35, m.stone, wall + depth / 2, wt, dz * (wide / 2 - 0.175)); b.box(0.45, 0.45, 0.55, m.stone, x1 - 0.2, wt + 0.55, dz * 0.95); }   // and its merlons
+        } else {
+          for (const dz of [-1.0, 1.0]) {
+            const ax = b.t === 0 ? 1.15 : 1.8, ay = fy - 1.9, bx = x1 - 0.35, by = fy, len = Math.hypot(bx - ax, by - ay);
+            const strut = b.box(len, 0.2, 0.2, m.darkwood, (ax + bx) / 2, (ay + by) / 2 - 0.1, dz); strut.rotation.z = Math.atan2(by - ay, bx - ax);
+            b.box(0.22, 0.22, 0.3, m.darkwood, ax + 0.05, ay - 0.15, dz);                                 // the strut's foot, pinned to a corner post (the lookout) or to the stone body (the timber fort)
+            b.box(depth, 0.5, 0.12, m.darkwood, wall + depth / 2, wt, dz * (wide / 2 - 0.06));          // side rails
+          }
+          b.box(0.14, 0.7, wide, m.wood, x1 - 0.07, wt, 0);                                              // a plank breastwork at the front
         }
+        // the weapon on the platform (the same models as on a rampart's walk, battery.ts): the cannon on its carriage with its barrel run out over the
+        // breastwork, or the great crossbow on its trestle
+        if (bit(5)) b.weapon(true, m.wood, m.castmetal, wall + 1.0, wt, 0, 1.1);
+        else b.weapon(false, m.wood, m.castmetal, wall + 0.9, wt, 0, 1.0);
       }
       break;
     }
@@ -2006,26 +2096,64 @@ function addOption(b: B, kind: number, bit: number, c: OptionCtx) {
     case 40: { // graveyard: chapel of rest, memorial cross, yews, charnel house
       if (has(0)) { const p = spot(3.0, 2.4, 2.8); if (p) { b.box(2.8, 1.8, 2.2, m.stone, p[0], 0, p[1]); b.gable(2.8, 2.2, 1.0, m.slate, p[0], 1.8, p[1], 0.25); b.box(0.8, 1.3, 0.1, m.door, p[0], 0, p[1] + 1.12); b.box(0.1, 0.9, 0.1, m.gold, p[0], 2.6, p[1]); b.box(0.5, 0.1, 0.1, m.gold, p[0], 3.05, p[1]); } }
       if (has(1)) { const p = spot(1.2, 1.2, 4.2); if (p) { b.box(1.2, 0.5, 1.2, m.stone, p[0], 0, p[1]); b.box(0.7, 0.5, 0.7, m.stone, p[0], 0.5, p[1]); b.box(0.28, 3.0, 0.28, m.stone, p[0], 1.0, p[1]); b.box(1.3, 0.28, 0.28, m.stone, p[0], 2.3, p[1]); } }
-      if (has(2)) { const leaf = new THREE.MeshStandardMaterial({ color: 0x23472a, roughness: 0.95 }); for (let i = 0; i < 2; i++) { const p = spot(2.0, 2.0, 3.4); if (p) { b.cyl(0.2, 0.3, 1.6, m.log, p[0], 0, p[1], 7); b.cone(1.0, 3.0, leaf, p[0], 0.9, p[1], 9); } } }
+      if (has(2)) { for (let i = 0; i < 2; i++) { const p = spot(2.0, 2.0, 3.4); if (p) b.tree(0, 0.62, p[0], 0, p[1], i * 2.1); } }
       if (has(3)) { const p = spot(2.4, 1.8, 1.8); if (p) { b.box(2.2, 1.2, 1.6, m.darkstone, p[0], 0, p[1]); b.gable(2.4, 1.8, 0.7, m.slate, p[0], 1.2, p[1], 0.2); b.box(0.7, 0.9, 0.1, m.door, p[0], 0, p[1] + 0.84); }
       }
       break;
     }
     case 44: { // plaza: benches, trees, a fountain, lanterns (at fixed places, clear of the roads that come in at the middle of each side)
-      const leaf = new THREE.MeshStandardMaterial({ color: 0x4a8a38, roughness: 0.95 });
       if (has(0)) for (const [x, z, r] of [[0, 4.3, 0], [0, -4.3, Math.PI], [4.3, 0, Math.PI / 2], [-4.3, 0, -Math.PI / 2]] as const) for (const o of [-2.6, 2.6]) { const px = x ? x : o, pz = z ? z : o; const bn = b.box(1.4, 0.12, 0.45, m.wood, px, 0.4, pz); bn.rotation.y = r; const bk = b.box(1.4, 0.4, 0.08, m.wood, px + (x ? Math.sign(x) * 0.2 : 0), 0.5, pz + (z ? Math.sign(z) * 0.2 : 0)); bk.rotation.y = r; b.box(0.12, 0.4, 0.12, m.stone, px, 0, pz); }
-      if (has(1)) for (const sx of [-1, 1]) for (const sz of [-1, 1]) { b.cyl(0.2, 0.28, 1.8, m.log, sx * 3.9, 0, sz * 3.9, 7); b.sphere(1.3, leaf, sx * 3.9, 2.4, sz * 3.9); }
+      if (has(1)) for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.tree(1, 0.55, sx * 3.9, 0, sz * 3.9, sx + 2 * sz);
       if (has(2)) { b.cyl(1.7, 1.8, 0.45, m.stone, 0, 0.3, 0, 20); b.cyl(1.45, 1.45, 0.12, new THREE.MeshStandardMaterial({ color: 0x4a8ab0, roughness: 0.15 }), 0, 0.7, 0, 20); b.cyl(0.18, 0.24, 1.4, m.stone, 0, 0.7, 0, 8); b.sphere(0.34, m.stone, 0, 2.2, 0); }   // (it stands on the medallion, not through it)
       if (has(3)) for (const [x, z] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) for (const s of [-1, 1]) { const px = x ? x * 5.3 : s * 1.5, pz = z ? z * 5.3 : s * 1.5; b.cyl(0.05, 0.06, 1.5, m.darkwood, px, 0.8, pz, 6); b.box(0.24, 0.3, 0.24, m.glow, px, 2.3, pz); b.pyramid(0.34, 0.34, 0.2, m.iron, px, 2.6, pz); }
       break;
     }
-    case 28: // market: the four common options, then (second tier) a weigh house, striped canopies, a market cross and a guild sign
+    case 28: { // market: the four common options, then (second tier) a weigh house, striped canopies, a market cross and a guild sign
+      /** A balance: a beam on a post with a pan hung from each end, and sacks waiting to be weighed. */
+      const balance = (x: number, y: number, z: number, frame: THREE.Material) => {
+        b.cyl(0.06, 0.07, 1.6, frame, x, y, z, 6); b.box(1.25, 0.07, 0.07, m.iron, x, y + 1.6, z); b.box(0.12, 0.16, 0.12, m.iron, x, y + 1.55, z);
+        for (const dx of [-0.58, 0.58]) { b.box(0.02, 0.45, 0.02, m.iron, x + dx, y + 1.15, z); b.cyl(0.23, 0.18, 0.06, m.iron, x + dx, y + 1.1, z, 10); }
+        b.sphere(0.16, SACK, x - 0.58, y + 1.26, z);   // a sack in one pan
+      };
+      const sacks = (x: number, z: number) => { for (const [dx, dz, s] of [[0, 0, 1], [0.46, 0.1, 0.9], [0.2, 0.44, 0.85], [0.22, 0.18, 0.8]]) b.sphere(0.27 * s, SACK, x + dx, dz === 0.18 ? 0.5 : 0.22 * s, z + dz).scale.set(1, 0.85, 1); };   // plump burlap sacks, one on top
+      // the weigh house grows with the market: a wooden frame in the open, then a covered stone yard on pillars, then a stone merchant's house under copper
+      const weighHouse = () => {
+        if (c.tier >= 3) {
+          const p = spot(3.4, 3.4, 4.8); if (!p) return; const [x, z] = p;
+          b.box(3.2, 0.25, 2.4, m.stone, x, 0, z - 0.4);
+          b.box(3.0, 2.7, 2.2, m.stone, x, 0.25, z - 0.4);
+          b.gable(3.0, 2.2, 1.25, m.copper, x, 2.95, z - 0.4, 0.3);   // copper sheet roof, gone green (painted.ts)
+          for (const dx of [-0.85, 0.85]) { b.box(0.62, 0.9, 0.08, m.darkwood, x + dx, 1.4, z + 0.72); b.box(0.5, 0.75, 0.04, m.glass, x + dx, 1.48, z + 0.75); }
+          b.box(0.8, 1.3, 0.08, m.door, x, 0.25, z + 0.72); b.box(1.0, 0.16, 0.14, m.stone, x, 1.55, z + 0.74);
+          // a little clock turret on the ridge, capped in copper
+          b.box(0.55, 0.6, 0.55, m.stone, x, 3.75, z - 0.4); b.pyramid(0.8, 0.8, 0.7, m.copper, x, 4.35, z - 0.4); b.sphere(0.08, m.gold, x, 5.1, z - 0.4);
+          // the public scale in front under a copper pent roof on two posts
+          for (const dx of [-1.2, 1.2]) b.cyl(0.07, 0.08, 2.3, m.darkwood, x + dx, 0, z + 1.55, 6);
+          b.box(2.7, 0.08, 1.0, m.copper, x, 2.35, z + 1.15).rotation.x = 0.28;
+          balance(x - 0.3, 0, z + 1.2, m.darkwood); sacks(x + 0.75, z + 1.0);
+        } else if (c.tier === 2) {
+          const p = spot(3.0, 2.6, 3.6); if (!p) return; const [x, z] = p;
+          b.box(2.8, 0.25, 2.2, m.stone, x, 0, z);   // a stone floor, open on every side
+          for (const dx of [-1.15, 1.15]) for (const dz of [-0.85, 0.85]) { b.box(0.32, 2.2, 0.32, m.stone, x + dx, 0.25, z + dz); b.box(0.42, 0.16, 0.42, m.stone, x + dx, 2.4, z + dz); }
+          b.box(2.75, 0.18, 2.1, m.darkwood, x, 2.56, z);
+          b.gable(2.8, 2.2, 1.0, m.tile, x, 2.74, z, 0.3);
+          balance(x - 0.35, 0.25, z, m.darkwood); sacks(x + 0.6, z - 0.4);
+        } else {
+          const p = spot(2.2, 1.6, 2.4); if (!p) return; const [x, z] = p;   // a wooden frame in the open: two posts, a beam, the scale hung from it
+          for (const dx of [-0.9, 0.9]) b.box(0.16, 2.1, 0.16, m.wood, x + dx, 0, z);
+          b.box(2.1, 0.16, 0.18, m.wood, x, 2.1, z);
+          for (const dx of [-0.58, 0.58]) { b.box(0.02, 0.75, 0.02, m.iron, x + dx, 1.42, z); b.cyl(0.23, 0.18, 0.06, m.iron, x + dx, 1.4, z, 10); }
+          b.box(1.25, 0.07, 0.07, m.iron, x, 1.95, z); b.box(0.02, 0.14, 0.02, m.iron, x, 2.0, z);
+          sacks(x + 0.3, z + 0.7);
+        }
+      };
       if (bit < 4) generic(bit);
-      if (has(4)) { const p = spot(2.4, 1.9, 2.8); if (p) { b.box(2.2, 1.5, 1.7, m.plaster, p[0], 0, p[1]); b.gable(2.4, 1.9, 0.9, m.tile, p[0], 1.5, p[1], 0.25); b.cyl(0.05, 0.05, 1.6, m.darkwood, p[0], 0, p[1] + 1.05, 6); b.box(1.2, 0.07, 0.07, m.iron, p[0], 1.6, p[1] + 1.05); for (const dx of [-0.55, 0.55]) b.cyl(0.22, 0.22, 0.05, m.iron, p[0] + dx, 1.1, p[1] + 1.05, 10); } }
-      if (has(5)) for (let i = 0; i < 2; i++) { const p = spot(2.2, 1.6, 2.2); if (p) { for (const dx of [-1.0, 1.0]) for (const dz of [-0.7, 0.7]) b.cyl(0.05, 0.05, 2.0, m.darkwood, p[0] + dx, 0, p[1] + dz, 6); for (let k = 0; k < 6; k++) b.box(0.36, 0.08, 1.6, new THREE.MeshStandardMaterial({ color: k % 2 ? 0xf0ead8 : (i ? 0x2f5fa8 : 0xc8302a), roughness: 0.9 }), p[0] - 0.9 + k * 0.36, 2.0, p[1]); b.box(1.8, 0.6, 0.5, m.wood, p[0], 0, p[1] + 0.3); } }
+      if (has(4)) weighHouse();
+      if (has(5)) for (let i = 0; i < 2; i++) { const p = spot(2.2, 1.6, 2.2); if (p) { for (const dx of [-1.0, 1.0]) for (const dz of [-0.7, 0.7]) b.cyl(0.05, 0.05, 2.0, m.darkwood, p[0] + dx, 0, p[1] + dz, 6); b.box(2.16, 0.08, 1.6, m.canvas[i ? 1 : 0], p[0], 2.0, p[1]); /* one sheet of striped canvas (painted.ts) */ b.box(1.8, 0.6, 0.5, m.wood, p[0], 0, p[1] + 0.3); } }
       if (has(6)) { const p = spot(1.5, 1.5, 2.8); if (p) { b.box(1.5, 0.25, 1.5, m.stone, p[0], 0, p[1]); b.box(1.1, 0.25, 1.1, m.stone, p[0], 0.25, p[1]); b.box(0.4, 1.8, 0.4, m.stone, p[0], 0.5, p[1]); b.box(1.2, 0.35, 0.35, m.stone, p[0], 1.7, p[1]); b.box(0.35, 0.9, 0.35, m.stone, p[0], 1.9, p[1]); } }
       if (has(7)) { const p = spot(1.4, 0.6, 3.0); if (p) { b.cyl(0.07, 0.09, 3.0, m.darkwood, p[0] - 0.6, 0, p[1], 6); b.box(1.3, 0.1, 0.1, m.darkwood, p[0], 2.8, p[1]); b.box(0.9, 0.6, 0.06, m.gold, p[0] + 0.1, 2.15, p[1]); b.box(0.1, 0.1, 0.1, m.iron, p[0] - 0.25, 2.75, p[1]); b.box(0.1, 0.1, 0.1, m.iron, p[0] + 0.45, 2.75, p[1]); } }
       break;
+    }
     default: for (let bit = 0; bit < OPT_BITS; bit++) if (has(bit)) generic(bit);
   }
 }
@@ -2069,8 +2197,9 @@ const SCAFFOLD_WOOD = new THREE.MeshStandardMaterial({ color: 0x8a6a3e, roughnes
 const SCAFFOLD_POLE = new THREE.BoxGeometry(0.14, 1, 0.14), SCAFFOLD_PLANK = new THREE.BoxGeometry(1, 0.1, 0.5), SCAFFOLD_BEAM = new THREE.BoxGeometry(1, 0.1, 0.1);
 /** Kinds that are put up piece by piece or are only ground work: no scaffold for these. */
 const NO_SCAFFOLD = new Set([2, 21, 22, 24, 32, 33, 34, 37, 38, 23]);
-/** Static parts are merged per square of this many units, so a change re-merges one square (not the whole village) and the GPU can skip squares that are off screen. */
-const CELL = 36;
+/** Static parts are merged per square of this many units, so a change re-merges one square (not the whole village) and the GPU can skip squares that are off screen.
+ *  72 rather than 36: a third fewer draws in a grown village, for a re-merge of about 10-25 ms after an edit in the busiest square (measured in a slow container). */
+const CELL = 72;
 const cellOf = (x: number, z: number) => `${Math.floor(x / CELL)}:${Math.floor(z / CELL)}`;
 
 /** Beyond this many times the detail range a square draws its houses as simple proxies (`farHouses`). */
@@ -2464,8 +2593,9 @@ export class Effects {
           this.v.copy(s).applyEuler(g.rotation).add(g.position);
           const { x, y, z } = this.v;
           if (visible && !visible.includes(x, y + 4, z, 10)) continue;
+          const lean = 0.3 + Math.random() * 0.3;   // (leaning with the wind the clouds drift on: clouds.ts)
           this.smoke.emit(x + (Math.random() - 0.5) * 0.2, y, z + (Math.random() - 0.5) * 0.2,
-            0.25 + Math.random() * 0.3, 0.9 + Math.random() * 0.5, (Math.random() - 0.5) * 0.3, 5, 0.8, 5.3, 0.62, 0.6, 0.58, 0.5);
+            WIND.x * lean + (Math.random() - 0.5) * 0.15, 0.9 + Math.random() * 0.5, WIND.z * lean + (Math.random() - 0.5) * 0.15, 5, 0.8, 5.3, 0.62, 0.6, 0.58, 0.5);
         }
       }
     }

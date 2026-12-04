@@ -4,14 +4,16 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { MiniaturePass } from './miniature';
+
 
 /** Ambient occlusion worked out at half the resolution: soft contact shadow is blurry by nature, and it costs a quarter as much. */
 class HalfGTAO extends GTAOPass {
   override setSize(w: number, h: number) { super.setSize(Math.max(1, Math.ceil(w / 2)), Math.max(1, Math.ceil(h / 2))); }
 }
 
-/** Which effects are on. With both off the scene is drawn straight to the screen, exactly as before the chain existed. */
-export interface PostOptions { ambientOcclusion: boolean; glow: boolean }
+/** Which effects are on. With all off the scene is drawn straight to the screen, exactly as before the chain existed. */
+export interface PostOptions { ambientOcclusion: boolean; glow: boolean; miniature?: boolean }
 
 /** The optional image effects after the scene is drawn: soft contact shadow where things meet (ambient occlusion: under eaves, between houses, at the foot of
  *  walls and trees) and a gentle glow around the brightest light (lit windows, fires, sunlit snow). The tone curve and colour grade are not here: every material
@@ -23,9 +25,11 @@ export class PostChain {
   private composer: EffectComposer;
   private ao: HalfGTAO;
   private bloom: UnrealBloomPass;
+  /** The miniature blur (tilt-shift): sharp across the middle of the picture, softer towards the top and bottom, as in a photo of a model village. */
+  private tilt: MiniaturePass;
   private size = new THREE.Vector2();
   private depth: THREE.Texture | null = null;
-  private opts: PostOptions = { ambientOcclusion: false, glow: false };
+  private opts: PostOptions = { ambientOcclusion: false, glow: false, miniature: false };
 
   constructor(private renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, samples: number) {
     renderer.getDrawingBufferSize(this.size);
@@ -42,14 +46,21 @@ export class PostChain {
     // only light well past full white glows: by day that is the sun on snow and pale stone, at night the windows and fires
     this.bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.14, 0.35, 3.2);
     this.composer.addPass(this.bloom);
+    this.tilt = new MiniaturePass(); this.tilt.enabled = false;
+    this.composer.addPass(this.tilt);
     this.composer.addPass(new OutputPass());
     this.composer.setSize(w, h);
   }
 
+  /** After dark the glow reaches down to lamplight (windows, lanterns): by day only light far past white glows (sun on snow), at night the threshold drops,
+   *  as nothing is that bright, and the halo is a little wider. `n` is 0 by day, 1 at night. */
+  setNight(n: number) { this.bloom.threshold = 3.2 - 2.1 * n; this.bloom.strength = 0.14 + 0.18 * n; this.bloom.radius = 0.35 + 0.15 * n; }
   /** Switch effects on and off (from the display settings). */
-  configure(o: PostOptions) { this.opts = { ...o }; this.ao.enabled = o.ambientOcclusion; this.bloom.enabled = o.glow; }
+  configure(o: PostOptions) { this.opts = { ...o }; this.ao.enabled = o.ambientOcclusion; this.bloom.enabled = o.glow; this.tilt.enabled = !!o.miniature; }
+  /** Whether the miniature (tilt-shift) blur is on now. */
+  get miniatureOn() { return this.tilt.enabled; }
   /** Whether anything is on: if not, draw the scene straight to the screen. */
-  get active() { return this.opts.ambientOcclusion || this.opts.glow; }
+  get active() { return this.opts.ambientOcclusion || this.opts.glow || !!this.opts.miniature; }
 
   render() {
     const size = this.renderer.getDrawingBufferSize(this.size);
@@ -61,5 +72,5 @@ export class PostChain {
     this.composer.render();
   }
 
-  dispose() { this.composer.dispose(); this.ao.dispose(); this.bloom.dispose(); }
+  dispose() { this.composer.dispose(); this.ao.dispose(); this.bloom.dispose(); this.tilt.dispose(); }
 }

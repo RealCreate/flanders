@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { addSnow } from './snow';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Terrain } from './terrain';
 import type { RoadProp } from './roadplan.ts';
@@ -24,6 +25,10 @@ class Kit {
   box(w: number, h: number, d: number, hex: number, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0) { this.put(new THREE.BoxGeometry(w, h, d), x, y + h / 2, z, hex, rx, ry, rz); return this; }
   cyl(r: number, h: number, hex: number, x: number, y: number, z: number, seg = 8, r2 = r) { this.put(new THREE.CylinderGeometry(r2, r, h, seg), x, y + h / 2, z, hex); return this; }
   ball(r: number, hex: number, x: number, y: number, z: number, glow = false) { this.put(new THREE.IcosahedronGeometry(r, 1), x, y, z, hex, 0, 0, 0, glow ? this.glow : this.parts); return this; }
+  /** Any shape, turned by (rx, ry, rz) about its own middle. */
+  shape(g: THREE.BufferGeometry, hex: number, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0) { this.put(g, x, y, z, hex, rx, ry, rz); return this; }
+  /** A cart wheel standing upright, its axle along z: a rim with a hub. */
+  wheel(r: number, x: number, y: number, z: number) { this.put(new THREE.CylinderGeometry(r, r, 0.09, 12), x, y, z, DARK, Math.PI / 2); this.put(new THREE.CylinderGeometry(r * 0.3, r * 0.3, 0.16, 8), x, y, z, 0x2a2018, Math.PI / 2); return this; }
   lamp(hex: number, x: number, y: number, z: number) { this.put(new THREE.BoxGeometry(0.22, 0.3, 0.22), x, y, z, hex, 0, 0, 0, this.glow); return this; }
 }
 
@@ -65,6 +70,43 @@ function cart(k: Kit) {
   for (let i = 0; i < 3; i++) k.cyl(0.34, 0.5, HAY, -0.45 + i * 0.5, 0.62, 0, 8);
   return k;
 }
+const SACK = 0xb39a6c, MULE = 0x8a7868;
+/** A pack mule standing, facing +x: a stocky grey-brown body on thin legs, a long head held low, long ears, a pale muzzle and a blanket on its back. */
+function mule(k: Kit, x: number, z: number) {
+  k.box(1.15, 0.5, 0.46, MULE, x, 0.72, z);
+  for (const [dx, dz] of [[-0.42, -0.15], [-0.42, 0.15], [0.4, -0.15], [0.4, 0.15]]) k.box(0.11, 0.74, 0.11, MULE, x + dx, 0, z + dz);
+  for (const [dx, dz] of [[-0.42, -0.15], [-0.42, 0.15], [0.4, -0.15], [0.4, 0.15]]) k.box(0.13, 0.08, 0.13, 0x2a2018, x + dx, 0, z + dz);   // hooves
+  k.shape(new THREE.BoxGeometry(0.5, 0.26, 0.26), MULE, x + 0.66, 1.2, z, 0, 0, 0.9);    // neck, reaching up and forward
+  k.shape(new THREE.BoxGeometry(0.5, 0.22, 0.22), MULE, x + 0.96, 1.33, z, 0, 0, -0.5);  // head, nose down
+  k.box(0.14, 0.16, 0.2, 0xc8b8a0, x + 1.18, 1.1, z);                                     // pale muzzle
+  for (const dz of [-0.08, 0.08]) k.shape(new THREE.BoxGeometry(0.06, 0.34, 0.08), MULE, x + 0.84, 1.62, z + dz, dz * 3, 0, -0.35);   // long ears
+  k.box(0.62, 0.06, 0.52, 0x8a2f2a, x - 0.02, 0.97, z); k.box(0.66, 0.03, 0.54, 0xd8b44a, x - 0.02, 0.96, z);   // blanket with a yellow edge
+  k.shape(new THREE.BoxGeometry(0.06, 0.45, 0.06), 0x3a2e24, x - 0.6, 0.78, z, 0, 0, -0.35);   // tail
+  return k;
+}
+/** A peddler's two-wheeled cart under a hooped canvas cover, loaded with crates and sacks, with its mule in the shafts (cart along x, mule at +x). */
+function peddlerCart(k: Kit, seed: number) {
+  const cover = [0xe8dcc0, 0xd8c9a2, 0xc9b892][Math.floor(rnd(seed, 1) * 3)];
+  k.box(1.6, 0.12, 1.0, WOOD, -0.3, 0.6, 0); k.box(1.6, 0.3, 0.06, WOOD, -0.3, 0.72, 0.48); k.box(1.6, 0.3, 0.06, WOOD, -0.3, 0.72, -0.48); k.box(0.06, 0.3, 1.0, WOOD, -1.1, 0.72, 0);
+  k.wheel(0.5, -0.3, 0.5, 0.58).wheel(0.5, -0.3, 0.5, -0.58);
+  // the hooped cover over the back half: half a cylinder lying along x, open at both ends
+  k.shape(new THREE.CylinderGeometry(0.52, 0.52, 1.0, 10, 1, true, -Math.PI / 2, Math.PI), cover, -0.62, 1.0, 0, 0, 0, Math.PI / 2);
+  for (const dx of [-1.1, -0.15]) k.shape(new THREE.TorusGeometry(0.53, 0.03, 4, 12, Math.PI), DARK, dx, 1.0, 0, 0, Math.PI / 2, 0);
+  // goods in the open front half
+  k.box(0.4, 0.36, 0.4, 0x9a7a4e, 0.15, 0.72, 0.2); k.ball(0.2, SACK, 0.18, 0.88, -0.22); k.ball(0.16, 0x8a5a3a, 0.3, 1.12, 0.18);
+  // shafts out to the mule
+  for (const dz of [-0.36, 0.36]) k.shape(new THREE.BoxGeometry(1.7, 0.06, 0.06), DARK, 1.15, 0.74, dz, 0, 0, -0.08);
+  mule(k, 2.05, 0);
+  return k;
+}
+/** Goods piled ready for market: sacks, crates, a barrel and a basket of apples. */
+function goodsPile(k: Kit, seed: number) {
+  crate(k, 0, 0, 0.6); crate(k, 0.05, 0.02, 0.45).box(0.42, 0.42, 0.42, 0x9a7a4e, 0.04, 0.6, 0.02);
+  for (const [x, z] of [[0.65, 0.1], [0.62, -0.45], [0.95, -0.15]]) k.shape(new THREE.IcosahedronGeometry(0.28, 1).scale(1, 0.8, 1), SACK, x, 0.24, z);
+  barrel(k, -0.7, 0.35);
+  k.cyl(0.26, 0.22, 0x9a7240, -0.55, 0, -0.5, 10, 0.3); for (let i = 0; i < 5; i++) k.ball(0.08, rnd(seed, i) > 0.4 ? 0xc8382e : 0x9ab83a, -0.55 + (rnd(seed, i + 5) - 0.5) * 0.3, 0.27, -0.5 + (rnd(seed, i + 9) - 0.5) * 0.3);
+  return k;
+}
 function stall(k: Kit, color: number) {
   for (const [x, z] of [[-1, -0.6], [1, -0.6], [-1, 0.6], [1, 0.6]]) k.box(0.1, 1.9, 0.1, DARK, x, 0, z);
   k.box(2.4, 0.1, 1.5, WOOD, 0, 1.9, 0, 0.18);
@@ -89,6 +131,7 @@ export class Props {
 
   constructor(private terrain: Terrain) {
     this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }));
+    addSnow(this.mesh.material as THREE.Material);   // snow on benches, stalls, carts and crates in winter (snow.ts)
     this.glow = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ color: 0xffd070, emissive: 0xffa030, emissiveIntensity: 2.2 }));
     this.mesh.castShadow = this.mesh.receiveShadow = true; this.mesh.frustumCulled = false; this.glow.frustumCulled = false;
     this.group.add(this.mesh, this.glow);
@@ -160,6 +203,7 @@ export class Props {
       if (kind === 0 && tier === 0) around(0, 0.9, k => barrel(k, 0, 0));
       if (kind === 16) around(0, 1.0, k => crate(k, 0, 0, 0.5));
       if (kind === 19) { around(0, 1.2, k => barrel(k, 0, 0)); }
+      if (kind === 28) { around(0, 1.4, k => goodsPile(k, i)); if (tier >= 1) around(1, 3.4, k => peddlerCart(k, i)); }   // the market: goods waiting, and a peddler come to sell
     }
     // the market square in front of a grown town hall, with lamp posts at the corners
     if (hallTier >= 1) {
@@ -170,6 +214,13 @@ export class Props {
       }
       for (const [dx, dz] of [[-8, 8], [8, 8], [-8, -8], [8, -8]]) lamp(hx + dx, hz + dz, Math.atan2(dx, dz));
       kits.push(signpost(at(hx + 7.5, hz + 8.8, 0.6)));
+      // a peddler's cart and goods on the square once the hall has grown again
+      if (hallTier >= 2) {
+        const spot = [[-4, -10], [4, -10.5], [-12, 1], [12, 1]].find(([ox, oz]) => free(hx + ox, hz + oz, 2.2, 3.4));
+        if (spot) kits.push(peddlerCart(at(hx + spot[0], hz + spot[1], rnd(hx, hz) * 6.28), 7));
+        const pile = [[-6.5, 8.5], [6.5, -8.8], [-9.5, -2]].find(([ox, oz]) => free(hx + ox, hz + oz, 1.2, 3.0));
+        if (pile) kits.push(goodsPile(at(hx + pile[0], hz + pile[1], 0.4), 3));
+      }
     }
 
     const parts = kits.flatMap(k => k.parts), glows = kits.flatMap(k => k.glow);

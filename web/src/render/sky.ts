@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { dayPhase, sunElevation, nightFactor } from '../daycycle';
 import { TREE_SHADOW_LAYER } from './trees';
+import { NightSky } from './stars';
 
 /** Cache static shadows and limit refreshes from moving actors at wider zooms. */
 export class ShadowRefresh {
@@ -33,6 +34,7 @@ export class ShadowRefresh {
   }
 }
 
+const RAIN_FOG = new THREE.Color(0.52, 0.55, 0.58);
 /** Physically based sky, sun light with shadows, image-based lighting and fog. */
 // fixed colours used by setClock (allocated once rather than on every clock step)
 /** Exposure by day, for the neutral tone curve and grade in look.ts (ACES wanted 0.72 and still greyed the colours). */
@@ -43,6 +45,8 @@ export class Atmosphere {
   sky = new Sky();
   sun = new THREE.DirectionalLight(0xffe8c8, 2.4);
   hemi = new THREE.HemisphereLight(0xa9c4ee, 0x4a5530, 0.42);
+  /** Stars and the moon, fading in after dusk. */
+  nightSky = new NightSky();
   /** Direction of the light that lights the world: the sun by day, a pale moon at night (never from below the horizon). */
   private sunDir = new THREE.Vector3();
   get lightDirection() { return this.sunDir; }
@@ -50,13 +54,15 @@ export class Atmosphere {
   private skyDir = new THREE.Vector3();
   /** 0 in full day .. 1 at night: what lanterns and windows follow. */
   night = 0;
+  /** The time of day last set (`setClock`): 0 midnight, 0.25 sunrise, 0.5 noon. */
+  phase = 0;
   private fogCol = new THREE.Color(0xb9cde0);
 
   constructor(private scene: THREE.Scene, private renderer: THREE.WebGLRenderer) {
     this.sky.scale.setScalar(5000);
     const u = this.sky.material.uniforms;
     u.turbidity.value = 4.5; u.rayleigh.value = 1.7; u.mieCoefficient.value = 0.004; u.mieDirectionalG.value = 0.8;
-    scene.add(this.sky, this.sun, this.sun.target, this.hemi);
+    scene.add(this.sky, this.sun, this.sun.target, this.hemi, this.nightSky.group, this.overcast);
 
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);   // 4096 cost four times the fill for a barely sharper edge
@@ -85,7 +91,7 @@ export class Atmosphere {
   /** The light for a time of day (see daycycle.ts): the sun crosses the sky, sets, and a dim blue moonlight takes over; the sky, fog, ambient light and exposure follow. */
   setClock(phase: number) {
     const elev = sunElevation(phase), n = nightFactor(phase), az = 90 + (phase - 0.25) * 360;
-    this.night = n;
+    this.night = n; this.phase = phase;
     this.skyDir.setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - elev), THREE.MathUtils.degToRad(az));
     this.sky.material.uniforms.sunPosition.value.copy(this.skyDir);
     const lightElev = elev > 3 ? elev : 3 + (3 - elev) * 0.5;   // below the horizon the moon stands in, rising as the sun sinks
@@ -98,7 +104,20 @@ export class Atmosphere {
     (this.scene.fog as THREE.FogExp2).color.copy(f);
     this.scene.environmentIntensity = 0.4 * (1 - n) + 0.12 * n;
     this.renderer.toneMappingExposure = EXPOSURE + 0.35 * n;   // a little brighter at night, so a dark scene stays readable
+    // under a shower (rainAt in snow.ts): the sun all but goes, the sky light dims a little, and a grey haze closes in
+    const r = this.rain;
+    this.sun.intensity *= 1 - 0.72 * r; this.hemi.intensity *= 1 - 0.15 * r; this.scene.environmentIntensity *= 1 - 0.3 * r;
+    f.lerp(RAIN_FOG.clone().lerp(NIGHT_FOG, n), 0.65 * r); (this.scene.fog as THREE.FogExp2).color.copy(f); (this.scene.fog as THREE.FogExp2).density = 0.0016 + 0.0042 * r;
+    // and an overcast: a dome of the haze's colour inside the sky (within the far plane, round the camera's target), thick enough to hide the blue
+    const oc = this.overcast.material as THREE.MeshBasicMaterial; oc.color.copy(f); oc.opacity = 0.85 * r; this.overcast.visible = r > 0.01;
   }
+  private overcast = (() => {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(1100, 24, 12), new THREE.MeshBasicMaterial({ side: THREE.BackSide, transparent: true, opacity: 0, depthWrite: false, fog: false }));
+    m.frustumCulled = false; m.visible = false; m.renderOrder = -1; return m;
+  })();
+  /** How hard it rains now (0..1): the light and the haze follow. */
+  rain = 0;
+  setRain(r: number) { if (Math.abs(r - this.rain) < 0.01 && (r > 0 || this.rain === 0)) return; this.rain = r; this.setClock(this.phase); }
 
   /** Shadow quality from the display settings: a map size, or 0 for no shadows at all. */
   setShadows(size: number) {
@@ -107,6 +126,9 @@ export class Atmosphere {
     if (size > 0 && this.sun.shadow.mapSize.x !== size) { this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; this.sun.shadow.mapSize.set(size, size); }
     if (size === 0) { this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; }
   }
+
+  /** Each frame: the stars twinkle on the clock (seconds) and the moon follows the night light. */
+  animateSky(seconds: number) { this.nightSky.update(this.night, this.sunDir, seconds, this.renderer.getPixelRatio()); }
 
   invalidateShadows() { this.shadows.invalidate(); }
   /** See `ShadowRefresh.actorScale`. */
@@ -129,6 +151,7 @@ export class Atmosphere {
   /** Move the shadow frustum so it follows the camera focus. */
   follow(target: THREE.Vector3) {
     this.sun.target.position.copy(target);
+    this.overcast.position.copy(target);
     this.sun.position.copy(target).addScaledVector(this.sunDir, 220);
     this.sun.target.updateMatrixWorld();
   }

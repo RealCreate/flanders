@@ -93,3 +93,21 @@ fn house_options_are_priced_one_by_one_and_the_second_tier_costs_more() {
     assert_eq!(World::option_cost_for_flat(HOUSE, 4), option_cost(HOUSE, 4, 1).into_iter().flat_map(|(r, n)| [r as i32, n]).collect::<Vec<_>>());
     let farm = option_cost(FARM, 0, 2); let farm2 = option_cost(FARM, 4, 2); assert!(farm2.iter().map(|a| a.1).sum::<i32>() > farm.iter().map(|a| a.1).sum::<i32>());
 }
+
+#[test]
+fn ivy_grows_on_stone_walls_and_towers_for_a_little_wood() {
+    use crate::catalog::{WALL_IVY_BIT, TOWER_IVY_BIT};
+    let mut w = village();
+    let wall = built(&mut w, WALL, 20, -12, 0);
+    assert_eq!(w.set_option(wall as u32, WALL_IVY_BIT, true), -10, "nothing to climb on a timber palisade");
+    w.buildings[wall].tier = 1;
+    let before = w.stock;
+    assert_eq!(w.set_option(wall as u32, WALL_IVY_BIT, true), 0);
+    assert_eq!(w.buildings[wall].opts, 1 << WALL_IVY_BIT);
+    let spent: Vec<(usize, i32)> = (0..N_RES).filter(|&r| w.stock[r] != before[r]).map(|r| (r, before[r] - w.stock[r])).collect();
+    assert_eq!(spent, vec![(W as usize, 2)], "a couple of wood, nothing else");
+    let tower = built(&mut w, TOWER, -20, -14, 1);
+    assert_eq!(w.set_option(tower as u32, TOWER_IVY_BIT, true), 0);
+    assert_eq!(w.buildings[tower].opts, 1 << TOWER_IVY_BIT);
+    assert_eq!(options(WALL)[WALL_IVY_BIT as usize].0, "Ivy"); assert_eq!(options(TOWER)[TOWER_IVY_BIT as usize].0, "Ivy");
+}

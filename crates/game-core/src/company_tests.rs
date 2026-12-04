@@ -204,8 +204,12 @@ fn companies_survive_a_snapshot_and_both_copies_go_on_alike() {
     for _ in 0..20 { w.step(); back.step(); }
     assert_eq!(back.state_hash(), w.state_hash(), "the copy marches the same way");
     // a village saved by the build before companies (layout G) still loads; its soldiers are put in companies again
-    let len = u32::from_le_bytes(bytes[bytes.len() - 4..].try_into().unwrap()) as usize;
-    let mut old = bytes[..bytes.len() - 4 - len].to_vec();
+    // (peel off the painted ground of layout I first, then the companies of layout H)
+    let strip = |b: &[u8]| { let len = u32::from_le_bytes(b[b.len() - 4..].try_into().unwrap()) as usize; b[..b.len() - 4 - len].to_vec() };
+    let mut h = strip(&bytes);
+    h[..8].copy_from_slice(b"FLWORLDH");
+    assert!(world_restore(&h).is_some(), "a layout H snapshot (before ground paint) still loads");
+    let mut old = strip(&h);
     old[..8].copy_from_slice(b"FLWORLDG");
     let mut old = world_restore(&old).expect("a layout G snapshot");
     assert!(old.battle.as_ref().unwrap().tactics.companies.is_empty());

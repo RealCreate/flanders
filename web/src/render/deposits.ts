@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { addSnow } from './snow';
 import type { Terrain } from './terrain';
 import { deposit_near } from './depositcull';
 
@@ -19,6 +20,7 @@ const mats = [
   new THREE.MeshStandardMaterial({ color: 0x6e3b22, roughness: 0.25, flatShading: true }),                    // wet clay in the pit
 ];
 const WET = 4;
+for (const m of mats.slice(0, WET)) addSnow(m);   // snow on the rocks in winter (not in the wet clay pit)
 const oreMats = [
   null, null,
   new THREE.MeshStandardMaterial({ color: 0xa8482a, roughness: 0.6, metalness: 0.3, flatShading: true }),
@@ -107,7 +109,7 @@ export class Deposits {
 
   /** Deposits that a mine, quarry or clay pit works. The pile stays at its map position. */
   private worked = new Map<number, { key: string; decal: THREE.Mesh; tinted: THREE.Object3D[]; hill: THREE.Mesh | null; buried: THREE.Object3D[]; at: Work }>();
-  private hillMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true });
+  private hillMat = addSnow(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true }));
   private decalMat = new THREE.MeshStandardMaterial({ color: 0x4a3f33, roughness: 1, transparent: true, opacity: 0.88, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
 
   /** buildings_flat() (stride 10): connect every deposit that has a working building beside it. A mine's door looks away from the village, towards its deposit (see the models). */

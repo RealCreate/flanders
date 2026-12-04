@@ -15,14 +15,16 @@ import { initDevice, deviceClass, touchDefaults, touchLimits, isTouchDevice } fr
 import { seedMobilePrefs, initMobileUi } from './ui/mobile';
 { const c = initDevice(); if (c !== 'desktop') seedMobilePrefs(c === 'phone'); initViewport(); }   // marks <body> as mobile/phone/tablet before the interface is built (the stylesheet follows those classes)
 import * as THREE from 'three';
-import init, { World, Ai, effect_radii, tier_pace_of, beds_of, amenities_flat, station_of, forester_zone_of, flammability_of, upgrade_cost_flat, road_resurface_cost_flat, village_sites, tunnels_flat, footprint_of, door_info, warm_navigation_step, world_restore, terrain_land_rows, trees_in_rows, trees_in_row_count, state_hash_part_names, rules_fingerprint, ledger_extra_names, military_upgrades } from './wasm/game_core.js';
+import init, { World, Ai, natural_river_level, effect_radii, tier_pace_of, beds_of, amenities_flat, station_of, forester_zone_of, flammability_of, upgrade_cost_flat, road_resurface_cost_flat, village_sites, tunnels_flat, footprint_of, door_info, warm_navigation_step, world_restore, terrain_land_rows, trees_in_rows, trees_in_row_count, state_hash_part_names, rules_fingerprint, ledger_extra_names, military_upgrades } from './wasm/game_core.js';
 import { icon, unitIcon, type IconName } from './ui/icons';
 import { CommandScreen } from './ui/commandscreen';
 import { CompanyControl, type CoBattle, type CoOrder } from './companyui';
 import { parseLedger, steadyRate, EXTRA_INFO, fmtRate } from './flowrate';
 import { parseRows, parseTotals, stepWant, parseProductionProblems, productionProblemText } from './workview';
 import { HighlightState, addCatalogKinds, stockSources, mergeSources, summarize, kindLine, tierText, STRIDE, ST_WAIT, ST_EXHAUSTED, ST_FULL, ST_RESERVE } from './stockhighlight';
-import { CATS, DEPOSIT, EVENT_TEXT, PLACE_ERRORS, RES, resIcon, STATUS, defs, FOCI, CHARTERS, TITLES, tierName, KIND_ICON, units, NOPAD, PEN_SPACING, bosses, LEVEL_TOOL, PLANT_TOOL } from './data';
+import { CATS, DEPOSIT, EVENT_TEXT, PLACE_ERRORS, RES, resIcon, STATUS, defs, FOCI, CHARTERS, TITLES, tierName, KIND_ICON, units, NOPAD, PEN_SPACING, bosses, LEVEL_TOOL, PLANT_TOOL, PAINT_TOOL } from './data';
+import { PaintTool } from './painttool';
+import { GrassTufts } from './render/grasstufts';
 import { BATTLE_STRIDE, parseBoss, bossLine, bossTitle, hpFraction, raidAnnouncement, lairAnnouncement, reportBoss, reportLine } from './bosses';
 import { PenPreview } from './render/pen';
 import { AnchorGhost, anchorShape, doorInWorld } from './render/anchorghost';
@@ -35,7 +37,7 @@ import { OVER_WATER_KINDS } from './render/ringheight';
 import { buildShowroom } from './render/showroom';
 import { settings, onSettings, pixelRatio, wantAntialias, setSettings, playerChoseSettings, type Settings } from './settings';
 import { rendererName, isSoftwareRenderer, isIntegratedGpu } from './gpucheck';
-import { auditModel, setNightLight } from './render/buildings';
+import { auditModel, setNightLight, warmBuildingMaterials } from './render/buildings';
 import { subdivide, curve, type Pt } from './roadtool';
 import { LEVEL_SIZES, DEFAULT_LEVEL_SIZE, nextLevelSize, LEVEL_AUTO, LEVEL_HEIGHT_STEP, clampLevelHeight, levelHeightLabel, levelWork, isEarthwork } from './leveltool';
 import { LEVEL_HEIGHT } from './net/validate';
@@ -43,9 +45,14 @@ import { SHAPES, isFigure, figureOutline, samplePath, snap45, rotOf, closesPath,
 import { WorldShips } from './render/ships';
 import { Terrain, HALF, STEP, NV } from './render/terrain';
 import { Atmosphere } from './render/sky';
+import { cloudShadows } from './render/groundtex';
+import { Birds } from './render/birds';
+import { FallingLeaves } from './render/leaves';
+import { Rain } from './render/rain';
+import { Mist } from './render/mist';
 import { installGrade, gradeInstalled } from './render/look';
 import { PostChain } from './render/post';
-import { snowCover, snowUniform } from './render/snow';
+import { autumnCover, autumnUniform, rainAt, snowCover, snowUniform, wetUniform } from './render/snow';
 import { CameraRig, fingerLike } from './render/camera';
 import { Forest } from './render/trees';
 import { buildModel, Effects, type BuildingModel, type VillageView } from './render/buildings';
@@ -64,6 +71,7 @@ import { Perf } from './perf';
 import { VERSION } from './version';
 import type { ArmyRouteRequest, MarchPreviewRequest } from './march-planner.worker';
 import { Sound } from './audio';
+import { listen } from './soundscape';
 import { Minimap, type MapVillage } from './ui/minimap';
 import { Tunnels } from './render/tunnels';
 import { startAgentBridge } from './agent';
@@ -185,9 +193,35 @@ let pveMode = false;
 let computerVillages = false;
 installGrade();   // the colour grade goes into the shader library before any material compiles (see render/look.ts)
 let post!: PostChain;
+let grass: GrassTufts | null = null;
+/** Flocks crossing the sky by day (birds.ts). */
+let birds: Birds | null = null;
+/** Leaves falling round the camera in autumn (leaves.ts). */
+let leaves: FallingLeaves | null = null;
+/** Showers (rain.ts; when, from snow.ts's rainAt). */
+let rain: Rain | null = null;
+/** Morning mist over the low ground (mist.ts). */
+const mist = new Mist();
+/** (the profiler) whether cloud shadows are drawn and the wear map is kept: the performance monitor switches them off to measure what they cost. */
+let cloudLayer = true, wearLayer = true;
 let renderer!: THREE.WebGLRenderer, scene!: THREE.Scene, terrain!: Terrain, forest!: Forest, atmo!: Atmosphere, rig!: CameraRig;
 let bigMap!: Minimap;
 let penPreview!: PenPreview;
+/** The Paint Ground tool (painttool.ts). */
+const paintTool = new PaintTool({
+  pick: e => terrain.pick(pointerRay(e).ray),
+  heightAt: (x, z) => terrain.heightAt(x, z),
+  origin: () => ({ x: lv.ox, z: lv.oz }),
+  yaw: () => rig.yaw,
+  paint: (kind, dx, dy, hw, hh, r) => lv.world.paint_ground(kind, dx, dy, hw, hh, r),
+  commit: c => { void commit(c); },
+  painted: () => syncPaint(),
+  hint: (text, bad) => ui.hint(text, bad),
+  get ring() { return ghostRing; },
+  get outline() { return penPreview.line; },
+  error: () => sound.error(),
+  place: () => sound.place(2),
+});
 let moatWidth = 0;   // 0..7: how broad the moat you dig is (the R key changes it)
 let penStart: { x: number; z: number } | null = null;   // the wall pen: where the stroke began
 let penShape: Shape = 'line';                            // what the pen draws: a line, a path of corners, or a ready-made figure
@@ -668,7 +702,7 @@ function connect() {
         // the scene of their village is brought up to date at most a few times a second (flushRivals), not after every command: an autopilot sends many, and each
         // full refresh re-levels the whole village's ground and rebuilds its buildings and the forest. Every player paid that for every other village.
         r.dirty = true;
-        if (c.op === 'place' || c.op === 'level' || c.op === 'demolish' || c.op === 'rebuild' || c.op === 'upgrade') r.dirtyTerrain = true;
+        if (c.op === 'place' || c.op === 'level' || c.op === 'paint' || c.op === 'demolish' || c.op === 'rebuild' || c.op === 'upgrade') r.dirtyTerrain = true;
         if (!LIGHT_OPS.has(c.op)) r.dirtyFull = true;
         r.tick = c.tick;
         if (c.op === 'battleorder' || c.op === 'coorder') battleBanner();
@@ -1791,13 +1825,15 @@ async function startGame(name: string, username: string, pve = false) {
   terrain = new Terrain(seedBig, land);
   scene.add(terrain.mesh, terrain.water, terrain.riverWater);
   tunnels = new Tunnels(terrain, tunnels_flat(seedBig)); scene.add(tunnels.group);
-  rig = new CameraRig(ui.canvas, terrain, e => touchPreviewHit(e) || (selectedKind !== null && !!PEN_SPACING[selectedKind] && penShape !== 'path'));
+  rig = new CameraRig(ui.canvas, terrain, e => touchPreviewHit(e) || selectedKind === PAINT_TOOL || (selectedKind !== null && !!PEN_SPACING[selectedKind] && penShape !== 'path'));
   post = new PostChain(renderer, scene, rig.cam, wantAntialias(devicePixelRatio) ? 4 : 0);   // image effects (render/post.ts): off until the settings switch them on
   ui.progress(38, 'Planting the forests…'); await nextFrame();
   const treeRows = trees_in_row_count(-HALF, HALF);
   const treeData = await collectInSlices(treeRows, (a, b) => trees_in_rows(seedBig, -HALF, -HALF, HALF, a, b), 4, { onProgress: f => ui.progress(38 + Math.round(f * 8), 'Planting the forests…') });
   forest = new Forest(seedBig, terrain, treeData); scene.add(forest.group);
   ui.progress(50, 'Waking the animals…'); await nextFrame();
+  grass = new GrassTufts(terrain); scene.add(grass.mesh);
+  birds = new Birds(terrain); scene.add(birds.mesh); leaves = new FallingLeaves(); scene.add(leaves.mesh); rain = new Rain(); scene.add(rain.mesh); scene.add(mist.group); mist.setBase(natural_river_level());
   wildlife = new Wildlife(seedBig, terrain, forest.all, Array.from(village_sites(seedBig))); scene.add(wildlife.group);
   crowd = new Crowd(); scene.add(crowd.group);
   travellers = new Travellers(terrain); scene.add(travellers.group);
@@ -1935,7 +1971,9 @@ async function warmUp() {
   ui.progress(72, 'Compiling shaders…'); await nextFrame();
   fx.warm(true); effects.warm(true);
   // both versions of every shader: with the lamps and fire light (night, fires) and without them (day); see lightLamps()
+  const specks = warmBuildingMaterials(); specks.position.copy(rig.target); scene.add(specks);   // (and the building materials not yet on the map)
   try { setPointLights(true); await renderer.compileAsync(scene, rig.cam); setPointLights(false); await renderer.compileAsync(scene, rig.cam); } catch { /* older drivers: the warm-up frames below compile instead */ }
+  scene.remove(specks);
   fx.warm(false); effects.warm(false);
   ui.progress(86, 'Baking shadows…'); await nextFrame();
   const view = Math.max(90, rig.dist * 1.7 + 50);
@@ -1957,6 +1995,8 @@ function rebuildForest(later = false) {
   { const n = lv.world.neutrals_flat(); for (let i = 0; i + 3 < n.length; i += 4) rocks.push({ x: n[i + 1], z: n[i + 2], r: PLACE_RADIUS[n[i]] + 2 }); }   // nor through the abbeys, ruins and camps you have found
   const clear = [...all.flatMap(v => v.clear), ...rocks], lines = all.flatMap(v => v.clearLines), keep = all.flatMap(v => v.keep);
   if (later) forest.rebuildLater(clear, lines, keep); else forest.rebuild(clear, lines, keep);
+  // grass keeps off buildings, roads, rocks and camps, but not ground cleared of trees by felling (that is meadow) nor burnt ground (it is not green: see grasstufts.ts)
+  grass?.setMasks([...all.flatMap(v => v.clearBase), ...rocks], lines);
   forestDirtyFlag = false;
 }
 
@@ -1976,9 +2016,19 @@ function terrainReach(w: World): number {
   for (let i = 0; i + 9 < f.length; i += 10) if (f[i] === 49) reach = Math.max(reach, Math.hypot(f[i + 2] - ox, f[i + 3] - oz) + (radii[49] ?? 24) * 1.15 + 5);
   return reach;
 }
+/** Painted ground (paint.rs): your village's strokes go into the shader's map, every village's tint the ground where the map does not reach. */
+function syncPaint() {
+  if (!lv) return;
+  const parts = [lv, ...[...rivals.values()].map(r => r.village)].map(v => v.world.paints_flat()), n = parts.reduce((a, p) => a + p.length, 0), all = new Float32Array(n);
+  let o = 0; for (const p of parts) { all.set(p, o); o += p.length; }
+  const box = terrain.setPaints(all, parts[0], lv.ox, lv.oz);
+  if (box) terrain.recolour(box[0], box[1], box[2], box[3]);
+  grass?.invalidate();
+}
 function refreshTerrain(w: World, box: [number, number, number, number] | null = null) {
   atmo.invalidateShadows();
   terrain.scorch = allScorch();
+  syncPaint();
   const ox = w.origin_x(), oz = w.origin_y();
   const others = [...rivals.values()].map(r => ({ x: r.village.ox, z: r.village.oz })).concat(lv ? [{ x: lv.ox, z: lv.oz }] : []).filter(p => Math.hypot(p.x - ox, p.z - oz) > 1);
   if (box) terrain.refreshBox(w, box[0], box[1], box[2], box[3], ox, oz, others);
@@ -2784,7 +2834,8 @@ function selectKind(k: number | null) {
   showTouchTools();
   if (ghost) { scene.remove(ghost); ghost.traverse(o => { const m = o as THREE.Mesh; m.geometry?.dispose(); const mat = m.material as THREE.Material | undefined; if (mat && m.userData.ghostMat) mat.dispose(); }); ghost = null; }
   terrain.clearPreview(); previewKey = ''; if (ghostRing) ghostRing.visible = false; if (levelDisc) levelDisc.visible = false; anchorGhost?.hide(); anchorKey = ''; covGhost(null); if (builderRangeRing) builderRangeRing.visible = false;
-  if (k === PLANT_TOOL) { selectedIdx = null; updateSelection(); ui.hint(placeHint(k)); }
+  paintTool.cancel(); paintTool.drawBar(k === PAINT_TOOL);
+  if (k === PLANT_TOOL || k === PAINT_TOOL) { selectedIdx = null; updateSelection(); ui.hint(placeHint(k)); }
   else if (k === LEVEL_TOOL) { selectedIdx = null; updateSelection(); ui.setLevelCost(Array.from(World.level_cost_flat(levelR))); ui.hint(placeHint(k)); }
   else if (k !== null) {
     selectedIdx = null; updateSelection();
@@ -2817,6 +2868,7 @@ function perDayHtml(d: { cycle: number; maxTier: number; jobs: number }, tier: n
 }
 
 function placeHint(k: number) {
+  if (k === PAINT_TOOL) return paintTool.hintText(touchInput);
   if (k === PLANT_TOOL) return `Plant trees, ${plantR} wide — click to plant (1 wood a tree, young trees take a day and a half to grow) · R changes the size · Esc stops`;
   if (touchInput && k !== LEVEL_TOOL && k !== 37 && (!PEN_SPACING[k] || penShape === 'line')) return `${defs[k].name} · Tap to position, drag the preview to move it, then choose Build here.${k === 35 ? ' The pier turns toward open water.' : ''}`;
   if (k === 35) return 'Port · Choose a shoreline. The pier turns toward open water automatically.';
@@ -3985,6 +4037,7 @@ function hidePlacementGhost() {
 function updateGhost(e: { clientX: number; clientY: number }) {
   lastGhostE = e;
   if (selectedKind === PLANT_TOOL) { plantHover(e); return; }
+  if (selectedKind === PAINT_TOOL) { if (ghost) ghost.visible = false; paintTool.hover(e); return; }
   if (selectedKind === LEVEL_TOOL) { levelHover(e); return; }
   if (selectedKind === 37) { roadHover(e); return; }
   if (selectedKind === null || !ghost) return;
@@ -4069,7 +4122,7 @@ function showTouchTools() {
   build.hidden = !touchInput || path || (selectedKind !== null && !!PEN_SPACING[selectedKind] && isFigure(penShape));
   build.disabled = !touchPlacement || (selectedKind === PLANT_TOOL ? false : selectedKind === LEVEL_TOOL ? levelCode !== 0 : ghostCode !== 0);
   rotate.hidden = path && selectedKind !== 24;
-  rotate.textContent = selectedKind === LEVEL_TOOL || selectedKind === PLANT_TOOL ? 'Size' : selectedKind === 24 ? 'Width' : 'Rotate';
+  rotate.textContent = selectedKind === LEVEL_TOOL || selectedKind === PLANT_TOOL || selectedKind === PAINT_TOOL ? 'Size' : selectedKind === 24 ? 'Width' : 'Rotate';
 }
 
 function touchPlacementEvent() {
@@ -4113,6 +4166,7 @@ function undoStroke() {
 
 /** Rotate goes round in 8 steps one way; held down, it steps back the other way (so one step too far costs a hold, not seven taps). */
 function rotateTool(dir: 1 | -1 = 1) {
+  if (selectedKind === PAINT_TOOL) { paintTool.nextSize(); ui.hint(placeHint(PAINT_TOOL)); return; }
   if (selectedKind === PLANT_TOOL) { plantR = plantR >= 8 ? 2 : plantR + 2; ui.hint(placeHint(PLANT_TOOL)); const e = touchPlacementEvent(); if (e) updateGhost(e); return; }
   if (selectedKind === LEVEL_TOOL) { setLevelRadius(nextLevelSize(levelR)); const e = touchPlacementEvent(); if (e) updateGhost(e); showTouchTools(); return; }
   rot = (rot + dir + 8) % 8;
@@ -4214,7 +4268,7 @@ function bindInput() {
   document.getElementById('touch-finish')!.onclick = () => { if (!finishStroke()) ui.hint('Tap at least two points to finish the path.', true); };
   document.getElementById('touch-undo')!.onclick = undoStroke;
   document.getElementById('touch-cancel')!.onclick = () => selectKind(null);
-  const dropStroke = () => { down = null; penStart = null; if (penShape !== 'path') penPreview.clear(); ui.selBox(null); };
+  const dropStroke = () => { down = null; penStart = null; paintTool.cancel(); if (penShape !== 'path') penPreview.clear(); ui.selBox(null); };
   const cancelPointer = (e: PointerEvent) => { if (press?.id === e.pointerId) cancelPress(); if (down?.id === e.pointerId) dropStroke(); if (touchLine === e.pointerId) endTouchLine(e, false); };
   cv.addEventListener('pointercancel', cancelPointer); cv.addEventListener('lostpointercapture', cancelPointer);
   cv.addEventListener('pointerleave', cancelMarchPreview);
@@ -4228,6 +4282,7 @@ function bindInput() {
     down = { x: e.clientX, y: e.clientY, id: e.pointerId, at: performance.now() };
     if (fingerLike(e) && selectedKind === null && !pendingBattleOrder && !movingTouchPreview) startPress(e);
     try { cv.setPointerCapture(e.pointerId); } catch { /* not capturable */ }
+    if (selectedKind === PAINT_TOOL && !e.shiftKey) { paintTool.down(e); return; }
     if (!e.shiftKey && selectedKind !== null && PEN_SPACING[selectedKind] && penShape !== 'path') { const h = terrain.pick(pointerRay(e).ray); penStart = h ? { x: h.x, z: h.z } : null; }
   });
   cv.addEventListener('pointermove', e => {
@@ -4241,6 +4296,7 @@ function bindInput() {
     if (e.buttons & 2 && !fingerLike(e) && coCtl.wantsRight()) { coCtl.rightMove(terrain.pick(pointerRay(e).ray), e.clientX, e.clientY); return; }
     if (!fingerLike(e) && down && e.buttons === 1 && selectedKind === null && !e.shiftKey && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6) ui.selBox({ x0: down.x, y0: down.y, x1: e.clientX, y1: e.clientY });
     if (pendingBattleOrder) { cv.style.cursor = 'crosshair'; return; }
+    if (selectedKind === PAINT_TOOL) { if (paintTool.dragging && (e.buttons & 1)) paintTool.move(e); else paintTool.hover(e); return; }
     updateGhost(e);
     if (selectedKind !== null && PEN_SPACING[selectedKind]) {   // the pen: preview a stroke being dragged, or the next stretch of a path
       const dragging = penStart && (e.buttons & 1) && down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 8, walking = penShape === 'path' && penPath.length > 0 && !e.buttons;
@@ -4276,6 +4332,7 @@ function bindInput() {
     const touch = fingerLike(e);
     if (touch && rig.touchConsumed) { dropStroke(); return; }
     const d0 = down, moved = Math.hypot(e.clientX - down.x, e.clientY - down.y); down = null;
+    if (selectedKind === PAINT_TOOL) { paintTool.up(e); return; }
     const tap = moved <= (touch ? TOUCH_DRAG_PIXELS : 5);
     if (touch && movingTouchPreview && !tap) { penStart = null; penPreview.clear(); showTouchTools(); return; }
     if (tap && (pendingBattleOrder || (touch && selectedKind === null && performance.now() - d0.at >= 500))) { dropStroke(); contextAction(e); return; }
@@ -4384,7 +4441,10 @@ function bindInput() {
       case 'commandScreen': if (!e.repeat) toggleBattleView(); break;
       case 'fullMap': ui.toggleMap(); break;
       case 'fullscreen': e.preventDefault(); toggleFullscreen(); break;
-      case 'photo': e.preventDefault(); togglePhotoMode(renderer.domElement, () => perf.render(renderer, drawScene), t => ui.toast(t, 'info')); break;
+      case 'photo': e.preventDefault(); togglePhotoMode(renderer.domElement, () => perf.render(renderer, drawScene), t => ui.toast(t, 'info'), {
+        phase: () => photoPhase ?? lastPhase, setPhase: p => { photoPhase = p; lastPhase = -1; },
+        blur: () => post.miniatureOn, setBlur: on => { const s = settings(); post.configure({ ambientOcclusion: s.ambientOcclusion, glow: s.glow, miniature: on ?? s.miniature }); },
+      }); break;
       case 'musterAll': { const a = Array.from(lv.world.army()).slice(0, 6); if (a.some(n => n > 0)) doMuster(a, true); else if (lv.field.ids().length) selectDets(lv.field.ids()); else ui.toast('There are no soldiers available to muster.', 'info'); break; }
       case 'toggleMinimap': ui.toggleMinimap(); break;
       default: break;
@@ -4459,6 +4519,7 @@ function setupPerf() {
   perf = new Perf(document.body);
   perf.attachGpu(renderer.getContext() as WebGL2RenderingContext);
   const vis = (get: () => THREE.Object3D[]) => (on: boolean) => get().forEach(o => (o.visible = on));
+  const layer = (get: () => THREE.Object3D[]) => (on: boolean) => get().forEach(o => o.traverse(c => c.layers.set(on ? 0 : 31)));
   perf.setContext(() => { const s = settings(); return { version: VERSION, gpu: rendererName(), softwareRendering, quality: s.quality, shadows: s.shadows, pixelCap: s.pixelCap, drawDistance: s.drawDistance, antialias: s.antialias, fpsCap: effectiveFpsCap(), fpsCapChosen: s.fpsCap, autoCap30, adaptive: s.adaptive, resolutionScale: +resScale.toFixed(2), pixelRatio: renderer.getPixelRatio() }; });
   perf.setLayers([
     { name: 'Terrain', set: vis(() => [terrain.mesh]) },
@@ -4471,6 +4532,14 @@ function setupPerf() {
     { name: 'Fire, smoke and arrows', set: on => { fx.group.visible = effects.group.visible = on && settings().particles; } },
     { name: 'Shadows', set: on => { atmo.sun.castShadow = on && settings().shadows > 0; atmo.invalidateShadows(); } },
     { name: 'Sky', set: vis(() => [atmo.sky]) },
+    // (these set their own visibility every frame, so the profiler takes them off the camera's layer instead)
+    { name: 'Grass tufts', set: layer(() => grass ? [grass.mesh] : []) },
+    { name: 'Birds', set: layer(() => birds ? [birds.mesh] : []) },
+    { name: 'Falling leaves', set: layer(() => leaves ? [leaves.mesh] : []) },
+    { name: 'Rain', set: layer(() => rain ? [rain.mesh] : []) },
+    { name: 'Morning mist', set: layer(() => [mist.group]) },
+    { name: 'Cloud shadows', set: on => { cloudLayer = on; } },
+    { name: 'Worn paths (tracking)', set: on => { wearLayer = on; } },
   ]);
 }
 
@@ -4520,6 +4589,17 @@ let noteT = 0, sCount = 0, sT = 0, fireBuf = new Float32Array(256);
 const effectView = new EffectView();
 let lastPhase = -1;   // the day phase the light was last set for
 let snowOverride: number | null = null;   // (testing: a fixed amount of snow, see __game.setSnow)
+let hearT = 0;
+/** The hour photo mode holds the light at (photo.ts), or null for the game's clock. */
+let photoPhase: number | null = null;
+/** What the camera hears: the buildings round what it looks at, the water there, its height and the time of day. */
+function hear() {
+  const t = rig.target, h = rig.cam.position.y - t.y;
+  let wet = 0; for (let r = 1; r <= 3; r++) for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4 + r * 0.4; if (terrain.wetAt(t.x + Math.cos(a) * r * 9, t.z + Math.sin(a) * r * 9)) wet += 1 / 24; }
+  return listen(t.x, t.z, buildingsNow(lv.world), wet, h, atmo.night, atmo.rain);
+}
+let autumnOverride: number | null = null;
+let rainOverride: number | null = null;   // (testing: a fixed shower, see __game.setRain)   // (testing: a fixed amount of autumn, see __game.setAutumn)
 let last = 0, miniT = 0, scareT = 0, scares: { x: number; z: number }[] = [];
 let forestShadowVersion = -1;
 /** Draw the scene: through the image effects when any is on, else straight to the screen. */
@@ -4528,7 +4608,7 @@ const drawScene = () => { if (post.active) post.render(); else renderer.render(s
 function applySettings(s: Settings) {
   renderer.setPixelRatio(pixelRatio(devicePixelRatio, resScale));
   atmo.setShadows(s.shadows);
-  post.configure({ ambientOcclusion: s.ambientOcclusion, glow: s.glow });
+  post.configure({ ambientOcclusion: s.ambientOcclusion, glow: s.glow, miniature: s.miniature });
   forest.drawDistance = s.drawDistance; forest.detail = s.treeDetail; forest.thin = s.thinTrees; terrain.coarse = s.thinTrees; forest.group.visible = s.trees && !showroom;
   atmo.invalidateShadows();
   for (const wm of [terrain.water.material as THREE.MeshPhysicalMaterial, terrain.riverMaterial]) { const gloss = s.waterFx ? 1 : 0; if (wm.clearcoat !== gloss) { wm.clearcoat = gloss; wm.envMapIntensity = s.waterFx ? 1.8 : 0.6; wm.needsUpdate = true; } }
@@ -4703,9 +4783,14 @@ function frame(now: number) {
   const all = allVillages();
   const s = settings(), drawCrowd = (s.crowds || rig.following) && !showroom;
   { // the time of day: the light follows the village clock, smoothly between ticks
-    const ph = dayPhase(Number(lv.world.tick()) + (replay ? 0 : Math.min(acc, 1)));
+    const ph = photoPhase ?? dayPhase(Number(lv.world.tick()) + (replay ? 0 : Math.min(acc, 1)));   // (photo mode can hold any hour)
     snowUniform.value = snowOverride ?? snowCover(Number(lv.world.tick()));   // snow in winter (render/snow.ts)
-    if (Math.abs(ph - lastPhase) > 0.0008 || lastPhase < 0) { lastPhase = ph; atmo.setClock(ph); forest.setLight(atmo.lightDirection, atmo.sun, atmo.hemi); setNightLight(atmo.night); for (const v of all) v.props.setNight(atmo.night); }
+    autumnUniform.value = autumnOverride ?? autumnCover(Number(lv.world.tick()));   // and the leaves turn in autumn
+    // showers: the light and haze follow at once (by setting the clock again), the ground gets wet in a few seconds and dries over a minute or so
+    const wet = rainOverride ?? rainAt(Number(lv.world.tick()));
+    if (Math.abs(wet - atmo.rain) > 0.01 || (wet === 0 && atmo.rain !== 0)) { atmo.rain = wet; lastPhase = -1; }
+    wetUniform.value += (wet - wetUniform.value) * Math.min(1, dt * (wet > wetUniform.value ? 0.35 : 0.02));
+    if (Math.abs(ph - lastPhase) > 0.0008 || lastPhase < 0) { lastPhase = ph; atmo.setClock(ph); forest.setLight(atmo.lightDirection, atmo.sun, atmo.hemi); setNightLight(atmo.night); post.setNight(atmo.night); for (const v of all) v.props.setNight(atmo.night); }
   }
   lightLamps(all, now);
   for (const v of all) v.people.group.visible = v.army.group.visible = drawCrowd;
@@ -4716,17 +4801,23 @@ function frame(now: number) {
   perf.stop('camera + world');
   const treeShadowRange = !s.shadows ? 0 : rig.dist <= 175 ? 135 : rig.pitch < 0.5 ? 65 : 85;
   perf.start('forest'); forest.tick(sceneTime, rig.cam.position, rig.target, treeShadowRange, rig.cam); perf.stop('forest');
+  grass?.update(sceneTime, rig.target, showroom ? 0 : s.drawDistance >= 1300 ? 70 : s.drawDistance >= 750 ? 42 : 0, snowUniform.value);   // tall grass near the camera (not on Low)
   if (forestShadowVersion !== forest.shadowVersion) { forestShadowVersion = forest.shadowVersion; if (forest.group.visible) atmo.invalidateShadows(); }
   const detailRange = viewH() * 1.65 / (2 * Math.tan(THREE.MathUtils.degToRad(rig.cam.fov / 2)) * 36);
   // villagers and soldiers are only drawn near the camera target (`view` below): a village whose edge is well beyond that moves its people a few times a second, not every frame
   const crowdView = Math.max(90, rig.dist * 1.7 + 50) + 60;
   perf.start('villages (people, army)'); all.forEach(v => v.frame(v === replay?.target ? replayDt : worldDt, v === lv ? speed : 1, rig.cam.position, detailRange, drawCrowd, Math.hypot(v.ox - rig.target.x, v.oz - rig.target.z) - v.radius < crowdView)); perf.stop('villages (people, army)');
+  if (worldDt > 0 && drawCrowd && wearLayer) { const wdt = Math.min(worldDt, 0.25); lv.people.forWalkers((x, z) => terrain.wear.tread(x, z, wdt)); terrain.wear.update(wdt); }   // the grass wears where your villagers walk (wear.ts)
   perf.start('animals');
   camps.update(now / 1000, rig.target.x, rig.target.z);
   deposits.cull(rig.target.x, rig.target.z, Math.max(160, rig.dist * 1.7 + 120));   // deposits far from the camera are not drawn or traversed
   if (now - scareT > 250) { scareT = now; scares = all.flatMap(v => [...v.people.positions(), ...v.army.positions()]); }
   const view = Math.max(90, rig.dist * 1.7 + 50);        // simulate and draw crowds and animals only around the camera
   wildlife.update(worldDt, scares, rig.target.x, rig.target.z, view);
+  mist.update(atmo.phase, now / 1000, rig.target.x, rig.target.z, (scene.fog as THREE.FogExp2).color); if (showroom) mist.group.visible = false;
+  birds?.update(Math.min(dt, 0.1), now / 1000, rig.target.x, rig.target.z, atmo.night, settings().crowds && !showroom);
+  leaves?.update(now / 1000, rig.target, showroom ? 1e9 : rig.cam.position.y - rig.target.y);
+  rain?.update(now / 1000, atmo.rain, rig.target, showroom ? 1e9 : rig.cam.position.y - rig.target.y);
   perf.stop('animals');
   perf.start('crowd upload');
   travellers.update(worldDt, sceneTime, travellerVillages());
@@ -4755,6 +4846,7 @@ function frame(now: number) {
   updateLabels(); updateCovLabels(); drawBattlefieldPins(); coCtl.frame(now, !!showroom); updateArmyPlates(); updateBossBar(); updateUnitBars(); updateFoeTrack(now); updateFoeArrow();
   let fireCount = 0, anyBattle = false;   // (plain loops: no closures or arrays built every frame)
   for (let i = 0; i < all.length; i++) { fireCount += all[i].fireData.length / 4; if (!anyBattle && all[i].world.battle_active()) anyBattle = true; }
+  hearT -= dt; if (hearT <= 0) { hearT = 0.25; sound.ambience(hear()); }   // the soundscape round the camera (soundscape.ts)
   sound.update(dt, fireCount, anyBattle);
   if (now - miniT > 250) {
     miniT = now;
@@ -4777,6 +4869,7 @@ function frame(now: number) {
   }
   perf.stop('labels + minimap');
   perf.start('render (CPU side)');
+  atmo.animateSky(now / 1000); cloudShadows.time.value = now / 1000; cloudShadows.strength.value = cloudLayer ? 1 - atmo.night : 0;
   if (atmo.updateShadows(now, rig.target, rig.dist, drawCrowd && (speed > 0 || wildlife.visible > 0))) perf.tally('shadow redraws');
   perf.render(renderer, drawScene);
   perf.stop('render (CPU side)');
@@ -4796,7 +4889,8 @@ function debugPlace(kind: number, dx: number, dy: number, r = 0) {
 }
 if (DEBUG_HOOKS) (window as any).__game = {
   get worldShips() { return worldShips; }, selectDets, runShowcaseVillage, startReplay, stopReplay, get replay() { return replay; }, debugPlace, runModelVillage, selectBuilding, toggleMulti, selectWallRun, selectRuin, KIND_ICON, setSpeed, selectKind, frame, updateGhost,
-  get renderer() { return renderer; }, get forest() { return forest; }, get atmo() { return atmo; }, get post() { return post; }, toggleShowroom, setSnow(v: number | null) { snowOverride = v; }, get scene() { return scene; }, get terrain() { return terrain; }, get rig() { return rig; },
+  get renderer() { return renderer; }, get forest() { return forest; }, get atmo() { return atmo; }, get post() { return post; }, toggleShowroom, setSnow(v: number | null) { snowOverride = v; }, setAutumn(v: number | null) { autumnOverride = v; }, setRain(v: number | null) { rainOverride = v; }, get scene() { return scene; }, get terrain() { return terrain; }, get rig() { return rig; },
+  get paintTool() { return paintTool; }, syncPaint, get grass() { return grass; }, get birds() { return birds; }, get sound() { return sound; }, hear, cloudShadows,
   get perf() { return perf; }, get world() { return lv.world; }, get lv() { return lv; }, get rivals() { return rivals; }, get wildlife() { return wildlife; }, get fx() { return fx; }, get crowd() { return crowd; }, ui, afterLocalChange, refreshTerrain,
   /** (testing) run n whole ticks of the live game at once: your village and, in a PVE game, the computer's. */
   stepTicks(n: number) { for (let i = 0; i < n; i++) stepLocal(); lv.afterTick(); },

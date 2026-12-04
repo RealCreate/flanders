@@ -83,7 +83,7 @@ fn no_command_panics_on_hostile_arguments() {
                 38 => { let (a, b, c, d) = (r.b() % 4, r.i(), r.i(), r.i()); w.demo(a, b, c, d); }
                 39 => { w.forest_spot(r.f(), r.f(), r.f(), r.f()); }
                 40 => { w.set_field_mode(r.u(), r.b()); }
-                41 => { let _ = w.field_info(r.u()); }
+                41 => { let _ = w.field_info(r.u()); w.paint_ground(r.i(), r.i(), r.i(), r.i(), r.i(), r.i()); let _ = w.paint_check(r.i(), r.i(), r.i(), 3, 0, 0); let _ = (w.paints_flat(), w.paint_version()); }
                 43 => { w.set_workers(r.u(), r.i()); let _ = w.staffing_flat(); let _ = w.staffing_totals(); }
                 42 => { let hh = r.f(); w.level_ground(r.i(), r.i(), r.i(), hh); let _ = w.level_check(r.i(), r.i(), r.i(), r.f()); let _ = w.level_target(r.i(), r.i(), r.i(), f32::NAN); let _ = w.level_check(r.i(), r.i(), 6, -1.0e30); w.flatten(r.u(), r.f()); }
                 46 => { let tag = r.i(); if r.next() % 2 == 0 { w.rel_add(tag, 90); w.treaty_set(tag, 1, 30); w.treaty_set(tag, 2, 30); } if r.next() % 3 == 0 { w.host_guests(tag, &r.units()); } else { let _ = w.release_guests(tag); let _ = w.det_ally_flat(); } }

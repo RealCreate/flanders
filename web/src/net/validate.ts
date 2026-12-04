@@ -3,7 +3,7 @@
 // This file has no imports so it can be tested under plain node (tests/validate.test.mjs).
 
 /** Commands a peer may send. `cheat`, `flatten` and `demo` are testing tools: they exist in your own game on localhost but are never accepted from the network (nor is the legacy `attack`, see LEGACY). */
-export const PEER_OPS = ['place', 'upgrade', 'demolish', 'train', 'untrain', 'raid', 'refuse', 'return', 'form', 'march', 'recall', 'split', 'merge', 'halt', 'sendatk', 'repair', 'rebuild', 'garrison', 'bridge', 'option', 'treaty', 'caravan', 'choose', 'visit', 'batch', 'road', 'goods', 'accept', 'settle', 'turnback', 'carhome', 'hero', 'style', 'gate', 'field', 'envoy', 'marriage', 'war', 'clear', 'link', 'journey', 'arrive', 'defend', 'retreat', 'reinforce', 'buy', 'level', 'restart', 'workers', 'bribe', 'research', 'armybridge', 'battleorder', 'coorder', 'reserve', 'plant', 'zone', 'rally', 'sendaid', 'host', 'unhost', 'recallaid', 'ask', 'wild', 'realm'] as const;
+export const PEER_OPS = ['place', 'upgrade', 'demolish', 'train', 'untrain', 'raid', 'refuse', 'return', 'form', 'march', 'recall', 'split', 'merge', 'halt', 'sendatk', 'repair', 'rebuild', 'garrison', 'bridge', 'option', 'treaty', 'caravan', 'choose', 'visit', 'batch', 'road', 'goods', 'accept', 'settle', 'turnback', 'carhome', 'hero', 'style', 'gate', 'field', 'envoy', 'marriage', 'war', 'clear', 'link', 'journey', 'arrive', 'defend', 'retreat', 'reinforce', 'buy', 'level', 'restart', 'workers', 'bribe', 'research', 'armybridge', 'battleorder', 'coorder', 'reserve', 'plant', 'zone', 'rally', 'sendaid', 'host', 'unhost', 'recallaid', 'ask', 'wild', 'realm', 'paint'] as const;
 export type PeerOp = typeof PEER_OPS[number];
 
 export interface WireCmd {
@@ -21,6 +21,8 @@ export interface WireCmd {
 export const WORKERS_MAX = 1000;
 export const RESERVE_MAX = 30_000;
 export const LEVEL_RADIUS = { min: 3, max: 14 } as const;
+/** Painting the ground (paint.rs): the ground kinds (0 wipes back to the natural ground), a disc's radius and a rectangle's half-sides. */
+export const PAINT = { kinds: 8, maxR: 16, maxHalf: 60 } as const;
 /** The heights a patch may be levelled to by hand (the core refuses any other; an absent `h` or a negative one is Auto: the land round it). */
 export const LEVEL_HEIGHT = { min: 1, max: 24 } as const;
 
@@ -86,6 +88,13 @@ export function sanitizeCmd(raw: unknown, allowTesting = false): WireCmd | null 
   }
   if (r.op === 'plant') {   // the planting brush: x, y the middle (relative to the village origin), kind the radius
     if (!(isInt(out.kind) && out.kind >= 1 && out.kind <= 8) || !(isInt(out.x) && isInt(out.y)) || Math.abs(out.x) > 2000 || Math.abs(out.y) > 2000) return null;
+  }
+  if (r.op === 'paint') {   // painting the ground: x, y the middle (relative to the village origin), kind the ground, units [half width, half height] (0: a disc), rot degrees
+    if (!(isInt(out.kind) && out.kind >= 0 && out.kind <= PAINT.kinds) || !(isInt(out.x) && isInt(out.y)) || Math.abs(out.x) > 2000 || Math.abs(out.y) > 2000) return null;
+    const u = numbers(r.units);
+    if (!u || u.length !== 2) return null;
+    if (u[1] === 0 ? !(u[0] >= 1 && u[0] <= PAINT.maxR) : !(u[0] >= 1 && u[0] <= PAINT.maxHalf && u[1] >= 1 && u[1] <= PAINT.maxHalf)) return null;
+    if (out.rot !== undefined && !(out.rot >= 0 && out.rot < 360)) return null;
   }
   if (r.op === 'zone') {   // a forester's planting zone: idx the building, x and y how far from it (each within 60)
     if (!(isInt(out.idx) && out.idx >= 0 && out.idx <= 100_000) || !(isInt(out.x) && isInt(out.y)) || Math.abs(out.x) > 60 || Math.abs(out.y) > 60) return null;

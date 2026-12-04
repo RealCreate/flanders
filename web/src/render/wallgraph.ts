@@ -26,3 +26,73 @@ export function linkWalls(nodes: LinkNode[]) {
 
   return { edges, adj, degree };
 }
+
+/** Which wall posts stand up as towers, the way a real curtain wall has them: at every end and junction (and wherever `fixed` says, such as a step down to a lower wall),
+ *  at the sharpest bend of a sharp corner (a corner rounded over several pieces gets one tower at most, not one at each), and along a run only every `every` pieces or
+ *  so, spaced evenly, with plain wall walk between. Two towers never stand on neighbouring pieces unless both are ends, junctions or fixed. `skip[i]`
+ *  (gates, fences) are never towers here and break a run. */
+export function towerPosts(nodes: LinkNode[], adj: Set<number>[], fixed: boolean[], skip: boolean[], every = 4): boolean[] {
+  const n = nodes.length, tower = new Array<boolean>(n).fill(false), free = new Array<boolean>(n).fill(false), bend = new Array<number>(n).fill(0);
+  for (let i = 0; i < n; i++) {
+    if (skip[i]) continue;
+    const nb = [...adj[i]];
+    if (fixed[i] || nb.length !== 2) { tower[i] = true; continue; }   // (a gate ends a run as a tower does: the piece beside it stays plain)
+    const a = nodes[nb[0]], b = nodes[nb[1]], p = nodes[i];
+    const ax = a.x - p.x, az = a.z - p.z, bx = b.x - p.x, bz = b.z - p.z;
+    bend[i] = Math.PI - Math.acos(Math.max(-1, Math.min(1, (ax * bx + az * bz) / ((Math.hypot(ax, az) * Math.hypot(bx, bz)) || 1))));
+    free[i] = true;
+  }
+  // walk each run of free pieces between two towers (or round a closed ring of them)
+  const seen = new Array<boolean>(n).fill(false);
+  const runFrom = (start: number, prev: number): number[] => {
+    const run: number[] = []; let c = start, p = prev;
+    while (free[c] && !seen[c]) { seen[c] = true; run.push(c); const nx = [...adj[c]].find(j => j !== p)!; p = c; c = nx; }
+    return run;
+  };
+  const CORNER = 1.0;   // (a bend of about 57 degrees or more: a curve of gentler bends, like a round bastion, is one sweep of wall)
+  const place = (run: number[], closed: boolean) => {
+    const len = run.length, chosen: number[] = closed ? [] : [-1, len];   // (an open run's ends are towers already)
+    const dist = (a: number, b: number) => { const d = Math.abs(a - b); return closed ? Math.min(d, len - d) : d; };
+    // corners first, the sharpest first, each clear of the other towers: a square corner by two pieces, a gentler one by three
+    const order = run.map((_, k) => k).filter(k => bend[run[k]] > CORNER).sort((a, b) => bend[run[b]] - bend[run[a]]);
+    for (const k of order) { const room = bend[run[k]] > 1.2 ? 2 : 3; if (chosen.every(c => dist(c, k) >= room)) chosen.push(k); }
+    if (closed && !chosen.length) chosen.push(0);
+    // then fill the long stretches between them evenly
+    const sorted = [...chosen].sort((a, b) => a - b), gaps: [number, number][] = [];
+    for (let q = 0; q + 1 < sorted.length; q++) gaps.push([sorted[q], sorted[q + 1]]);
+    if (closed) gaps.push([sorted[sorted.length - 1], sorted[0] + len]);
+    for (const [a, b] of gaps) {
+      const segs = b - a, m = Math.ceil(segs / (every + 1)) - 1;   // (no stretch longer than `every` + 1 pieces)
+      for (let q = 1; q <= m; q++) chosen.push((a + Math.round(segs * q / (m + 1))) % len);
+    }
+    for (const k of chosen) if (k >= 0 && k < len) tower[run[k]] = true;
+  };
+  for (let i = 0; i < n; i++) if (tower[i] || skip[i]) for (const j of adj[i]) if (free[j] && !seen[j]) place(runFrom(j, i), false);
+  for (let i = 0; i < n; i++) if (free[i] && !seen[i]) place(runFrom(i, [...adj[i]][0]), true);
+  return tower;
+}
+
+/** Which side of a wall is the inside of what it encloses: from (px, pz), on the wall's line, rays go out each way across it (along +n and -n, a few at
+ *  slightly different angles so one grazing a corner is outvoted) and count how often they cross the wall's runs (`segs`: [ax, az, bx, bz]). A side whose
+ *  rays cross an odd number of times lies inside. +1: inside is along +n; -1: along -n; 0: the wall does not enclose anything here (a line, or a gap). */
+export function insideSide(px: number, pz: number, nx: number, nz: number, segs: readonly (readonly number[])[]): number {
+  const cross = (ox: number, oz: number, dx: number, dz: number) => {
+    let c = 0;
+    for (const [ax, az, bx, bz] of segs) {
+      const ex = bx - ax, ez = bz - az, den = dx * ez - dz * ex;
+      if (Math.abs(den) < 1e-9) continue;
+      const t = ((ax - ox) * ez - (az - oz) * ex) / den, u = ((ax - ox) * dz - (az - oz) * dx) / den;
+      if (t > 0 && u >= 0 && u < 1) c++;
+    }
+    return c;
+  };
+  let vote = 0;
+  for (const a of [0, 0.21, -0.17]) {
+    const c = Math.cos(a), s = Math.sin(a);
+    for (const sg of [1, -1]) {
+      const dx = (nx * c - nz * s) * sg, dz = (nx * s + nz * c) * sg;
+      if (cross(px + dx * 0.3, pz + dz * 0.3, dx, dz) % 2 === 1) vote += sg;
+    }
+  }
+  return vote > 1 ? 1 : vote < -1 ? -1 : 0;
+}

@@ -14,6 +14,7 @@ export interface Settings {
   waterFx: boolean;                  // glossy water with reflections
   ambientOcclusion: boolean;         // soft contact shadow where things meet (an image effect, see render/post.ts)
   glow: boolean;                     // a gentle glow around the brightest light: lit windows, fires, sunlit snow
+  miniature: boolean;                // blur towards the top and bottom of the screen, as in a photo of a model village (tilt-shift); off on every preset
   particles: boolean;                // fire, smoke, dust, arrows
   crowds: boolean;                   // villagers, soldiers, animals
   googlyEyes: boolean;
@@ -26,7 +27,7 @@ export interface Settings {
   showPaths: boolean;                // draw the invisible path network (red lines), to see where soldiers and villagers may walk
 }
 
-type Preset = Omit<Settings, 'quality' | 'antialias' | 'fpsCap' | 'showFps' | 'showPaths' | 'cameraSpeed' | 'uiScale' | 'jumpToRaiders' | 'pauseForRaids' | 'adaptive' | 'resolution' | 'googlyEyes'>;
+type Preset = Omit<Settings, 'quality' | 'antialias' | 'fpsCap' | 'showFps' | 'showPaths' | 'cameraSpeed' | 'uiScale' | 'jumpToRaiders' | 'pauseForRaids' | 'adaptive' | 'resolution' | 'googlyEyes' | 'miniature'>;
 export const PRESETS: Record<Exclude<Quality, 'custom'>, Preset> = {
   // no usable graphics card (the browser draws on the processor): the forest's triangles are what it drowns in, so the trees stop at 200 m and only half of those
   // beyond 120 m are drawn (audit 12c). Chosen by itself when gpucheck.ts finds a software renderer.
@@ -41,7 +42,7 @@ export const PRESETS: Record<Exclude<Quality, 'custom'>, Preset> = {
 export const minUiScale = () => (typeof document !== 'undefined' && document.body?.classList.contains('mobile') ? 1 : 0.8);
 export const uiScaleNow = (k: number) => Math.max(minUiScale(), k);
 
-export const DEFAULTS: Settings = { quality: 'high', antialias: true, resolution: 1, adaptive: true, fpsCap: 0, showFps: false, showPaths: false, cameraSpeed: 1, uiScale: 1, jumpToRaiders: false, pauseForRaids: true, googlyEyes: false, ...PRESETS.high };
+export const DEFAULTS: Settings = { quality: 'high', antialias: true, resolution: 1, adaptive: true, fpsCap: 0, showFps: false, showPaths: false, cameraSpeed: 1, uiScale: 1, jumpToRaiders: false, pauseForRaids: true, googlyEyes: false, miniature: false, ...PRESETS.high };
 
 const KEY = 'flanders:display';
 let current: Settings = load();

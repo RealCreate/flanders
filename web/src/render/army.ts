@@ -35,7 +35,7 @@ interface Post { kind: number; x: number; z: number; y: number; yaw: number; row
 interface Guard { idx: number; wps: { x: number; z: number }[]; wi: number; route: number[]; ri: number; x: number; z: number; yaw: number; wait: number; gait: number; spd: number }
 
 /** A guard on a wall walk: climbs the stair, walks the top of the wall to its far end and back, and comes down again. */
-interface WallGuard { pts: [number, number, number][]; i: number; dir: 1 | -1; x: number; z: number; y: number; yaw: number; wait: number; gait: number; spd: number; id: number }
+interface WallGuard { pts: [number, number, number][]; i: number; dir: 1 | -1; x: number; z: number; y: number; yaw: number; wait: number; gait: number; spd: number; id: number; shootT?: number; alert?: boolean }
 
 /** Soldiers: the standing army drilling at the barracks, guards on patrol and in the towers, and the live battle. */
 export class ArmyView {
@@ -45,6 +45,8 @@ export class ArmyView {
   private remains = new Remains();
   /** Called when a soldier is struck (x, z, height above ground, killed?), so the scene can throw up a puff of dust and blood. */
   onHit: ((x: number, z: number, y: number, killed: boolean) => void) | null = null;
+  /** A guard on the wall walk looses an arrow from (x0, y0, z0) at (x1, y1, z1): only a picture (the core's battle does the fighting). */
+  onLoose: ((x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) => void) | null = null;
   private siege: THREE.Group[] = [];
   private rams: THREE.Group[] = [];
   group = new THREE.Group();
@@ -167,6 +169,39 @@ export class ArmyView {
       g.x += dx / dist * step; g.z += dz / dist * step; g.y += dy * Math.min(1, step / Math.max(dist, 0.001));
       let d = Math.atan2(dx, dz) - g.yaw; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; g.yaw += d * Math.min(1, dt * 6);
       g.spd += (step / Math.max(dt, 0.001) - g.spd) * Math.min(1, dt * 5); g.gait += Math.PI * step / (0.55 + 0.13 * g.spd);
+    }
+  }
+
+  /** In a battle the guards of the wall walks take bows to the crenels nearest the raiders and shoot at them (Stronghold's and Kingdoms and Castles'
+   *  manned walls): each walks along its walkway to the point nearest the closest raider within range (the second guard of a stretch a few points
+   *  along, so the two do not stand on one spot), turns to face it and looses an arrow every couple of seconds. */
+  private defendWalls(dt: number) {
+    const RANGE = 48;
+    for (const g of this.wallGuards) {
+      let foe: Field | null = null, fd = RANGE * RANGE;
+      for (const f of this.field) { if (f.side !== 1 || !f.alive || f.kind === 4 || f.kind === 5) continue; const d = (f.x - g.x) ** 2 + (f.z - g.z) ** 2; if (d < fd) { fd = d; foe = f; } }
+      g.alert = !!foe;
+      if (!foe) { g.spd *= 0.8; continue; }
+      let bi = g.i, bd = Infinity;
+      g.pts.forEach((p, i) => { const d = (p[0] - foe!.x) ** 2 + (p[1] - foe!.z) ** 2; if (d < bd) { bd = d; bi = i; } });
+      if (g.id % 2) bi = Math.max(0, Math.min(g.pts.length - 1, bi + (bi > g.pts.length / 2 ? -3 : 3)));
+      const tgt = g.pts[Math.max(0, Math.min(g.pts.length - 1, g.i))], dx = tgt[0] - g.x, dz = tgt[1] - g.z, dist = Math.hypot(dx, dz);
+      if (dist > 0.12) {   // on the way along the walk (point by point, so the stairs and corners are followed)
+        const step = Math.min(dist, 2.2 * dt);
+        g.x += dx / dist * step; g.z += dz / dist * step; g.y += (tgt[2] - g.y) * Math.min(1, step / Math.max(dist, 0.001));
+        let d = Math.atan2(dx, dz) - g.yaw; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; g.yaw += d * Math.min(1, dt * 8);
+        g.spd += (step / Math.max(dt, 0.001) - g.spd) * Math.min(1, dt * 5); g.gait += Math.PI * step / (0.55 + 0.13 * g.spd);
+        continue;
+      }
+      if (g.i !== bi) { g.i += bi > g.i ? 1 : -1; continue; }
+      // at the crenel: face the raider and shoot
+      g.spd *= 0.7;
+      let d = Math.atan2(foe.x - g.x, foe.z - g.z) - g.yaw; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; g.yaw += d * Math.min(1, dt * 6);
+      g.shootT = (g.shootT ?? 0.4 + (g.id % 5) * 0.37) - dt;
+      if (g.shootT <= 0 && Math.abs(d) < 0.4) {
+        g.shootT = 1.7 + ((g.id * 0.618 + this.t * 0.37) % 1) * 1.2;
+        this.onLoose?.(g.x, g.y + 1.45, g.z, foe.x, this.terrain.walkAt(foe.x, foe.z) + 1.0, foe.z);
+      }
     }
   }
 
@@ -306,7 +341,7 @@ export class ArmyView {
 
   update(dt: number) {
     this.t += dt;
-    if (!this.battle) { this.patrol(Math.min(dt, 0.2)); this.patrolWalls(Math.min(dt, 0.2)); }
+    if (!this.battle) { this.patrol(Math.min(dt, 0.2)); this.patrolWalls(Math.min(dt, 0.2)); } else this.defendWalls(Math.min(dt, 0.2));
     const lp = 1 - Math.exp(-dt * 12);
     for (const f of this.field) {
       f.segT += dt; const k = Math.min(1.25, f.segT / Math.max(0.05, f.segD));
@@ -477,7 +512,7 @@ export class ArmyView {
       for (const g of this.wallGuards) {
         if (!near(g.x, g.z)) continue;
         const moving = g.spd > 0.3;
-        crowd.add({ x: g.x, y: g.y, z: g.z, yaw: g.yaw, pose: moving ? 1 : 0, phase: moving ? g.gait : t + g.id, speed: g.spd, skin: 0xd9a877, ...this.look(0, 0, g.id + 3, true) } as Draw);
+        crowd.add({ x: g.x, y: g.y, z: g.z, yaw: g.yaw, pose: moving ? 1 : 0, phase: moving ? g.gait : t + g.id, speed: g.spd, skin: 0xd9a877, ...this.look(0, this.battle && g.alert ? 1 : 0, g.id + 3, true) } as Draw);   // (archers in a raid)
       }
       for (const g of this.guards) {
         if (!near(g.x, g.z)) continue;

@@ -14,11 +14,18 @@ export function keepAudioAlive(ctx: Pick<AudioContext, 'state' | 'resume' | 'sus
   });
 }
 
+import { SILENCE, type Ambience } from './soundscape.ts';
+
 export class Sound {
   private ctx: AudioContext | null = null;
   private master!: GainNode; private noiseBuf!: AudioBuffer;
   private fireGain: GainNode | null = null; private fireLevel = 0;
   private battleOn = false; private battleT = 0; private birdT = 0;
+  // the soundscape round the camera (soundscape.ts): its levels, the beds that play all the time, and the clocks of the sounds that come and go
+  private amb: Ambience = SILENCE;
+  private windGain: GainNode | null = null; private windFilter: BiquadFilterNode | null = null;
+  private rainGain: GainNode | null = null; private waterGain: GainNode | null = null; private humGain: GainNode | null = null; private humFilter: BiquadFilterNode | null = null;
+  private clocks = { voice: 1, cart: 6, forge: 1, timber: 2, stone: 3, cricket: 0.5, owl: 20, gurgle: 0.5, drip: 0.2 };
   muted = localStorage.getItem('flanders:muted') === '1';
   volume = Math.min(1, Math.max(0, Number(localStorage.getItem('flanders:volume') ?? 0.7)));
   /** Silence the game while its tab is in the background. */
@@ -33,7 +40,7 @@ export class Sound {
     const n = this.ctx.sampleRate * 2, buf = this.ctx.createBuffer(1, n, this.ctx.sampleRate), d = buf.getChannelData(0); let last = 0;
     for (let i = 0; i < n; i++) { const w = Math.random() * 2 - 1; last = (last + 0.02 * w) / 1.02; d[i] = last * 3.5; } // brown-ish noise
     this.noiseBuf = buf;
-    this.wind(); this.fireBed();
+    this.wind(); this.fireBed(); this.waterBed(); this.humBed(); this.rainBed();
     keepAudioAlive(this.ctx, document, window, () => this.muteHidden || document.body.classList.contains('mobile'));
   }
 
@@ -90,7 +97,70 @@ export class Sound {
     const c = this.ctx!, s = this.noise(), f = c.createBiquadFilter(), g = c.createGain(), lfo = c.createOscillator(), lg = c.createGain();
     f.type = 'lowpass'; f.frequency.value = 420; g.gain.value = 0.07; lfo.frequency.value = 0.07; lg.gain.value = 0.035;
     lfo.connect(lg); lg.connect(g.gain); s.connect(f); f.connect(g); g.connect(this.master); s.start(); lfo.start();
+    this.windGain = g; this.windFilter = f;
   }
+  /** Running water: a broad hiss with a slow swell, under the gurgles of `update`. */
+  private waterBed() {
+    const c = this.ctx!, s = this.noise(), f = c.createBiquadFilter(), h = c.createBiquadFilter(), g = c.createGain(), lfo = c.createOscillator(), lg = c.createGain();
+    f.type = 'bandpass'; f.frequency.value = 1100; f.Q.value = 0.6; h.type = 'highpass'; h.frequency.value = 350;
+    g.gain.value = 0; lfo.frequency.value = 0.23; lg.gain.value = 120; lfo.connect(lg); lg.connect(f.frequency);
+    s.connect(h); h.connect(f); f.connect(g); g.connect(this.master); s.start(0.7); lfo.start(); this.waterGain = g;
+  }
+  /** Rain: a soft, bright hiss, with patter on top (see `update`). */
+  private rainBed() {
+    const c = this.ctx!, s = this.noise(), h = c.createBiquadFilter(), l = c.createBiquadFilter(), g = c.createGain();
+    h.type = 'highpass'; h.frequency.value = 1600; l.type = 'lowpass'; l.frequency.value = 7000; g.gain.value = 0;
+    s.connect(h); h.connect(l); l.connect(g); g.connect(this.master); s.start(0.3); this.rainGain = g;
+  }
+  /** The hum of a village: low, muffled, its loudness wandering (see `update`), under the voices and carts. */
+  private humBed() {
+    const c = this.ctx!, s = this.noise(), f = c.createBiquadFilter(), g = c.createGain();
+    f.type = 'bandpass'; f.frequency.value = 380; f.Q.value = 1.1; g.gain.value = 0;
+    s.connect(f); f.connect(g); g.connect(this.master); s.start(1.3); this.humGain = g; this.humFilter = f;
+  }
+  /** A sound placed a little to the left or right, so the soundscape is not all in the middle. */
+  private out(pan: number): AudioNode {
+    const c = this.ctx!; if (!c.createStereoPanner) return this.master;
+    const p = c.createStereoPanner(); p.pan.value = pan; p.connect(this.master); return p;
+  }
+  /** A voice in the crowd: a few syllables, a buzz through a mouth-like filter, too muffled to be words. */
+  private voice(gain: number) {
+    const c = this.ctx!, t0 = c.currentTime, pitch = Math.random() < 0.5 ? 110 + Math.random() * 40 : 190 + Math.random() * 60, out = this.out(Math.random() * 1.4 - 0.7);
+    const n = 2 + Math.floor(Math.random() * 4);
+    for (let i = 0; i < n; i++) {
+      const t = t0 + i * (0.13 + Math.random() * 0.08), o = c.createOscillator(), f = c.createBiquadFilter(), g = c.createGain(), d = 0.09 + Math.random() * 0.08;
+      o.type = 'sawtooth'; o.frequency.setValueAtTime(pitch * (0.9 + Math.random() * 0.25), t); o.frequency.linearRampToValueAtTime(pitch * (0.85 + Math.random() * 0.3), t + d);
+      f.type = 'bandpass'; f.frequency.value = 500 + Math.random() * 900; f.Q.value = 4;
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(gain, t + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+      o.connect(f); f.connect(g); g.connect(out); o.start(t); o.stop(t + d + 0.05);
+    }
+  }
+  /** A cart on a road: a rumble with a wooden creak or two. */
+  private cart(gain: number) {
+    const c = this.ctx!, t = c.currentTime, s = this.noise(false), f = c.createBiquadFilter(), g = c.createGain(), d = 1.4 + Math.random();
+    f.type = 'lowpass'; f.frequency.value = 160; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(gain * 2.2, t + d * 0.4); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+    s.connect(f); f.connect(g); g.connect(this.out(Math.random() - 0.5)); s.start(t, Math.random()); s.stop(t + d + 0.05);
+    for (let i = 0; i < 2; i++) this.tone(330 + Math.random() * 120, 0.18, 'triangle', gain * 0.25, d * (0.25 + i * 0.3), 280);
+  }
+  /** Hammer on anvil: a ringing tink, in a short run of blows. */
+  private forgeBlows(gain: number) {
+    const n = 2 + Math.floor(Math.random() * 3), base = 1500 + Math.random() * 300;
+    for (let i = 0; i < n; i++) { const w = i * 0.42; this.tone(base, 0.35, 'sine', gain, w); this.tone(base * 2.76, 0.18, 'sine', gain * 0.5, w); this.burst(0.03, 3000, 2, gain * 0.8, w); }
+  }
+  /** An axe in wood or a saw stroke. */
+  private timberSound(gain: number) {
+    if (Math.random() < 0.6) for (let i = 0; i < 2; i++) { this.burst(0.07, 450 + Math.random() * 150, 2.5, gain * 2, i * 0.9); this.tone(140, 0.08, 'sine', gain * 0.8, i * 0.9, 90); }
+    else for (let i = 0; i < 4; i++) this.burst(0.28, 1900 + (i % 2) * 500, 1.5, gain * 0.7, i * 0.32);
+  }
+  /** A mason's chisel on stone. */
+  private stoneSound(gain: number) { for (let i = 0; i < 3; i++) { this.burst(0.04, 2300, 3, gain * 1.4, i * 0.3); this.tone(900, 0.05, 'square', gain * 0.15, i * 0.3); } }
+  /** A cricket's chirp: a quick train of pulses. */
+  private cricket(gain: number) { const f = 4200 + Math.random() * 600; for (let i = 0; i < 4; i++) this.tone(f, 0.022, 'sine', gain, i * 0.045); }
+  private owl(gain: number) { this.tone(390, 0.4, 'sine', gain, 0, 360); this.tone(380, 0.55, 'sine', gain * 0.9, 0.55, 340); }
+  private gurgle(gain: number) { const f = 380 + Math.random() * 500; this.tone(f, 0.07, 'sine', gain, 0, f * (1.3 + Math.random() * 0.5)); }
+
+  /** What the camera hears now (soundscape.ts's `listen`): a few times a second is enough. */
+  ambience(a: Ambience) { this.amb = a; }
   private fireBed() {
     const c = this.ctx!, s = this.noise(), f = c.createBiquadFilter(), g = c.createGain();
     f.type = 'highpass'; f.frequency.value = 1400; g.gain.value = 0; s.connect(f); f.connect(g); g.connect(this.master); s.start(); this.fireGain = g;
@@ -105,7 +175,27 @@ export class Sound {
     const c = this.ctx; if (!c || this.muted) return;
     const target = Math.min(0.14, fires * 0.025); this.fireLevel += (target - this.fireLevel) * Math.min(1, dt * 2); this.fireGain!.gain.setTargetAtTime(this.fireLevel, c.currentTime, 0.1);
     if (fires > 0 && Math.random() < dt * 14) this.burst(0.05, 2500 + Math.random() * 2500, 3, 0.12 * Math.min(1, fires * 0.4));
-    this.birdT -= dt; if (this.birdT <= 0) { this.birdT = 4 + Math.random() * 9; if (!battle && fires === 0) this.bird(); }
+    const a = this.amb, day = (1 - a.night) * (1 - a.rain * 0.8), calm = battle ? 0.3 : 1, now = c.currentTime;
+    this.birdT -= dt; if (this.birdT <= 0) { this.birdT = (4 + Math.random() * 9) / (0.4 + 1.4 * a.country * day); if (!battle && fires === 0 && day > 0.5) this.bird(); }
+    // the beds: wind grows with height, water and the village hum with nearness
+    this.windGain?.gain.setTargetAtTime(0.045 + 0.09 * a.height, now, 0.8); this.windFilter?.frequency.setTargetAtTime(380 + 500 * a.height, now, 0.8);
+    this.waterGain?.gain.setTargetAtTime(0.11 * a.water, now, 0.6);
+    this.rainGain?.gain.setTargetAtTime(0.16 * a.rain, now, 1.2);
+    this.humGain?.gain.setTargetAtTime(a.village * (0.05 + 0.03 * Math.random()) * (0.35 + 0.65 * day) * calm, now, 0.25);
+    this.humFilter?.frequency.setTargetAtTime(320 + Math.random() * 140, now, 0.3);
+    // and the sounds that come and go, each on its own clock, more often the more there is of it
+    const k = this.clocks, tick = (name: keyof typeof k, rate: number, play: () => void) => {
+      k[name] -= dt; if (k[name] > 0) return; k[name] = (0.6 + Math.random() * 0.8) / Math.max(rate, 0.02); if (rate > 0.02) play();
+    };
+    tick('voice', 2.2 * a.village * day * calm, () => this.voice(0.012 + 0.012 * a.village));
+    tick('cart', 0.08 * a.village * day, () => this.cart(0.03 * a.village));
+    tick('forge', 0.3 * a.forge * day, () => this.forgeBlows(0.025 * a.forge));
+    tick('timber', 0.35 * a.timber * day, () => this.timberSound(0.03 * a.timber));
+    tick('stone', 0.3 * a.stone * day, () => this.stoneSound(0.03 * a.stone));
+    tick('cricket', 3 * a.night * a.country * (1 - a.height), () => this.cricket(0.01));
+    tick('owl', 0.03 * a.night * a.country, () => this.owl(0.022));
+    tick('gurgle', 3 * a.water, () => this.gurgle(0.02 * a.water));
+    tick('drip', 9 * a.rain, () => this.burst(0.02, 2500 + Math.random() * 3000, 4, 0.05 * a.rain));   // drops on roofs and leaves
     if (battle && !this.battleOn) this.horn();
     this.battleOn = battle; this.battleT -= dt;
     if (battle && this.battleT <= 0) { this.battleT = 0.12 + Math.random() * 0.35; const f = 1400 + Math.random() * 2600; this.burst(0.09, f, 8, 0.16); this.tone(f * 0.6, 0.14, 'triangle', 0.025); if (Math.random() < 0.2) this.tone(80 + Math.random() * 40, 0.2, 'sine', 0.1, 0, 50); }
