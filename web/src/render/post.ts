@@ -57,6 +57,8 @@ export class PostChain {
   setNight(n: number) { this.bloom.threshold = 3.2 - 2.1 * n; this.bloom.strength = 0.14 + 0.18 * n; this.bloom.radius = 0.35 + 0.15 * n; }
   /** Switch effects on and off (from the display settings). */
   configure(o: PostOptions) { this.opts = { ...o }; this.ao.enabled = o.ambientOcclusion; this.bloom.enabled = o.glow; this.tilt.enabled = !!o.miniature; }
+  /** Whether the miniature (tilt-shift) blur is on now. */
+  get miniatureOn() { return this.tilt.enabled; }
   /** Whether anything is on: if not, draw the scene straight to the screen. */
   get active() { return this.opts.ambientOcclusion || this.opts.glow || !!this.opts.miniature; }
 

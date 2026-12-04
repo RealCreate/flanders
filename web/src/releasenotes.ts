@@ -6,6 +6,7 @@ export const RELEASES: Release[] = [
   {
     version: '0.10.0', date: '2026-12-03', title: 'Paint the ground, tall grass and a camera at eye height',
     added: [
+      'Photo mode (F9) has a light slider, to take your picture at dawn, noon, dusk or by night, and a switch for the miniature blur.',
       'Autumn: the broad-leaved trees turn gold, orange and red late in the year, the grass dries, and leaves drift down round the camera. The conifers stay green.',
       'Sounds of the place you look at: a river\'s rush, the hum and voices of a busy street, carts, a smith\'s hammer, axes and saws, masons\' chisels, birdsong in the fields, crickets and an owl at night, and more wind the higher you look from.',
       'Paint Ground (Build, Land): give your land another surface: lush grass, dry meadow, packed earth, gravel, sand, a flower meadow, forest floor or mud. Paint with a brush, or choose Area and drag a rectangle from one corner to the other: it is fitted to the box you drag, square to your view. Wipe brings back the natural ground. It is free and other players see it.',

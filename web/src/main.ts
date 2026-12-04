@@ -4417,7 +4417,10 @@ function bindInput() {
       case 'commandScreen': if (!e.repeat) toggleBattleView(); break;
       case 'fullMap': ui.toggleMap(); break;
       case 'fullscreen': e.preventDefault(); toggleFullscreen(); break;
-      case 'photo': e.preventDefault(); togglePhotoMode(renderer.domElement, () => perf.render(renderer, drawScene), t => ui.toast(t, 'info')); break;
+      case 'photo': e.preventDefault(); togglePhotoMode(renderer.domElement, () => perf.render(renderer, drawScene), t => ui.toast(t, 'info'), {
+        phase: () => photoPhase ?? lastPhase, setPhase: p => { photoPhase = p; lastPhase = -1; },
+        blur: () => post.miniatureOn, setBlur: on => { const s = settings(); post.configure({ ambientOcclusion: s.ambientOcclusion, glow: s.glow, miniature: on ?? s.miniature }); },
+      }); break;
       case 'musterAll': { const a = Array.from(lv.world.army()).slice(0, 6); if (a.some(n => n > 0)) doMuster(a, true); else if (lv.field.ids().length) selectDets(lv.field.ids()); else ui.toast('There are no soldiers available to muster.', 'info'); break; }
       case 'toggleMinimap': ui.toggleMinimap(); break;
       default: break;
@@ -4562,6 +4565,8 @@ const effectView = new EffectView();
 let lastPhase = -1;   // the day phase the light was last set for
 let snowOverride: number | null = null;   // (testing: a fixed amount of snow, see __game.setSnow)
 let hearT = 0;
+/** The hour photo mode holds the light at (photo.ts), or null for the game's clock. */
+let photoPhase: number | null = null;
 /** What the camera hears: the buildings round what it looks at, the water there, its height and the time of day. */
 function hear() {
   const t = rig.target, h = rig.cam.position.y - t.y;
@@ -4752,7 +4757,7 @@ function frame(now: number) {
   const all = allVillages();
   const s = settings(), drawCrowd = (s.crowds || rig.following) && !showroom;
   { // the time of day: the light follows the village clock, smoothly between ticks
-    const ph = dayPhase(Number(lv.world.tick()) + (replay ? 0 : Math.min(acc, 1)));
+    const ph = photoPhase ?? dayPhase(Number(lv.world.tick()) + (replay ? 0 : Math.min(acc, 1)));   // (photo mode can hold any hour)
     snowUniform.value = snowOverride ?? snowCover(Number(lv.world.tick()));   // snow in winter (render/snow.ts)
     autumnUniform.value = autumnOverride ?? autumnCover(Number(lv.world.tick()));   // and the leaves turn in autumn
     if (Math.abs(ph - lastPhase) > 0.0008 || lastPhase < 0) { lastPhase = ph; atmo.setClock(ph); forest.setLight(atmo.lightDirection, atmo.sun, atmo.hemi); setNightLight(atmo.night); post.setNight(atmo.night); for (const v of all) v.props.setNight(atmo.night); }

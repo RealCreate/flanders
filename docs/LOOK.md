@@ -189,6 +189,8 @@ before (`HEAD_SCALE`, `HEAD_LIFT`, `TORSO_ROUND`).
 - Water (L6): rivers and dug channels read their depth as about 2.4 times deeper for their colour (they are shallow, so they were the light shore
   colour from bank to bank: now a darker body), with a soft wet band at the bank, ragged with the ripple texture; all water takes the sky's colour at
   grazing angles (Fresnel).
+- Photo mode (F9, `photo.ts`) gains a light slider (any hour from dawn to night; the game's clock takes the light back when photo mode ends) and a
+  miniature blur switch, beside Save picture.
 
 ## Next
 
