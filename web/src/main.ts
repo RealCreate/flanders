@@ -10,7 +10,7 @@ import './ui/style.css';
 import './ui/mobile.css';
 import { sceneIsStill, skipFrame } from './idle';
 import { clockGap, owe, ticksThisFrame } from './clock';
-import { initViewport, viewW, viewH } from './viewport';
+import { initViewport, viewW, viewH, keepSizeForKeyboard } from './viewport';
 import { initDevice, deviceClass, touchDefaults, touchLimits, isTouchDevice } from './device';
 import { seedMobilePrefs, initMobileUi } from './ui/mobile';
 { const c = initDevice(); if (c !== 'desktop') seedMobilePrefs(c === 'phone'); initViewport(); }   // marks <body> as mobile/phone/tablet before the interface is built (the stylesheet follows those classes)
@@ -1895,7 +1895,7 @@ async function startGame(name: string, username: string, pve = false) {
   ui.setTab('build');
   ui.hint('Choose a building on the right, then click the ground. Start with houses and a farm.');
   setTimeout(() => ui.hint(null), 7000);
-  addEventListener('resize', () => { renderer.setSize(viewW(), viewH()); });
+  addEventListener('resize', () => { if (keepSizeForKeyboard()) return; const s = renderer.getSize(tmpSize); if (s.x !== viewW() || s.y !== viewH()) renderer.setSize(viewW(), viewH()); });   // (not for the on-screen keyboard, nor for a size it already has: T22)
   bindInput();
   watch.openSave(performance.now(), saved ? openedAt - saved.savedAt : 0);
   startVillageWatch();
@@ -2911,7 +2911,7 @@ function drawPenBar() {
     bar.onclick = e => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-shape]'); if (b) setPenShape(b.dataset.shape as Shape); };
     document.getElementById('tool-dock')!.appendChild(bar);
   }
-  bar.innerHTML = SHAPES.map(sh => `<button data-shape="${sh.id}" title="${sh.label}: ${sh.hint}" style="cursor:pointer;min-width:44px;padding:5px 6px;border-radius:5px;border:1px solid ${sh.id === penShape ? '#ffe08a' : '#6d5a38'};background:${sh.id === penShape ? '#7a5a22' : '#2a2014'};color:#f1e4c3;font:16px system-ui,sans-serif"><span style="display:block;line-height:0;height:24px">${icon(sh.icon, 24, { mono: true })}</span><span style="font-size:10px">${sh.label}</span></button>`).join('');
+  bar.innerHTML = SHAPES.map(sh => `<button data-shape="${sh.id}" title="${sh.label}: ${sh.hint}" style="cursor:pointer;min-width:44px;padding:5px 6px;border-radius:5px;border:1px solid ${sh.id === penShape ? '#ffe08a' : '#6d5a38'};background:${sh.id === penShape ? '#7a5a22' : '#2a2014'};color:#f1e4c3;font:16px system-ui,sans-serif"><span style="display:block;line-height:0;height:24px">${icon(sh.icon, 24, { mono: true })}</span><span style="font-size:12px">${sh.label}</span></button>`).join('');
 }
 
 /** While the pointer is on the Upgrade button: an outline of the bigger building (green when there is room, red with the neighbours in the way marked red too). */
@@ -3681,7 +3681,7 @@ function onAct(a: string) {
 }
 
 // ---------- input ----------
-const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), tmpSize = new THREE.Vector2();
 /** The in-game right-click menu: what it offers depends on what is under the pointer. */
 function openContext(e: PointerEvent) {
   const r = pointerRay(e), hit = terrain.pick(r.ray), items: Parameters<UI['ctxMenu']>[3] = [];
@@ -3718,7 +3718,7 @@ function openContext(e: PointerEvent) {
   // the world may change while the menu is open (a fire, a raid): then the building indices have moved, so do nothing rather than act on the wrong one
   const cnt = lv.world.building_count();
   for (const it of items) if (it !== '-' && it.run) { const run = it.run; it.run = () => { if (lv.world.building_count() !== cnt) { ui.toast('Things changed while the menu was open — try again.', 'info'); return; } run(); }; }
-  ui.ctxMenu(e.clientX, e.clientY, title, items);
+  ui.ctxMenu(e.clientX, e.clientY, title, items, fingerLike(e));
 }
 
 /** The building under the pointer. A hand-drawn road piece has no model to hit, so it is found by the ground under the pointer: that way it can be selected and taken away again. */
@@ -3877,7 +3877,7 @@ function drawLevelBar() {
   }
   bar.querySelector<HTMLElement>('#level-height')!.style.borderLeftWidth = raisingOrLowering ? '0' : '1px';
   bar.querySelector<HTMLElement>('#level-height')!.style.paddingLeft = raisingOrLowering ? '0' : '10px';
-  bar.querySelector('#level-sizes')!.innerHTML = raisingOrLowering ? '' : LEVEL_SIZES.map(r => `<button data-r="${r}" title="Level a patch ${r} wide" style="cursor:pointer;min-width:44px;padding:5px 6px;border-radius:5px;border:1px solid ${r === levelR ? '#ffe08a' : '#6d5a38'};background:${r === levelR ? '#7a5a22' : '#2a2014'};color:#f1e4c3;font:16px system-ui,sans-serif"><span style="display:block;line-height:0;height:24px">${icon('levelground', 24, { mono: true })}</span><span style="font-size:10px">${r}</span></button>`).join('');
+  bar.querySelector('#level-sizes')!.innerHTML = raisingOrLowering ? '' : LEVEL_SIZES.map(r => `<button data-r="${r}" title="Level a patch ${r} wide" style="cursor:pointer;min-width:44px;padding:5px 6px;border-radius:5px;border:1px solid ${r === levelR ? '#ffe08a' : '#6d5a38'};background:${r === levelR ? '#7a5a22' : '#2a2014'};color:#f1e4c3;font:16px system-ui,sans-serif"><span style="display:block;line-height:0;height:24px">${icon('levelground', 24, { mono: true })}</span><span style="font-size:12px">${r}</span></button>`).join('');
   const height = raisingOrLowering ? earthworkH : levelH, auto = height < 0;
   const autoText = raisingOrLowering ? `Auto (${selectedKind === 33 ? '+2.2' : '−2.2'})` : 'Auto (the land round it)';
   bar.querySelector('#lh-val')!.textContent = auto ? autoText : levelHeightLabel(height);
@@ -4057,7 +4057,7 @@ let touchMulti = false;
 function setTouchMulti(on: boolean) { touchMulti = on; document.getElementById('touch-multi')!.setAttribute('aria-pressed', String(on)); }
 function showTouchTools() {
   document.getElementById('touch-tools')!.hidden = selectedKind === null;
-  const somethingSelected = selectedIdx !== null || multiSel.length > 0 || selectedDet !== null;
+  const somethingSelected = selectedIdx !== null || multiSel.length > 0 || selectedDet !== null || (coCtl?.selected.length ?? 0) > 0;
   document.getElementById('touch-select')!.hidden = !touchInput || selectedKind !== null || (!somethingSelected && !touchMulti);
   if (selectedKind !== null && touchMulti) setTouchMulti(false);
   document.getElementById('touch-tools')!.classList.toggle('touch-active', touchInput);
@@ -4179,8 +4179,18 @@ function bindInput() {
       cancelPress();
       if (!ok) return;
       try { navigator.vibrate?.(12); } catch { /* no vibration (iPhone, iPad) */ }
-      dropStroke(); contextAction(e);
+      dropStroke();
+      // in a battle with companies selected (touch audit T14): the held finger may now drag a line for them to form up along, as a right-drag does with a mouse.
+      // The map stops panning under it; lifting without dragging does what a long-press always did (march there, or the menu).
+      if (coCtl.wantsRight() && !pendingBattleOrder) { touchLine = e.pointerId; rig.touchHold = true; coCtl.rightDown(terrain.pick(pointerRay(e).ray), e.clientX, e.clientY); return; }
+      contextAction(e);
     }, 500) };
+  };
+  let touchLine: number | null = null;
+  const endTouchLine = (e: PointerEvent, give: boolean) => {
+    touchLine = null; rig.touchHold = false;
+    if (!give) { coCtl.dropLine(); return; }
+    if (!coCtl.rightUp()) contextAction(e);   // held still: the long-press's usual action
   };
   document.getElementById('touch-multi')!.onclick = () => { setTouchMulti(!touchMulti); showTouchTools(); };
   let movingTouchPreview = false;
@@ -4205,7 +4215,7 @@ function bindInput() {
   document.getElementById('touch-undo')!.onclick = undoStroke;
   document.getElementById('touch-cancel')!.onclick = () => selectKind(null);
   const dropStroke = () => { down = null; penStart = null; if (penShape !== 'path') penPreview.clear(); ui.selBox(null); };
-  const cancelPointer = (e: PointerEvent) => { if (press?.id === e.pointerId) cancelPress(); if (down?.id === e.pointerId) dropStroke(); };
+  const cancelPointer = (e: PointerEvent) => { if (press?.id === e.pointerId) cancelPress(); if (down?.id === e.pointerId) dropStroke(); if (touchLine === e.pointerId) endTouchLine(e, false); };
   cv.addEventListener('pointercancel', cancelPointer); cv.addEventListener('lostpointercapture', cancelPointer);
   cv.addEventListener('pointerleave', cancelMarchPreview);
   cv.addEventListener('pointerdown', e => {
@@ -4221,6 +4231,10 @@ function bindInput() {
     if (!e.shiftKey && selectedKind !== null && PEN_SPACING[selectedKind] && penShape !== 'path') { const h = terrain.pick(pointerRay(e).ray); penStart = h ? { x: h.x, z: h.z } : null; }
   });
   cv.addEventListener('pointermove', e => {
+    if (touchLine !== null) {
+      if (rig.touchConsumed) endTouchLine(e, false);   // a second finger: the map gesture wins
+      else if (e.pointerId === touchLine) { coCtl.rightMove(terrain.pick(pointerRay(e).ray), e.clientX, e.clientY); return; }
+    }
     if (press && (e.pointerId !== press.id || rig.touchConsumed || Math.hypot(e.clientX - press.x, e.clientY - press.y) > TOUCH_DRAG_PIXELS)) cancelPress();
     if (fingerLike(e) && rig.touchConsumed) { if (down) dropStroke(); return; }
     if (movingTouchPreview && down && fingerLike(e)) { previewTouchPlacement(e); return; }
@@ -4256,6 +4270,7 @@ function bindInput() {
   });
   cv.addEventListener('pointerleave', () => { ui.tip(null); covHover(null); });
   cv.addEventListener('pointerup', e => {
+    if (touchLine === e.pointerId) { endTouchLine(e, true); dropStroke(); return; }
     if (press?.id === e.pointerId) cancelPress();
     if (e.button !== 0 || down?.id !== e.pointerId) return;
     const touch = fingerLike(e);
@@ -4287,7 +4302,7 @@ function bindInput() {
       if (touch) { previewTouchPlacement(e); return; }
       buildAtPointer(e);
     } else {
-      if (coCtl.tap(terrain.pick(pointerRay(e).ray), e.shiftKey || e.ctrlKey)) return;   // in a battle: a company (or where a waiting company order goes)
+      if (coCtl.tap(terrain.pick(pointerRay(e).ray), e.shiftKey || e.ctrlKey || (touch && touchMulti))) { if (touch) showTouchTools(); return; }   // (Select more adds companies on touch too: T14)   // in a battle: a company (or where a waiting company order goes)
       const det = pickArmy(e);
       if (det !== null) {
         const now = performance.now();

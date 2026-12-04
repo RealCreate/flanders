@@ -21,7 +21,7 @@ const bi = (name: string, size = 16) => icon(name, size, { mono: true });
 import { ACTIONS, keys, prettyKey, type Action } from '../keys';
 import { mountFlagDesigner, paintFlag } from './flagdesigner';
 import { mountSettings } from './settingsui';
-import { settings, onSettings } from '../settings';
+import { settings, onSettings, uiScaleNow } from '../settings';
 import { mountRestart, type RestartHooks } from './restartui';
 import { downloadBackup } from '../backup';
 import { loadFlag, saveFlag } from '../flag';
@@ -160,6 +160,14 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 
 /** Before a tooltip takes over an element's `title` (and removes it, so the browser does not draw its own), keep what the title told a screen reader (touch audit T27):
  *  as the name when the element has no other name (an icon-only button), else as its description. */
+/** The safe-area insets in pixels (env() values are only resolved by CSS, so a hidden probe reads them). */
+let saProbe: HTMLElement | null = null;
+function safeInsets() {
+  if (!saProbe) { saProbe = document.createElement('div'); saProbe.setAttribute('aria-hidden', 'true'); saProbe.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)'; document.body.appendChild(saProbe); }
+  const c = getComputedStyle(saProbe);
+  return { top: parseFloat(c.paddingTop) || 0, right: parseFloat(c.paddingRight) || 0, bottom: parseFloat(c.paddingBottom) || 0, left: parseFloat(c.paddingLeft) || 0 };
+}
+
 function keepName(t: HTMLElement, title: string) {
   if (t.hasAttribute('aria-label') || t.hasAttribute('aria-labelledby')) { if (!t.hasAttribute('aria-description') && t.getAttribute('aria-label') !== title) t.setAttribute('aria-description', title); return; }
   if ((t.textContent ?? '').trim()) { if (!t.hasAttribute('aria-description')) t.setAttribute('aria-description', title); return; }
@@ -538,7 +546,7 @@ export class UI {
     const restart = mountRestart($('restart'), { info: () => this.h.restartInfo(), run: () => this.h.restartRun(), restore: () => this.h.restartRestore(), backup: () => downloadBackup(), toast: (t, k) => this.toast(t, k) });
     this.restartSection = () => { void restart.drawSection($('restart-section')); };
     this.initSettingsTabs();
-    { const apply = () => { const k = settings().uiScale; document.body.classList.toggle('uiscaled', k !== 1); document.body.style.setProperty('--ui-scale', String(k)); }; apply(); onSettings((_, c) => { if (c.includes('uiScale')) apply(); }); }
+    { const apply = () => { const k = uiScaleNow(settings().uiScale); document.body.classList.toggle('uiscaled', k !== 1); document.body.style.setProperty('--ui-scale', String(k)); }; apply(); onSettings((_, c) => { if (c.includes('uiScale')) apply(); }); }
     mountSettings($('display-body'), () => this.toast('Anti-aliasing is chosen when the page loads: reload to apply it.', 'info'), () => { this.modal('settings', false); this.h.watch(''); }, text => this.confirm(text, 'Replace', 'Restore this backup?'));
     $('btn-mp').onclick = () => this.modal('mp', true);
     $('btn-home').onclick = () => this.h.goHome();
@@ -650,7 +658,7 @@ export class UI {
   toggleMap(show = !modals.isOpen('worldmap')) { this.modal('worldmap', show); }
 
   /** The in-game right-click menu. `items` with no `run` are headings; '-' is a divider. */
-  ctxMenu(x: number, y: number, title: string, items: ({ label: string; sub?: string; tip?: string; disabled?: boolean; run?: () => void } | '-')[]) {
+  ctxMenu(x: number, y: number, title: string, items: ({ label: string; sub?: string; tip?: string; disabled?: boolean; run?: () => void } | '-')[], byFinger = false) {
     const m = $('ctxmenu');
     m.innerHTML = `<div class="ctx-title">${esc(title)}</div>` + items.map((it, i) => {
       if (it === '-') return '<hr>';
@@ -658,8 +666,19 @@ export class UI {
       return `<button data-i="${i}"${it.disabled ? ' disabled' : ''}${tip}><span>${esc(it.label)}</span>${it.sub ? `<small>${esc(it.sub)}</small>` : ''}</button>`;
     }).join('');
     m.hidden = false;
-    m.onclick = e => { const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-i]'); if (!b || b.disabled) return; const it = items[Number(b.dataset.i)]; this.closeCtx(); if (it !== '-') it.run?.(); };
-    const w = m.offsetWidth, h = m.offsetHeight; m.style.left = Math.max(4, Math.min(x, innerWidth - w - 4)) + 'px'; m.style.top = Math.max(4, Math.min(y, innerHeight - h - 4)) + 'px';
+    const openedAt = performance.now();
+    m.onclick = e => {
+      if (byFinger && performance.now() - openedAt < 300) return;   // the finger that opened the menu lifting off is not a choice (touch audit T24)
+      const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-i]'); if (!b || b.disabled) return; const it = items[Number(b.dataset.i)]; this.closeCtx(); if (it !== '-') it.run?.();
+    };
+    const w = m.offsetWidth, h = m.offsetHeight;
+    if (!byFinger) { m.style.left = Math.max(4, Math.min(x, innerWidth - w - 4)) + 'px'; m.style.top = Math.max(4, Math.min(y, innerHeight - h - 4)) + 'px'; return; }
+    // by a finger (T24): not under the thumb but above the touch point (below it when there is no room above), centred on it, and inside the safe area (notch,
+    // rounded corners, home indicator); its height is capped in the CSS so a long menu scrolls
+    const sa = safeInsets(), gap = 28, l = sa.left + 8, r = innerWidth - sa.right - 8, t = sa.top + 8, b = innerHeight - sa.bottom - 8;
+    const left = Math.max(l, Math.min(x - w / 2, r - w));
+    const top = y - gap - h >= t ? y - gap - h : y + gap + h <= b ? y + gap : Math.max(t, Math.min(y - h / 2, b - h));
+    m.style.left = left + 'px'; m.style.top = top + 'px';
   }
   closeCtx() { const m = document.getElementById('ctxmenu'); if (m) m.hidden = true; }
   ctxOpen() { return !$('ctxmenu').hidden; }
@@ -851,10 +870,11 @@ export class UI {
     });
     document.addEventListener('mouseout', e => { if (cur && !cur.contains(e.relatedTarget as Node)) hide(); });
     // a finger has no hover: holding one on a button or label shows its tooltip (in touch words) for a few seconds, and the tap that ends the hold does nothing
-    let hold = 0, shown = 0, swallow = false;
+    let hold = 0, shown = 0, swallow = false, holdAt: { id: number; x: number; y: number } | null = null;
     document.addEventListener('pointerdown', e => {
       swallow = false;
       if (e.pointerType !== 'touch' || !document.body.classList.contains('mobile')) return;
+      holdAt = { id: e.pointerId, x: e.clientX, y: e.clientY };
       const t = (e.target as HTMLElement).closest?.('[title],[data-tip]') as HTMLElement | null; if (!t || t.closest('#tooltip')) return;
       const title = t.getAttribute('title'); if (title) { keepName(t, title); t.dataset.tip = title; t.removeAttribute('title'); }
       if (!t.dataset.tip) return;
@@ -864,8 +884,10 @@ export class UI {
         swallow = true; clearTimeout(shown); shown = window.setTimeout(() => { swallow = false; if ($('tooltip').dataset.from === 'title') { this.tip(null); $('tooltip').dataset.from = ''; } }, 3500);
       }, 450);
     });
-    const release = () => clearTimeout(hold);
+    const release = () => { clearTimeout(hold); holdAt = null; };
     document.addEventListener('pointerup', release, true); document.addEventListener('pointercancel', release, true); document.addEventListener('scroll', release, true);
+    // a finger that moves is dragging (a slider, a short drag), not holding still for a tooltip: more than 8 px cancels it, so no tooltip pops up and the next tap is not swallowed (touch audit T26)
+    document.addEventListener('pointermove', e => { if (holdAt && e.pointerId === holdAt.id && Math.hypot(e.clientX - holdAt.x, e.clientY - holdAt.y) > 8) release(); }, true);
     document.addEventListener('click', e => { if (swallow) { swallow = false; e.stopPropagation(); e.preventDefault(); } }, true);
     // a finger has no hover for the pills either: on a touch screen the first tap on a pill shows its tooltip (and lights what makes and uses it), a second tap does
     // what a click does (the flow sheet, the work overview), and a tap anywhere else puts the tooltip away (iOS never shows a `title`: audit L5)

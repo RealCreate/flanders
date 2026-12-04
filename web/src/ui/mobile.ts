@@ -18,6 +18,56 @@ export function seedMobilePrefs(phone: boolean) {
 
 export function initMobileUi() {
   if (!document.body.classList.contains('mobile')) return;
+  // an iPad (or an Android tablet) with a hardware keyboard: a key pressed while no text field has the focus cannot come from the on-screen keyboard, so the key
+  // hints and the key-binding editor come back (touch audit T30)
+  addEventListener('keydown', e => {
+    const t = e.target as HTMLElement | null;
+    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+    document.body.classList.add('has-keyboard');
+  }, { capture: true });
+  // a slider inside a scrolling pane (touch audit T32): on Android a finger landing on a worker slider's track jumped its value, so a scroll that began there could
+  // reassign workers. Sliders now let a vertical move scroll (touch-action in mobile.css), and when the browser takes the touch for a scroll (pointercancel) the
+  // value goes back to where it was and the `change` that would have applied it is dropped.
+  let slide: { el: HTMLInputElement; value: string; until: number } | null = null;
+  addEventListener('pointerdown', e => {
+    const t = e.target as HTMLElement;
+    slide = e.pointerType === 'touch' && t instanceof HTMLInputElement && t.type === 'range' ? { el: t, value: t.value, until: 0 } : null;
+  }, true);
+  addEventListener('pointercancel', e => {
+    if (!slide || e.target !== slide.el) return;
+    if (slide.el.value !== slide.value) { slide.el.value = slide.value; slide.el.dispatchEvent(new Event('input', { bubbles: true })); }
+    slide.until = performance.now() + 600;   // drop the change for this touch, if the browser still sends one
+  }, true);
+  addEventListener('change', e => {
+    if (slide && e.target === slide.el && performance.now() < slide.until) { e.stopImmediatePropagation(); slide = null; }
+  }, true);
+  // speed within thumb reach (touch audit T34): on a phone in portrait the speed buttons sat at the very top edge, hard to reach one-handed on a big phone.
+  // There they move to a small dock above the bottom tab bar, on the left (the map buttons are on the right): the pause button and one button for the
+  // speed, which steps 1× → 2× → 4× → 1×. In landscape (and on tablets) they go back to the top bar. The same element moves, so its handlers and state stay.
+  {
+    const speed = document.getElementById('speed');
+    if (speed?.parentElement) {
+      const home = speed.parentElement, after = speed.nextSibling;
+      const dock = document.createElement('div'); dock.id = 'speed-dock'; document.body.appendChild(dock);
+      const place = () => {
+        const docked = phone() && portrait();
+        if (docked && speed.parentElement !== dock) dock.append(speed);
+        else if (!docked && speed.parentElement === dock) home.insertBefore(speed, after);
+        document.body.classList.toggle('speed-docked', docked);
+      };
+      matchMedia('(orientation: portrait)').addEventListener('change', place);
+      new MutationObserver(place).observe(document.body, { attributes: true, attributeFilter: ['class'] });   // (device.ts may switch phone / tablet)
+      place();
+      speed.addEventListener('click', e => {
+        if (!document.body.classList.contains('speed-docked')) return;
+        const b = (e.target as Element).closest<HTMLButtonElement>('button[data-s]');
+        if (!b || b.dataset.s === '0' || !b.classList.contains('on')) return;   // pause, or play while paused: as before
+        e.stopImmediatePropagation();
+        const steps = ['1', '2', '4'], next = steps[(steps.indexOf(b.dataset.s!) + 1) % steps.length];
+        speed.querySelector<HTMLButtonElement>(`button[data-s="${next}"]`)?.click();
+      }, true);
+    }
+  }
   touchTree(document.body);   // the fixed text of the panels and captions ("click to travel", "click the ground") in touch words
   // a pinch on a panel (not on the map, which handles its own) zoomed the whole page in Safari: `touch-action: manipulation` still allows pinch-zoom, and iOS ignores
   // `user-scalable=no`. Safari's own gesture events are the one way to stop it.
