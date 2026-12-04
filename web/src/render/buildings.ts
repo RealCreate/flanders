@@ -11,6 +11,7 @@ import { tileableNoise } from './water';
 import { painted, PAINTERS } from './painted';
 import { batteryParts } from './battery';
 import { treeModel } from './treemodels';
+import { growIvy, type IvyFace } from './ivy';
 import { chamferBox, bevelFor } from './chamfer';
 import { addSnow, keepSnow, type PatchFn } from './snow';
 import { groundMaterial } from './groundtex';
@@ -127,6 +128,8 @@ const SACK = new THREE.MeshStandardMaterial({ color: 0xb39a6c, roughness: 1, fla
 const PLAIN = new Set([2, 21, 22, 24, 32, 33, 34, 37, 38]);
 export const wallMats = (): THREE.MeshStandardMaterial[] => [M().wood, M().timber, M().stone, M().stone];
 /** Cast and worked metal (a neutral grey that vertex colours make bronze or iron): the guns and ironwork on the walls. */
+/** The ivy's leaves (ivy.ts): the forest's foliage, which carries its colour in the vertices and turns in autumn. */
+export const ivyMat = (): THREE.MeshStandardMaterial => M().foliage;
 export const metalMat = (): THREE.MeshStandardMaterial => M().castmetal;
 /** A speck of every shared building material, for the warm-up behind the loading screen: their shaders are compiled there, so the first smithy, copper
  *  roof or cannon built later does not stall a frame while its shader compiles. Add it to the scene for the compile, then take it out. */
@@ -261,6 +264,17 @@ class B {
   }
   /** One of the forest's trees (0 conifer, 1 oak, 2 birch), `s` times its forest size (about 6.5 tall), turned by `ry`. */
   tree(type: number, s: number, x = 0, y = 0, z = 0, ry = 0) { const t = this.add(new THREE.Mesh(treeModel(type).clone(), M().foliage), x, y, z); t.scale.setScalar(s); t.rotation.y = ry; return t; }
+  /** Ivy grown on a face of the model (ivy.ts). */
+  ivy(face: IvyFace, seed: number) {
+    const out = { pos: [] as number[], nrm: [] as number[], col: [] as number[] };
+    if (!growIvy(out, face, seed)) return null;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(out.pos, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(out.nrm, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(out.col, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(out.pos.length / 3 * 2), 2));
+    return this.add(new THREE.Mesh(geo, M().foliage), 0, 0, 0);
+  }
   sphere(r: number, mat: THREE.Material, x = 0, y = 0, z = 0) { return this.add(new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1), mat), x, y, z); }
   window(x: number, y: number, z: number, ry = 0, w = 0.5, h = 0.65) {
     const m = this.add(new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.12), M().glass), x, y, z); m.rotation.y = ry;
@@ -1981,6 +1995,15 @@ function addOption(b: B, kind: number, bit: number, c: OptionCtx) {
           const info = c.slots.get('roof')?.userData.info as { y: number; h: number } | undefined, spire = (c.opts & 4) !== 0;
           if (info) b.flag(0, info.y + (spire ? info.h * 2.4 + 1.2 : info.h) - 0.1, 0, 2.6);
         } else b.flag(cx, top, cz, 2.6);
+      }
+      if (kind === 3 && bit(6) && b.t >= 1) {   // ivy up the round stone shaft, all round but over the door
+        const [rt, rb, H, y0] = b.t === 1 ? [1.7, 1.9, 4.6, -0.2] : b.t === 2 ? [1.8, 2.15, 7.2, -0.3] : [2.2, 2.55, 9, -0.3];
+        const rAt = (h: number) => rb + (rt - rb) * (h - y0) / H, gap = 0.5, a0 = Math.PI / 2 + gap, span = Math.PI * 2 - 2 * gap, rm = (rt + rb) / 2;
+        b.ivy({
+          width: span * rm, height: (b.t === 1 ? 4.2 : H - 0.9),
+          at: (s, h) => { const a = a0 + s / rm, r = rAt(h); return [Math.cos(a) * r, h, Math.sin(a) * r]; },
+          out: s => { const a = a0 + s / rm; return [Math.cos(a), Math.sin(a)]; },
+        }, 3.1 + b.t);
       }
       if (bit(3)) {
         if (kind === 3) {   // fire baskets on the walkway, under the eaves

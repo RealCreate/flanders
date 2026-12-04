@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Terrain } from './terrain';
-import { wallMats, metalMat } from './buildings';
+import { wallMats, metalMat, ivyMat } from './buildings';
+import { growIvy } from './ivy';
 import { batteryParts } from './battery';
 import { addSnow } from './snow';
 import { linkWalls, towerPosts, insideSide, GATE_HALF } from './wallgraph';
@@ -13,7 +14,7 @@ const gateTopOf = (t: number) => Math.max(HEIGHT[t] + 1.5 + t * 0.25, 5.4);
 const THICK = [0.8, 1.1, 1.5, 1.7];
 /** A rampart (wall option bit 4) is this many times as thick: a broad walk with room for a gun behind the parapet. */
 const RAMPART_WIDE = 2.1;
-const RAMPART = 16, CROSSBOW = 32, GUN = 64;   // the wall option bits: rampart, crossbow emplacement, gun emplacement (catalog.rs)
+const RAMPART = 16, CROSSBOW = 32, GUN = 64, IVY = 128;   // the wall option bits: rampart, crossbow emplacement, gun emplacement, ivy (catalog.rs)
 const DEPTH = 2.4;                        // foundation below ground, hides slopes
 /** Distance from a point to the line segment (ax, az)-(bx, bz). */
 const distToSegment = (px: number, pz: number, ax: number, az: number, bx: number, bz: number) => { const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / l2)); return Math.hypot(px - (ax + dx * t), pz - (az + dz * t)); };
@@ -39,16 +40,16 @@ export interface WallWalk { stair: [number, number, number][]; walk: [number, nu
 export class Walls {
   group = new THREE.Group();
   private meshes: THREE.Mesh[] = [];
-  private ranges: Range[][] = [[], [], [], [], []];   // (per material: the four tiers, then plain metal for the batteries' guns and irons)
+  private ranges: Range[][] = [[], [], [], [], [], []];   // (per material: the four tiers, then plain metal for the batteries' guns and irons, then the ivy's leaves)
   private sig = '';
   /** Walks along wall tops that guards can climb to (by the stairs) and patrol. */
   walks: WallWalk[] = [];
   private hall: [number, number] = [0, 0];
   private pending: { idx: number; foot: [number, number, number]; topStep: [number, number, number] }[] = [];
-  private mats = [...wallMats(), metalMat()].map(m => { const c = m.clone(); c.side = THREE.DoubleSide; c.onBeforeCompile = m.onBeforeCompile; c.customProgramCacheKey = m.customProgramCacheKey; c.userData = { ...m.userData }; addSnow(c); return c; });   // (a clone drops the shader patches: copy them, and snow on the wall tops and walks)
+  private mats = [...wallMats(), metalMat(), ivyMat()].map(m => { const c = m.clone(); c.side = THREE.DoubleSide; c.onBeforeCompile = m.onBeforeCompile; c.customProgramCacheKey = m.customProgramCacheKey; c.userData = { ...m.userData }; addSnow(c); return c; });   // (a clone drops the shader patches: copy them, and snow on the wall tops and walks)
 
   constructor(private terrain: Terrain) {
-    for (let t = 0; t < 5; t++) {
+    for (let t = 0; t < 6; t++) {
       const m = new THREE.Mesh(new THREE.BufferGeometry(), this.mats[t]);
       m.castShadow = m.receiveShadow = true; m.frustumCulled = false; this.meshes.push(m); this.group.add(m);
     }
@@ -101,7 +102,7 @@ export class Walls {
       return best;
     });
     this.pending = [];
-    const b: Builder[] = [0, 1, 2, 3, 4].map(() => ({ pos: [], uv: [], col: [], nrm: [], ranges: [], cur: [1, 1, 1] }));
+    const b: Builder[] = [0, 1, 2, 3, 4, 5].map(() => ({ pos: [], uv: [], col: [], nrm: [], ranges: [], cur: [1, 1, 1] }));
     for (const [i, j] of edges) {
       const A = nodes[i], B = nodes[j], idx = Math.min(A.idx, B.idx);
       if (A.kind === FENCE) { this.fenceRun(b[0], A.x, A.z, B.x, B.z, idx); continue; }
@@ -131,6 +132,19 @@ export class Walls {
       // a run between two rampart pieces is a rampart; one between a rampart and a plain wall is plain (the rampart's own post makes the step)
       this.wide = A.kind === WALL && B.kind === WALL && (A.opts & RAMPART) !== 0 && (B.opts & RAMPART) !== 0 ? RAMPART_WIDE : 1;
       if (Math.hypot(bx - ax, bz - az) > 0.4 && (A.kind !== GATE || B.kind !== GATE)) this.segment(b[t], ax, az, bx, bz, t, idx, inner, gaps, mA, mB, ports);
+      // ivy: each piece that has it grows it over its own half of the run, on both faces (clear of a tower's footing)
+      // (where a plain post's buttress stands proud of the face, the leaves climb over it)
+      if (t >= 1 && ((A.opts | B.opts) & IVY)) {
+        const own = (k: number) => THICK[nodes[k].tier] * ((nodes[k].opts & RAMPART) !== 0 ? RAMPART_WIDE : 1) / 2;
+        const butt = (k: number) => nodes[k].kind === WALL && nodes[k].tier >= 1 && !tower[k] && bendTan[k] <= 0.05 ? own(k) + 0.2 : 0;
+        const bA = butt(i), bB = butt(j), lowA = HEIGHT[A.tier] - 0.45, lowB = HEIGHT[B.tier] - 0.45;
+        const depth = (s: number, h: number) => Math.max(half, s < bA && h < lowA ? bA : 0, s > Lr - bB && h < lowB ? bB : 0);
+        for (const [N, k, from, to] of [[A, i, 0, Lr / 2], [B, j, Lr / 2, Lr]] as const) {
+          if (N.kind !== WALL || (N.opts & IVY) === 0) continue;
+          const clear = tower[k] ? own(k) + 0.5 : 0;
+          this.ivyRun(b[5], ax, az, ux, uz, N === A ? from + clear : from, N === B ? to - clear : to, depth, t, N.idx);
+        }
+      }
       this.wide = 1;
     }
     nodes.forEach((n, i) => {
@@ -144,12 +158,13 @@ export class Walls {
       const dirs: [number, number][] = [...adj[i]].map(j => { const d = Math.hypot(nodes[j].x - n.x, nodes[j].z - n.z) || 1; return [(nodes[j].x - n.x) / d, (nodes[j].z - n.z) / d] as [number, number]; });
       this.wide = n.kind === WALL && (n.opts & RAMPART) !== 0 ? RAMPART_WIDE : 1;
       this.post(b[th], n.x, n.z, th, n.idx, dirs, tower[i], bendTan[i] > 0.05);
+      if (degree[i] === 0 && th >= 1 && n.opts & IVY) { const a = n.rot * Math.PI / 4, ux = Math.cos(a), uz = -Math.sin(a), d = this.thk(th) / 2; this.ivyRun(b[5], n.x - ux * 2.4, n.z - uz * 2.4, ux, uz, 0, 4.8, () => d, th, n.idx); }
       this.decorate(b, n, th, dirs, tower[i], batSpot[i] ? [nodes[batSpot[i]!.j], batSpot[i]!.at] : null);
       this.wide = 1;
     });
 
     this.walks = this.buildWalks(nodes, adj);
-    for (let t = 0; t < 5; t++) {
+    for (let t = 0; t < 6; t++) {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(b[t].pos, 3));
       g.setAttribute('uv', new THREE.Float32BufferAttribute(b[t].uv, 2));
@@ -369,6 +384,23 @@ export class Walls {
   private brazier(b: Builder, x: number, y: number, z: number) {
     b.cur = [0.18, 0.17, 0.17]; this.obox(b, x, z, 1, 0, 0.05, 0.05, y, y + 0.7); this.obox(b, x, z, 1, 0, 0.22, 0.22, y + 0.7, y + 0.9);
     b.cur = [1.6, 0.8, 0.2]; this.obox(b, x, z, 1, 0, 0.16, 0.16, y + 0.9, y + 1.15); b.cur = [1, 1, 1];
+  }
+
+  /** Ivy on both faces of the stretch from `from` to `to` along a run that starts at (ax, az) and runs along (ux, uz); `depth(s, h)` is how far the face
+   *  stands from the run's centre line `s` along it and `h` up it. */
+  private ivyRun(b: Builder, ax: number, az: number, ux: number, uz: number, from: number, to: number, depth: (s: number, h: number) => number, tier: number, idx: number) {
+    if (to - from < 0.3) return;
+    const start = b.pos.length / 9;
+    for (const side of [1, -1]) {
+      const nx = -uz * side, nz = ux * side;
+      growIvy(b, {
+        width: to - from, height: HEIGHT[tier] - 0.15,
+        at: (s, h) => { const d = depth(from + s, h), x = ax + ux * (from + s) + nx * d, z = az + uz * (from + s) + nz * d; return [x, this.gy(x, z) + h, z]; },
+        out: () => [nx, nz],
+      }, idx * 2.37 + side + from * 0.11);
+    }
+    while (b.uv.length / 2 < b.pos.length / 3) b.uv.push(0, 0);
+    b.ranges.push({ start, end: b.pos.length / 9, idx });
   }
 
   /** Optional upgrades of a wall piece (banners, hoarding, braziers): drawn on the wall top at the post, clear of the stairs and the parapets' gaps. */

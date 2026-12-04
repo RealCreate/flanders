@@ -203,6 +203,10 @@ before (`HEAD_SCALE`, `HEAD_LIFT`, `TORSO_ROUND`).
   terrain's height texture (`setGround`, the same texture the water reads), so the band follows slopes and wraps round towers. A dark splash-back band
   up to about a metre, ragged at its top; on stone, moss in patches near the ground, more on the shady side, and faint vertical rain streaks on the
   faces. Snow and wetness lie over it. Curtain walls, towers, houses and the castle all take it.
+- Ivy as a design option on stone walls (bit 7) and towers (bit 6), for two wood and purely for looks (`ivy.ts`): small leaves laid on the faces in
+  ragged tongues climbing from the ground, thicker low down, lighter at the reaching tips, with bare stone between. Each wall piece grows it over its own
+  half of the runs it joins, on both faces, and over the buttresses; a round tower all round but over the door. The leaves are drawn with the foliage
+  material, so they turn gold and rust in autumn with the trees.
 
 ## Next
 
