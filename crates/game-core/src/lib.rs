@@ -2112,6 +2112,7 @@ impl World {
         } else {
             self.buildings[idx as usize].opts &= !(1 << bit);
             if b_kind_is_wall_rampart(self.buildings[idx as usize].kind, bit) { self.buildings[idx as usize].opts &= !((1 << WALL_CROSSBOW_BIT) | (1 << WALL_GUN_BIT)); }   // (pulling the rampart down takes its emplacement with it)
+            self.fit_garrison(idx as usize);   // (a wall without its rampart has room for fewer crossbowmen: the rest go back to the barracks)
         }
         0
     }
@@ -2839,10 +2840,23 @@ impl World {
     pub fn train_cancel(&mut self, kind: u8, n: u32) -> i32 { self.try_train_cancel(kind, n) }
     pub fn away(&self) -> Vec<u32> { self.away.to_vec() }
     /// Tower and hall guards that defend for free.
-    pub fn guards(&self) -> u32 { self.buildings.iter().map(|b| match b.kind { TOWER => b.garrison as u32, TOWN_HALL => 2 * (b.tier as u32 + 1), KEEP => b.garrison as u32, _ => 0 }).sum() }
+    pub fn guards(&self) -> u32 { self.buildings.iter().map(|b| match b.kind { TOWER | KEEP | WALL => b.garrison as u32, TOWN_HALL => 2 * (b.tier as u32 + 1), _ => 0 }).sum() }
 
-    // ---------- tower garrisons ----------
-    fn garrison_cap_of(b: &Building) -> u32 { match b.kind { TOWER => 2 * (b.tier as u32 + 1) + 2, KEEP => 4 * (b.tier as u32 + 1) + 4, _ => 0 } }
+    // ---------- tower and wall garrisons ----------
+    /// How many a building can hold: archers in a tower or keep, crossbowmen on a stone wall piece (two, three on a battlement, two more on a rampart).
+    fn garrison_cap_of(b: &Building) -> u32 {
+        match b.kind {
+            TOWER => 2 * (b.tier as u32 + 1) + 2,
+            KEEP => 4 * (b.tier as u32 + 1) + 4,
+            WALL if b.tier >= 2 => b.tier as u32 + if b.opts & (1 << RAMPART_BIT) != 0 { 2 } else { 0 },
+            _ => 0,
+        }
+    }
+    /// Send home whoever no longer fits in building `i` (its rampart came down): back to the barracks as archers.
+    fn fit_garrison(&mut self, i: usize) {
+        let cap = Self::garrison_cap_of(&self.buildings[i]); let cur = self.buildings[i].garrison as u32;
+        if cur > cap { self.army[1] = self.army[1].saturating_add(cur - cap).min(ARMY_MAX); self.buildings[i].garrison = cap as u8; }
+    }
     /// Raise or lower a drawbridge by hand. A manual lowering holds until it is raised or a new raid starts.
     /// A manual raise blocks lending for `VETO_SECS` and replans armies already heading for the deck.
     pub fn drawbridge_set(&mut self, idx: u32, up: bool) -> i32 {
@@ -2896,14 +2910,24 @@ impl World {
     pub fn garrison_flat(&self) -> Vec<u32> { self.buildings.iter().map(|b| b.garrison as u32).collect() }
     /// How many archers the building can hold.
     pub fn garrison_cap(&self, idx: u32) -> u32 { self.buildings.get(idx as usize).map_or(0, Self::garrison_cap_of) }
-    /// Station `n` archers in a tower, taken from (or returned to) the barracks. 0 ok, -1 not a tower, -2 not enough archers, -3 over capacity, -4 battle going on.
+    /// Station `n` archers in a tower, or `n` crossbowmen on a stone wall piece, taken from (or returned to) the barracks as archers. Each archer newly posted on
+    /// a wall is re-armed with a crossbow (`CROSSBOW_ARMS`, not given back). 0 ok, -1 not a tower or stone wall, -2 not enough archers, -3 over capacity,
+    /// -4 battle going on, -6 not enough iron and tools for the crossbows.
     pub fn garrison_set(&mut self, idx: u32, n: u32) -> i32 {
         if self.battle.is_some() { return -4; }
         let Some(b) = self.buildings.get(idx as usize) else { return -1 };
-        if !matches!(b.kind, TOWER | KEEP) { return -1; }
+        let wall = b.kind == WALL;
+        if !matches!(b.kind, TOWER | KEEP) && !(wall && b.tier >= 2) { return -1; }
         if n > Self::garrison_cap_of(b) { return -3; }
         let cur = b.garrison as u32;
-        if n > cur { let d = n - cur; if self.army[1] < d { return -2; } self.army[1] -= d; } else { self.army[1] += cur - n; }
+        if n > cur {
+            let d = n - cur; if self.army[1] < d { return -2; }
+            if wall {
+                if CROSSBOW_ARMS.iter().any(|&(r, k)| self.stock[r as usize] < k * d as i32) { return -6; }
+                for &(r, k) in CROSSBOW_ARMS { self.stock[r as usize] -= k * d as i32; }
+            }
+            self.army[1] -= d;
+        } else { self.army[1] += cur - n; }
         self.buildings[idx as usize].garrison = n as u8;
         0
     }
@@ -3774,6 +3798,8 @@ pub const FARM_YARD: f32 = 5.0;
 mod tier_tests;
 #[cfg(test)]
 mod battery_tests;
+#[cfg(test)]
+mod crossbow_tests;
 #[cfg(test)]
 mod library_tests;
 #[cfg(test)]

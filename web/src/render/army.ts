@@ -9,6 +9,7 @@ import { Remains } from './remains';
 import { SiegeWorks } from './siegeworks';
 import { standHeight, onWater, chase } from './wading';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { wallAlong, wallSig, WALL_TOP } from './wallposts';
 
 const S = 10;
 // where the archers stand on each tower tier: walkway height above the ground and radius of the ring they stand on (see the tower model)
@@ -88,7 +89,7 @@ export class ArmyView {
 
   /** Standing army and guards, from the village state. */
   syncPeace(buildings: Float32Array, army: number[], guards: number, garrison: number[]) {
-    const sig = [...army, guards, buildings.length, ...garrison].join(',');
+    const sig = [...army, guards, buildings.length, ...garrison].join(',') + ':' + wallSig(buildings, garrison);
     const barr: number[] = []; const towers: number[] = [];
     for (let i = 0; i < buildings.length; i += S) { if (buildings[i] === 19) barr.push(i); if (buildings[i] === 3 || buildings[i] === 26) towers.push(i); }
     const sig2 = sig + '|' + barr.concat(towers).join('.') + '|' + buildings[1] + '|' + towers.map(i => buildings[i + 1]).join('.');   // the hall and tower tiers change patrols and where archers stand
@@ -120,6 +121,14 @@ export class ArmyView {
       const tier = buildings[i + 1], n = garrison[i / S] ?? 0, tx = buildings[i + 2], tz = buildings[i + 3], keep = buildings[i] === 26, ring = keep ? KEEP_RING : TOWER_RING, top = keep ? KEEP_TOP : TOWER_TOP;
       this.towers.push({ x: tx, z: tz, tier, keep });
       for (let j = 0; j < n; j++) { const a = (j / n) * Math.PI * 2 + 0.4; posts.push({ kind: 1, x: tx + Math.cos(a) * ring[tier], z: tz + Math.sin(a) * ring[tier], y: top[tier], yaw: Math.PI / 2 - a, row: 0, mode: 'tower', tw: { cx: tx, cz: tz, R: ring[tier], a0: a, amp: n > 1 ? Math.min(0.9, (Math.PI / n) * 0.7) : 1.4, w: 0.22 + 0.05 * ((j * 7) % 3), ph: j * 2.3 + tx * 0.1 } }); }
+    }
+    // crossbowmen posted on stone wall pieces stand on the walk, spread along the piece and looking out (away from the hall)
+    const walls: number[] = []; for (let i = 0; i < buildings.length; i += S) if (buildings[i] === 2) walls.push(i);
+    for (const i of walls) {
+      const n = garrison[i / S] ?? 0; if (!n) continue;
+      const x = buildings[i + 2], z = buildings[i + 3], tier = buildings[i + 1];
+      const [ux, uz] = wallAlong(buildings, walls, i), out = Math.sign((x - hall.x) * -uz + (z - hall.z) * ux) || 1, yaw = Math.atan2(-uz * out, ux * out);
+      for (let j = 0; j < n; j++) { const o = (j - (n - 1) / 2) * 1.15; posts.push({ kind: 7, x: x + ux * o, z: z + uz * o, y: WALL_TOP[Math.min(3, tier)], yaw, row: 0, mode: 'tower' }); }
     }
     this.posts = posts;
     // the guard patrols a loop through the village: the outermost building in each direction, found with the village's pathfinding
@@ -397,6 +406,7 @@ export class ArmyView {
       case 1: return { body: bandit ? 0x3a3a2a : mix(0x3f5a30, col, 0.6), hat: bandit ? HAT.BANDIT : HAT.HOOD, tool: TOOL.BOW, legs: 0x3a3228 };
       case 2: return { body: mix(0x8a9098, col, 0.5), hat: bandit ? HAT.BANDIT : HAT.HELM, tool: bandit ? TOOL.AXE : TOOL.SWORD, shield: 1, shieldCol: bandit ? 0x4a3a2a : col, legs: 0x4a4a52, armor: true };
       case 3: return { body: mix(0xb8bec6, col, 0.5), hat: bandit ? HAT.BANDIT : HAT.GREAT, tool: TOOL.SWORD, shield: 1, shieldCol: col, mounted: true, legs: 0x5a5a62, armor: true };
+      case 7: return { body: mix(0x7a6a4a, col, 0.45), hat: HAT.KETTLE, tool: TOOL.CROSSBOW, legs: 0x4a4038, armor: true };   // a crossbowman: brigandine, a kettle hat and the crossbow
       default: { void mine; return { body: CIV[Math.floor(Math.abs(Math.sin(seed)) * CIV.length)], hat: seed % 2 > 1 ? HAT.CAP : HAT.STRAW, tool: TOOL.FORK, legs: 0x4a3a2a }; }
     }
   }
