@@ -33,6 +33,8 @@ pub const S_FELL: u8 = 2;
 pub const S_BRIDGE: u8 = 3;
 pub const S_FERRY: u8 = 4;
 pub const S_ARRIVED: u8 = 5;
+/// How far a part of a marching army may get ahead of its hindmost part before it slows to wait (more when the hindmost part is behind the column of foot soldiers). See `pace_caps`.
+const PACE_LEASH: f32 = 10.0;
 pub const S_WAIT: u8 = 6;
 pub const S_HOME: u8 = 7;
 pub const S_FIGHT: u8 = 8;   // its soldiers are in the battle (see battle::det_join)
@@ -994,13 +996,17 @@ impl World {
         base * familiarity * match road { Some(level) => ARMY_ROAD_SPEED * pathnet::tier_speed(level), None => 1.0 / (1.0 + 0.06 * forest) }
     }
 
-    /// Who marches as the army proper and who apart from it. With foot soldiers along, knights and siege engines each make a group of their own; an army of riders or engines alone is one body.
+    /// Who marches as the army proper and who apart from it. With foot soldiers along, knights and siege engines each make a group of their own; riders with engines and no soldiers
+    /// ride as a group beside the engines; an army of riders alone or engines alone is one body.
     pub(crate) fn split_groups(units: &[u32; NK]) -> ([u32; NK], Vec<[u32; NK]>) {
-        if units[0] + units[1] + units[2] == 0 || units[3] + units[4] + units[5] == 0 { return (*units, vec![]); }
+        let (foot, riders, engines) = (units[0] + units[1] + units[2] > 0, units[3] > 0, units[4] + units[5] > 0);
+        if !foot {   // riders and engines without soldiers: the engines are the army proper and the riders keep to their pace beside them (see `pace_caps`)
+            return if riders && engines { ([0, 0, 0, 0, units[4], units[5]], vec![[0, 0, 0, units[3], 0, 0]]) } else { (*units, vec![]) };
+        }
         let mut head = *units; head[3] = 0; head[4] = 0; head[5] = 0;
         let mut g = vec![];
-        if units[3] > 0 { g.push([0, 0, 0, units[3], 0, 0]); }
-        if units[4] + units[5] > 0 { g.push([0, 0, 0, 0, units[4], units[5]]); }
+        if riders { g.push([0, 0, 0, units[3], 0, 0]); }
+        if engines { g.push([0, 0, 0, 0, units[4], units[5]]); }
         (head, g)
     }
 
@@ -1225,9 +1231,16 @@ impl World {
         let d = self.dets[i].clone();
         if d.state == S_FIGHT || d.ally != 0 { return 0; }
         if take.iter().all(|&u| u == 0) || (0..NK).any(|k| take[k] > d.units[k]) || (0..NK).all(|k| take[k] == d.units[k]) { return 0; }
-        for k in 0..NK { self.dets[i].units[k] -= take[k]; }
         self.next_det += 1;
-        self.dets[i].grp.clear();
+        if !d.grp.is_empty() {
+            // On the march (or gathering) the riders and engines are where they are, not with the head: each of the two armies keeps its parts in their places and goes on to where it was going.
+            let mut keep = d.units; for k in 0..NK { keep[k] -= take[k]; }
+            let mut n = self.part_army(&d, take); n.id = self.next_det;
+            self.dets[i] = self.part_army(&d, keep);
+            self.dets.push(n);
+            return self.next_det;
+        }
+        for k in 0..NK { self.dets[i].units[k] -= take[k]; }
         let mut n = d;
         n.id = self.next_det;
         if n.file.mustered() && matches!(n.state, S_IDLE | S_ARRIVED | S_FORMATION) {
@@ -1244,16 +1257,71 @@ impl World {
             n.file.assign_approaches(split, &take);
         }
         n.units = take;
-        n.grp.clear();
         self.dets.push(n);
         self.next_det
+    }
+
+    /// The part of a marching army made of `units`: its foot soldiers stay the head where the head is, and its riders and engines stay where their groups are. Without soldiers, the
+    /// engines (or else the riders) become the head where they are, and it plans its way afresh from there.
+    fn part_army(&self, d: &Det, units: [u32; NK]) -> Det {
+        let mut n = d.clone();
+        n.units = units;
+        n.grp = d.grp.iter().filter_map(|g| {
+            let mut g = g.clone();
+            for k in 0..NK { g.units[k] = g.units[k].min(units[k]); }
+            (g.units.iter().any(|&u| u > 0)).then_some(g)
+        }).collect();
+        if Self::head_units(&n).iter().all(|&u| u == 0) {
+            let lead = n.grp.iter().position(|g| g.units[4] + g.units[5] > 0).unwrap_or(0);
+            let g = n.grp.remove(lead);
+            n.x = g.x; n.y = g.y; n.path = g.path; n.wi = g.wi; n.heading = g.heading; n.speed = g.speed; n.file = g.file;
+            n.sx = g.x; n.sy = g.y; n.phase = 0; n.work = 0.0; n.work_total = 0.0; n.since_fell = 0.0;
+            if !matches!(n.state, S_MARCH | S_HOME) { n.state = if n.home { S_HOME } else { S_MARCH }; }
+            let to = n.destination.or_else(|| n.path.last().map(|p| (p.x, p.y)));
+            if g.tied || !n.grp.is_empty() { if let Some((tx, ty)) = to { let _ = self.set_march_route(&mut n, tx, ty, false); } }
+        }
+        n
+    }
+
+    /// Stop where the head of the army stands and bring its riders and engines to it: the army gathers there and makes camp (a halt; a merge). An army with no parts apart just stops.
+    pub(crate) fn det_gather(&mut self, i: usize) {
+        let mut d = self.dets[i].clone();
+        d.path.clear(); d.wi = 0; d.phase = 0; d.speed = 0.0;
+        if d.grp.is_empty() { d.state = S_IDLE; self.dets[i] = d; return; }
+        let (hx, hy) = (d.x, d.y);
+        for g in d.grp.iter_mut() {
+            g.speed = 0.0; g.tied = false; g.path.clear(); g.wi = 0; g.delay = 0;
+            if (g.x - hx).hypot(g.y - hy) < 2.0 { continue; }
+            if let Ok(p) = self.order_path(&g.units, g.x, g.y, hx, hy, false, false) { g.path = p; g.wi = 1; }
+        }
+        d.state = if d.home { S_HOME } else { S_MARCH };
+        d.destination = Some((hx, hy));
+        self.dets[i] = d;
     }
 
     pub(crate) fn det_merge_inner(&mut self, a: u32, b: u32) -> bool {
         let (Some(i), Some(j)) = (self.det_index(a), self.det_index(b)) else { return false };
         if i == j || self.dets[i].state == S_FIGHT || self.dets[j].state == S_FIGHT || self.dets[i].ally != 0 || self.dets[j].ally != 0 || ((self.dets[i].x - self.dets[j].x).powi(2) + (self.dets[i].y - self.dets[j].y).powi(2)).sqrt() > 10.0 { return false; }
-        let u = self.dets[j].units; for k in 0..NK { self.dets[i].units[k] += u[k]; }
-        self.dets.remove(j); let i = self.det_index(a).unwrap(); self.dets[i].state = S_IDLE; self.dets[i].path.clear(); self.dets[i].grp.clear(); self.dets[i].file = Default::default(); true
+        let other = self.dets.remove(j);
+        let i = self.det_index(a).unwrap();
+        let d = &mut self.dets[i];
+        for k in 0..NK { d.units[k] += other.units[k]; }
+        d.atk = None; d.home = false; d.defend = false;
+        if d.grp.is_empty() && other.grp.is_empty() {
+            d.state = S_IDLE; d.path.clear(); d.file = Default::default();
+            return true;
+        }
+        d.file = Default::default(); d.file.record(d.x, d.y, 0);
+        // riders and engines on their way come on to where the merged army stands; those of the other army join the like group of this one, or come as a group of their own
+        for g in other.grp {
+            let riders = g.units[3] > 0;
+            match d.grp.iter_mut().find(|h| (h.units[3] > 0) == riders) {
+                Some(h) => for k in 0..NK { h.units[k] += g.units[k]; },
+                None => d.grp.push(g),
+            }
+        }
+        self.det_gather(i);
+        true
     }
 
     /// Hand an arrived army over to the attack on another village. Returns its soldiers.
@@ -1301,6 +1369,7 @@ impl World {
             let travelling = matches!(d.state, S_MARCH | S_FELL | S_BRIDGE | S_FERRY | S_WAIT | S_HOME);
             let hu = Self::head_units(&d);
             let base = self.march_speed(&hu);
+            let (head_cap, group_caps) = if travelling { Self::pace_caps(&d, &hu) } else { (None, vec![]) };
             let check = |a: Wp, b: Wp| if b.mode == 2 {
                 obst.solid_clear((a.x, a.y), (b.x, b.y), members::FOOT_MARGIN)
             } else { walk(self, (a.x, a.y), (b.x, b.y), false) };
@@ -1338,6 +1407,7 @@ impl World {
                             if cut { self.map_ver += 1; }
                         }
                         d.speed = self.army_walk_speed(base, d.x, d.y, dens, self.road_level(d.x, d.y)) * if cut { 0.8 } else { 1.0 };
+                        if let Some(cap) = head_cap { d.speed = d.speed.min(cap); }
                         blocked = Self::advance_path(&mut d, |a, b| leg(self, a, b)) == Leg::Blocked;
                     }
                     1 => {
@@ -1392,8 +1462,9 @@ impl World {
             let mut groups_done = true;
             if travelling && !d.grp.is_empty() {   // riders and engines go their own way, each at its own pace
                 let passed = &d.path[..d.wi.min(d.path.len())];
-                for g in d.grp.iter_mut() {
-                    blocked |= self.step_group(&ns, g, passed, |a, b| leg(self, a, b), &obst) == Leg::Blocked;
+                for (gi, g) in d.grp.iter_mut().enumerate() {
+                    let cap = group_caps.get(gi).copied().flatten();
+                    blocked |= self.step_group(&ns, g, passed, |a, b| leg(self, a, b), &obst, cap) == Leg::Blocked;
                     groups_done &= g.wi >= g.path.len() && g.file.finish(&g.units, self.march_speed(&g.units));
                     g.file.trim(&g.units);
                 }
@@ -1414,6 +1485,39 @@ impl World {
             !remove
         });
         self.dets = dets;
+    }
+
+    /// Speed limits that keep the parts of a marching army together (the foot soldiers, the riders, the engines): a part that has got ahead of the hindmost part slows to its
+    /// pace, and stands while it is well ahead, so the knights ride beside the column instead of arriving alone and the soldiers do not leave their engines behind. Ahead is
+    /// measured as the way each part has left to go. The hindmost part never waits, and nobody waits for a part that is held up (riders or engines waiting for the soldiers to
+    /// cut the forest or cross the water, soldiers building a bridge or short of planks): so no part can ever wait on a part that is waiting on it.
+    /// Returns the cap for the head and one for each group (None: no limit).
+    pub(crate) fn pace_caps(d: &Det, hu: &[u32; NK]) -> (Option<f32>, Vec<Option<f32>>) {
+        let mut caps = vec![None; d.grp.len()];
+        if d.grp.is_empty() { return (None, caps); }
+        let left = |x: f32, y: f32, p: &[Wp], wi: usize| if wi < p.len() { Self::route_length(x, y, &p[wi..]) } else { 0.0 };
+        let foot = hu.iter().any(|&u| u > 0) && d.wi < d.path.len();
+        if !foot { return (None, caps); }   // (the head is there, or gathering its parts where it stands: everybody comes as fast as they can)
+        // (way left, speed last tick, held up) for the head and then each group still on its way
+        let head = (left(d.x, d.y, &d.path, d.wi), d.speed, !matches!(d.state, S_MARCH | S_HOME | S_FELL));
+        let mut rear = Some((0usize, head.0, head.1, head.2));
+        for (i, g) in d.grp.iter().enumerate() {
+            if g.wi >= g.path.len() { continue; }
+            let l = left(g.x, g.y, &g.path, g.wi);
+            if rear.map_or(true, |r| l > r.1) { rear = Some((i + 1, l, g.speed, g.speed <= 0.0 && g.delay == 0 && g.file.dispatch >= 0.0)); }   // (not while it is still filing out)
+        }
+        let Some((r, rear_left, rear_speed, held_up)) = rear else { return (None, caps) };
+        if held_up { return (None, caps); }
+        let allow = PACE_LEASH + if r != 0 { MarchFile::lag(hu) } else { 0.0 };
+        let cap = |l: f32| {
+            let ahead = rear_left - l;
+            if ahead > allow + 8.0 { Some(0.0) } else if ahead > allow { Some(rear_speed * 0.85) } else if ahead > allow - 4.0 { Some(rear_speed) } else { None }
+        };
+        let head_cap = if r != 0 { cap(head.0) } else { None };
+        for (i, g) in d.grp.iter().enumerate() {
+            if g.wi < g.path.len() && r != i + 1 { caps[i] = cap(left(g.x, g.y, &g.path, g.wi)); }
+        }
+        (head_cap, caps)
     }
 
     /// What is left of the army once its riders and engines are counted out: the foot soldiers, whose pace is the army's.
@@ -1454,12 +1558,13 @@ impl World {
 
     /// One tick of a group's march: at its own speed (slowed by woods, quickened on a road), along its own route. A tied group does not pass a place that needs felling or a crossing until the
     /// army has passed the matching waypoint.
-    fn step_group(&self, ns: &NavStatic, g: &mut Grp, passed: &[Wp], leg: impl Fn((f32, f32), (f32, f32)) -> Leg, obst: &members::Obst) -> Leg {
+    fn step_group(&self, ns: &NavStatic, g: &mut Grp, passed: &[Wp], leg: impl Fn((f32, f32), (f32, f32)) -> Leg, obst: &members::Obst, cap: Option<f32>) -> Leg {
         if g.wi >= g.path.len() || g.delay > 0 { g.speed = 0.0; g.delay = g.delay.saturating_sub(1); return Leg::Clear; }
         if !g.file.release(self.march_speed(&g.units)) { return Leg::Clear; }
         g.file.record(g.x, g.y, 0);
         let dens = ns.dens_at(g.x, g.y) as f32;
         g.speed = self.army_walk_speed(self.march_speed(&g.units), g.x, g.y, dens, self.road_level(g.x, g.y));
+        if let Some(cap) = cap { g.speed = g.speed.min(cap); }
         let mut left = g.speed; let mut moved = false;
         while left > 1e-4 && g.wi < g.path.len() {
             let wp = g.path[g.wi];

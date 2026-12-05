@@ -1291,10 +1291,12 @@ impl World {
         let camped = camp.len() >= d.units.iter().sum::<u32>() as usize;
         let mut j = 0u32;
         for kind in 0..NK {
+            // riders and engines still coming over to the army (it is gathering after a halt or a merge) go in from where they are
+            let (ox, oy) = d.grp.iter().find(|g| g.units[kind] > 0).map_or((d.x, d.y), |g| (g.x, g.y));
             for _ in 0..d.units[kind] {
                 let a = j as f32 * 2.4; let r = 1.0 + (j / 8) as f32 * 1.4;
-                let (mut px, mut py) = if camped && hyp(camp[j as usize].0 - d.x, camp[j as usize].1 - d.y) <= CAMP_REACH { camp[j as usize] } else { (d.x + a.cos() * r, d.y + a.sin() * r) };
-                if self.own_wet(&b, &wet, &cr, px, py) { px = d.x; py = d.y; }   // (never into the water)
+                let (mut px, mut py) = if camped && hyp(camp[j as usize].0 - d.x, camp[j as usize].1 - d.y) <= CAMP_REACH { camp[j as usize] } else { (ox + a.cos() * r, oy + a.sin() * r) };
+                if self.own_wet(&b, &wet, &cr, px, py) { px = ox; py = oy; }   // (never into the water)
                 let mut u = Unit::new(0, kind as u8, px, py, face); u.det = d.id; u.cd = 0.3;
                 b.units.push(u); b.start_side[0] += 1; j += 1;
             }

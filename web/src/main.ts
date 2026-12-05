@@ -1380,6 +1380,9 @@ let previewBattleTick: bigint | null = null, previewShown: MarchPreview | null =
 let armyRouteInFlight: ArmyRouteJob | null = null;
 const armyRouteQueue: ArmyRouteJob[] = [];
 const pendingArmyOrders = new Map<number, symbol>();
+/** Armies marching to join another (a merge ordered from too far off): army → the army it joins once it is there. */
+const joinUps = new Map<number, number>();
+const joinTries = new Map<number, number>();
 
 function cancelMarchPreview() {
   previewWanted = null;
@@ -1506,7 +1509,7 @@ function updateDets() {
   if (picked.length && !lv.world.battle_active()) {
     const units = [0, 0, 0, 0, 0, 0]; for (const d of picked) d.units.forEach((n, k) => { units[k] += n; });
     commandScreen().setSelection({ title: picked.length > 1 ? `${picked.length} armies` : `Army ${picked[0].id}`, units, state: picked.length > 1 ? '' : picked[0].text, armies: picked.length },
-      act => { const ids = multiDets.slice(); if (act === 'recall') void orderArmies(ids, orderRecall); else ids.forEach(id => detAction(act, id)); });
+      act => { const ids = multiDets.slice(); if (act === 'recall') void orderArmies(ids, orderRecall); else if (act === 'merge') mergeSelected(ids); else ids.forEach(id => detAction(act, id)); });
   } else cmdScreen?.setSelection(null, () => {});
   if (multiDets.some(id => !list.some(d => d.id === id))) { multiDets = multiDets.filter(id => list.some(d => d.id === id)); selectedDet = multiDets[0] ?? null; lv.field.select(multiDets); if (selectedDet === null) pathLine?.set(null); }
 }
@@ -1552,6 +1555,7 @@ async function orderArmies(ids: number[], order: (id: number, index: number) => 
 }
 
 async function orderMarch(id: number, tx: number, tz: number) {
+  joinUps.delete(id);
   const r = await plannedArmyOrder(id, tx, tz, 0);
   if (r === null) return false;
   if (r !== 0) { ui.toast(MARCH_ERRORS[r] ?? 'No route there.', 'bad'); sound.error(); return false; }
@@ -1562,7 +1566,7 @@ async function orderMarch(id: number, tx: number, tz: number) {
 function detAction(a: string, id: number) {
   const w = lv.world, u = detUnits(id); if (!u) return;
   if (a === 'select') { selectDet(selectedDet === id && multiDets.length === 1 ? null : id); return; }
-  pendingArmyOrders.delete(id);
+  pendingArmyOrders.delete(id); joinUps.delete(id);
   if (a === 'halt') { w.det_halt(id); attackTargets.delete(id); commit({ op: 'halt', idx: id }); }
   else if (a === 'recall') { void orderArmies([id], orderRecall); return; }
   else if (a === 'split') {
@@ -1574,14 +1578,17 @@ function detAction(a: string, id: number) {
       commit({ op: 'split', idx: id, units: take }); ui.toast('The army split in two. Select either half and give it its own orders.', 'good');
       lv.afterTick(); showRoute(); updateDets(); updateHud();
       return true;
-    });
+    }, paceParts(u).length > 1 ? () => { if (lv.world === w && detUnits(id)) splitByPace(id); } : null);
     return;
-  } else if (a === 'merge') {
-    const pos = lv.field.position(id); let best = 0, bd = 12;
-    if (pos) for (const o of lv.field.ids()) { if (o === id) continue; const p = lv.field.position(o)!; const d = Math.hypot(p.x - pos.x, p.z - pos.z); if (d < bd) { bd = d; best = o; } }
-    if (!best || !w.det_merge(id, best)) { ui.toast('No other army close enough to merge with.', 'info'); return; }
-    pendingArmyOrders.delete(best);
-    commit({ op: 'merge', idx: id, kind: best });
+  } else if (a === 'pace') { splitByPace(id); return; }
+  else if (a === 'merge') {
+    // with other armies selected too, it joins the nearest of those; otherwise the nearest of all. Close by it merges at once; further off it marches over and merges when it gets there
+    const at = detPos(id); if (!at) return;
+    const own = detIds(), others = (multiDets.includes(id) && multiDets.length > 1 ? multiDets : own).filter(o => o !== id && own.includes(o));
+    let best = 0, bd = Infinity;
+    for (const o of others) { const p = detPos(o); if (!p || p.fighting) continue; const d = Math.hypot(p.x - at.x, p.z - at.z); if (d < bd) { bd = d; best = o; } }
+    if (!best) { ui.toast('There is no other army to merge with.', 'info'); return; }
+    if (!joinArmy(id, best)) return;
   }
   lv.afterTick(); showRoute(); updateDets(); updateHud();
 }
@@ -1592,6 +1599,75 @@ async function orderRecall(id: number) {
   if (code !== 0) { ui.toast(MARCH_ERRORS[code] ?? 'No route home.', 'bad'); return false; }
   attackTargets.delete(id); commit({ op: 'recall', idx: id }); ui.toast('The army is marching home.', 'info');
   return true;
+}
+
+/** Within this distance two armies merge at once (the core's limit, `det_merge_inner`). */
+const MERGE_REACH = 10;
+/** Our own field armies (not allied guests, who take no orders from us). */
+function detIds(): number[] { const f = lv.world.det_flat(), ally = lv.world.det_ally_flat(), ids: number[] = []; for (let o = 0, i = 0; o < f.length; o += 17, i++) if (!ally[i]) ids.push(f[o]); return ids; }
+function detPos(id: number): { x: number; z: number; st: number; fighting: boolean } | null {
+  const f = lv.world.det_flat(); for (let o = 0; o < f.length; o += 17) if (f[o] === id) return { x: f[o + 1], z: f[o + 2], st: f[o + 8], fighting: f[o + 8] === 8 }; return null;
+}
+/** The parts of an army that march at different paces: the foot soldiers, the riders, the siege engines (each as the units it takes). */
+function paceParts(u: readonly number[]): number[][] {
+  return [[u[0], u[1], u[2], 0, 0, 0], [0, 0, 0, u[3], 0, 0], [0, 0, 0, 0, u[4], u[5]]].filter(p => p.some(n => n > 0));
+}
+/** Split an army into one army for each pace (foot, riders, engines). Each goes on with the orders it had, at its own speed. */
+function splitByPace(id: number) {
+  const u = detUnits(id); if (!u) return;
+  const parts = paceParts(u);
+  if (parts.length < 2) { ui.toast('Everybody in this army marches at the same pace.', 'info'); return; }
+  const made: number[] = [];
+  for (const take of parts.slice(1)) {
+    const nid = lv.world.det_split(id, Uint32Array.from(take));
+    if (!nid) break;
+    commit({ op: 'split', idx: id, units: take }); made.push(nid);
+  }
+  if (!made.length) { ui.toast('This army cannot be split now.', 'bad'); return; }
+  const names = parts.slice(1, made.length + 1).map(p => p[3] ? 'the riders' : 'the siege engines');
+  ui.toast(`Split by pace: ${names.join(' and ')} now march as ${made.length === 1 ? 'an army' : 'armies'} of their own, at their own speed.`, 'good');
+  lv.afterTick(); showRoute(); updateDets(); updateHud();
+}
+/** Army `id` joins army `to`: at once when they stand together, otherwise it marches over and merges when it gets there (see `checkJoinUps`). True when merged now. */
+function joinArmy(id: number, to: number): boolean {
+  const a = detPos(id), b = detPos(to); if (!a || !b) return false;
+  if (Math.hypot(a.x - b.x, a.z - b.z) <= MERGE_REACH && lv.world.det_merge(to, id)) {
+    pendingArmyOrders.delete(to); joinUps.delete(to);
+    commit({ op: 'merge', idx: to, kind: id });
+    if (multiDets.includes(id)) { multiDets = multiDets.filter(o => o !== id); if (!multiDets.includes(to)) multiDets.push(to); selectedDet = multiDets[0] ?? null; lv.field.select(multiDets); }
+    ui.toast(`Army ${id} joined army ${to}.`, 'good');
+    return true;
+  }
+  void orderArmies([id], async i => { const ok = await orderMarch(i, b.x, b.z); if (ok) { joinUps.set(i, to); joinTries.delete(i); ui.toast(`Army ${i} marches to join army ${to}.`, 'info'); } return ok; });
+  return false;
+}
+/** Merge the selected armies into one: the others join the first. */
+function mergeSelected(ids: number[]) {
+  const [to, ...rest] = ids; if (to === undefined || !rest.length) return;
+  for (const id of rest) { pendingArmyOrders.delete(id); joinArmy(id, to); }
+  lv.afterTick(); showRoute(); updateDets(); updateHud();
+}
+/** Armies sent to join another merge with it once they are there; if the other army is gone or went into a fight, the order lapses. */
+function checkJoinUps() {
+  for (const [id, to] of joinUps) {
+    const a = detPos(id), b = detPos(to);
+    if (!a || !b || a.fighting || b.fighting) { joinUps.delete(id); continue; }
+    const d = Math.hypot(a.x - b.x, a.z - b.z);
+    if (d <= MERGE_REACH) {
+      if (lv.world.det_merge(to, id)) {
+        joinUps.delete(id); pendingArmyOrders.delete(id);
+        commit({ op: 'merge', idx: to, kind: id });
+        if (multiDets.includes(id)) { multiDets = multiDets.filter(o => o !== id); if (!multiDets.includes(to)) multiDets.push(to); selectedDet = multiDets[0] ?? null; lv.field.select(multiDets); }
+        ui.toast(`Army ${id} joined army ${to}.`, 'good');
+      }
+    } else if (a.st === 0 || a.st === 5 || a.st === 10) {
+      // it got there but the other army had moved on: it follows to where that army now stands, twice at most
+      joinUps.delete(id);
+      const tries = (joinTries.get(id) ?? 0) + 1;
+      if (tries > 2 || !(b.st === 0 || b.st === 10)) { joinTries.delete(id); ui.toast(`Army ${id} could not catch up with army ${to}.`, 'info'); continue; }
+      void orderArmies([id], async i => { const ok = await orderMarch(i, b.x, b.z); if (ok) { joinUps.set(i, to); joinTries.set(i, tries); } return ok; });
+    }
+  }
 }
 
 /** Marching armies that have reached an enemy village go in. */
@@ -2748,7 +2824,7 @@ function stepLocal() {
   const t = Number(w.tick());
   if (t % 4 === 0) updateGoals();
   { const l = newlyLent(w.buildings_flat(), lentBridges); lentBridges = l.now; if (l.fresh.length) ui.toast('Lowering the drawbridge for the army', 'info', 'drawbridge'); }
-  pollTrade(); checkVisits(); checkArrivals(); stepAwayFights(); stepAis(); updateDets();
+  pollTrade(); checkVisits(); checkArrivals(); checkJoinUps(); stepAwayFights(); stepAis(); updateDets();
   if (previewShown?.request.reinforce !== undefined && !previewWanted) {
     if (selectedDet !== previewShown.id || !w.battle_active()) cancelMarchPreview();
     else queueMarchPreview(previewShown.id, ...previewShown.request.to);
@@ -3814,7 +3890,7 @@ function openContext(e: PointerEvent) {
   let title = 'The land';
   if (det !== null) {
     selectDet(det); title = `Army ${det}`;
-    items.push({ label: 'Halt', sub: 'G', run: () => detAction('halt', det) }, { label: 'Send home', sub: 'B', run: () => detAction('recall', det) }, '-', { label: 'Split in two', run: () => detAction('split', det) }, { label: 'Merge with nearest', run: () => detAction('merge', det) }, '-', { label: 'Enter the place here', run: () => visitPlace(det) });
+    items.push({ label: 'Halt', sub: 'G', run: () => detAction('halt', det) }, { label: 'Send home', sub: 'B', run: () => detAction('recall', det) }, '-', { label: 'Split in two', run: () => detAction('split', det) }, ...(paceParts(detUnits(det) ?? []).length > 1 ? [{ label: 'Split by pace', run: () => detAction('pace', det) }] : []), { label: 'Merge with nearest', run: () => detAction('merge', det) }, '-', { label: 'Enter the place here', run: () => visitPlace(det) });
   } else if (idx !== null) {
     selectBuilding(idx);
     const f = lv.world.buildings_flat(), o = idx * 10, kind = f[o], tier = f[o + 1], hp = lv.world.building_health(), hurt = hp[idx * 3 + 1] > 0 && hp[idx * 3] / hp[idx * 3 + 1] < 0.995 && hp[idx * 3 + 2] <= 0;

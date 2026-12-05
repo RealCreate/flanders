@@ -6,6 +6,7 @@ export const RELEASES: Release[] = [
   {
     version: '0.10.0', date: '2026-12-03', title: 'Paint the ground, tall grass and a camera at eye height',
     added: [
+      'Split by pace (Split, By pace, or the army\'s right-click menu): one press makes an army of the foot soldiers, one of the knights and one of the siege engines. Each goes on with the orders it had, at its own speed, so the knights can ride ahead when you want them to.',
       'Crossbowmen: post archers from the barracks on stone wall pieces (two on a stone wall, three on a battlement, two more on a rampart). Each takes a crossbow (1 iron, 1 tools), handed back to the stores when he is taken down. They stand on the walk, wear the armour your armoury has researched, and in a raid their bolts go straight through mail and plate, so they are the answer to knights and armoured bosses.',
       'Wall designer (a stone or timber wall piece, Wall designer): paint stairs, ramparts, crossbowmen, hoardings, banners, braziers or stone straight onto the wall. Click a piece or drag along the wall (one finger on a touch screen); Shift takes it away again, and Undo (Ctrl+Z) takes the last stroke back; the keys 1 to 7 pick a brush, and the tip under the pointer shows what a dab costs. The Stone brush only raises a piece it can afford to finish, so no piece is left half raised.',
       'Raise the whole wall to stone: one button on any wall piece upgrades every timber piece of that wall to stone, round by round, so a short stock leaves the ring evenly built. Your selection stays as it was.',
@@ -27,6 +28,8 @@ export const RELEASES: Release[] = [
       'Worn paths: where your villagers walk most, the grass wears to trodden earth, and grows back when left alone.',
     ],
     changed: [
+      'A mixed army marches as one: its knights ride beside the column instead of galloping off and waiting alone at the end of the march, and the soldiers keep their siege engines close instead of leaving them far behind. The army goes at the pace of its slowest part. Anyone held up (engines waiting for the soldiers to fell a way through the forest, soldiers building a bridge) is not waited for.',
+      'Merge an army with one that is further off: it marches over and the two become one when it gets there. With several armies selected, Merge on their card makes one army of them all.',
       'The battle panel is smaller and plainer: one headline with the head count of each side and the clock, one line of what is going on, and one row of orders. With companies selected their own orders take the row; how-to hints moved into the tooltips. The bribe is one button (its tooltip says why it is greyed), and Greed shows only once there is some.',
       'Crossbowmen pick out the most heavily armoured raider in reach (a warlord first, then knights) instead of whoever stands nearest, and shoot as far as the wall height lets them. Their reach shows as its own ring on a wall piece.',
       'Crossbow bolts look like bolts: short, dark, flat and fast, striking sparks, and the crossbowman lowers his bow and winds it between shots.',
@@ -53,7 +56,9 @@ export const RELEASES: Release[] = [
       'Lit windows glow candle-orange at night, with a soft halo when Glow is on.',
     ],
     fixed: [
-      'Part of an army that has reached a fight joins it by itself: knights who rode ahead go in while the soldiers are still on the road, and the soldiers join when they get there (the rest marches on as an army of its own). Armies on their way home or to attack another village keep going.',
+      'A halted army no longer leaves its knights and siege engines strewn along the road: they come to where the soldiers stopped and the army makes camp there together.',
+      'Splitting or merging an army on the march no longer makes its knights or engines jump to the soldiers: each part stays where it is, and the new army goes on from there to where the old one was going. A merged army\'s riders and engines ride over to it.',
+      'Part of an army that has reached a fight joins it by itself: knights who are already there go in while the soldiers are still on the road, and the soldiers join when they get there (the rest marches on as an army of its own). Armies on their way home or to attack another village keep going.',
       'Protect the caravan: an army you march to the wagon (or that stands idle near the fight) now joins the battle by itself, and one camped by the wagon takes posts round it and guards it. Before, it sat in its camp as a bystander: the raiders walked past it, took the wagon and went on to burn the village.',
       'The caravan line in the battle panel says plainly how it goes: how long to hold, a red warning while raiders are taking the wagon, and that it is lost when it is.',
       'Stalls of about a second, again and again, are gone: every building put up, and every tree felled by raiders or a marching army, had the game work out its paths to the other villages the whole way again. Now only the stretch through your village is redone, and not during a battle.',

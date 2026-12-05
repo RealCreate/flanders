@@ -18,6 +18,8 @@ mod members;
 mod military;
 mod tactics;
 mod raid_objective;
+#[cfg(test)]
+mod army_tests;
 mod pathnet;
 mod compound;
 #[cfg(test)]
@@ -3358,8 +3360,9 @@ impl World {
             }
         } else {
             if d.state == march::S_FORMATION { d.file.hold_formation(&d.units); }
-            d.path.clear(); d.state = march::S_IDLE; d.phase = 0; d.speed = 0.0;
-            for g in &mut d.grp { g.path.clear(); g.speed = 0.0; }
+            // the army stops where its head is, and its riders and engines, which may be some way off, come to it there (see `det_gather`)
+            let i = self.dets.iter().position(|d| d.id == id).unwrap();
+            self.det_gather(i);
         }
     }
     /// An army that has arrived at an enemy village joins the attack; returns its soldiers (empty on failure).
@@ -3790,7 +3793,7 @@ pub fn state_hash_part_names() -> String { HASH_PART_NAMES.to_string() }
 /// Cheap once the navigation grid of `seed` has been built (see `warm_navigation`).
 /// Moved by hand when a rule changes that the scripted village of `rules_fingerprint` never meets (a repair in a battle, the mint, a burning building pulled down...),
 /// so that builds which would replay a history differently still tell each other apart. 1: the fixes of the audit of 29 November 2026, second round; 2: the tier balance; 3: crossbow and gun batteries, ramparts; 4: the library and its studies, the armoury's among them (docs/AUDIT-FIXES.md); 5: crossbowmen on stone walls (their bolts, pace and armour, the walk's height, crossbows handed back), and the archers posted in towers and on walls eat.
-const RULES_REVISION: u64 = 8;
+const RULES_REVISION: u64 = 9;
 
 #[wasm_bindgen]
 pub fn rules_fingerprint(seed: u64) -> String {

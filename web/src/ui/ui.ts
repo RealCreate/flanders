@@ -478,7 +478,7 @@ export class UI {
     <p class="muted">Choose how many of each troop leave to form a new army. The rest stay behind.</p>
     <div id="split-rows"></div>
     <p class="muted" id="split-sum"></p>
-    <div class="btnrow"><button type="button" class="pbtn" data-close="split">Cancel</button><button id="split-go" class="pbtn primary">Split off</button></div>
+    <div class="btnrow"><button type="button" class="pbtn" data-close="split">Cancel</button><button type="button" id="split-pace" class="pbtn" title="One army for the foot soldiers, one for the riders, one for the siege engines: each marches at its own speed" hidden>By pace</button><button id="split-go" class="pbtn primary">Split off</button></div>
   </form>
 </div>
 <div class="overlay clear" id="mp" hidden>
@@ -584,6 +584,7 @@ export class UI {
       if (go(take)) { this.splitDone = null; this.modal('split', false); }
     };
     $('split-rows').oninput = () => this.splitSum();
+    $('split-pace').onclick = () => { const pace = this.splitPace; this.splitDone = null; this.splitPace = null; this.modal('split', false); pace?.(); };
     $('work-body').onclick = e => this.workClick(e); $('work-body').onchange = e => this.workChange(e);
     for (const id of ['work-body', 'pane-sel']) $(id).addEventListener('pointerdown', e => { if ((e.target as HTMLElement).matches?.('input[type=range]')) this.sliding = true; });
     addEventListener('pointerup', () => { setTimeout(() => (this.sliding = false), 0); });
@@ -1149,9 +1150,11 @@ export class UI {
   }
 
   private splitDone: ((take: number[]) => boolean) | null = null;
+  private splitPace: (() => void) | null = null;
   /** Ask which troops leave an army. `done` gets the counts per kind and returns true to close the card. */
-  openSplit(have: readonly number[], done: (take: number[]) => boolean) {
-    this.splitDone = done;
+  /** `pace`, when given, offers a one-press split into an army for each pace (foot, riders, engines). */
+  openSplit(have: readonly number[], done: (take: number[]) => boolean, pace: (() => void) | null = null) {
+    this.splitDone = done; this.splitPace = pace; $('split-pace').hidden = !pace;
     $('split-rows').innerHTML = have.map((n, i) => n > 0
       ? `<div class="mrow"><span class="mi">${unitIcon(i, 24)}</span><span class="mn">${units[i].name}<small>${n} in the army</small></span>
         <input type="number" inputmode="numeric" enterkeyhint="done" min="0" max="${n}" step="1" value="${Math.floor(n / 2)}" data-have="${n}" aria-label="${units[i].name} to split off"></div>`

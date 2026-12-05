@@ -230,10 +230,18 @@ mod tests {
         let (dx, dy) = (x - w.ox as f32, y - w.oy as f32); let l = dx.hypot(dy);
         (w.dets[i].x, w.dets[i].y) = (w.ox as f32 - dx / l * 70.0, w.oy as f32 - dy / l * 70.0);   // camped on the far side of the village from the raiders
         assert_eq!(w.det_march(id, x, y, false, 0.0, 0.0), 0, "the army sets out for the wagon");
+        for _ in 0..3 { w.step(); }
+        // (a march keeps its knights beside the column, see `pace_caps`; the knights of an army held up on the road, or of one whose soldiers are slower, can still be there first:
+        // here they are put near the end of their way while the soldiers are far off)
+        let i = w.dets.iter().position(|d| d.id == id).unwrap();
+        let g = w.dets[i].grp.iter_mut().find(|g| g.units[3] > 0).expect("the knights ride apart");
+        let n = g.path.len();
+        assert!(n >= 2);
+        (g.x, g.y) = (g.path[n - 2].x, g.path[n - 2].y); g.wi = n - 1;
         let knights_there = |w: &World| w.dets.iter().find(|d| d.id == id).is_some_and(|d| d.grp.iter().any(|g| g.units[3] > 0 && (g.x - x).hypot(g.y - y) < 18.0) && (d.x - x).hypot(d.y - y) > 40.0);
         let mut ahead = false;
-        for _ in 0..400 { w.step(); w.stock[GR as usize] = 2000; if knights_there(&w) { ahead = true; break; } }
-        assert!(ahead, "the knights ride ahead of the soldiers");
+        for _ in 0..40 { w.step(); w.stock[GR as usize] = 2000; if knights_there(&w) { ahead = true; break; } }
+        assert!(ahead, "the knights are at the wagon, the soldiers still on the road");
         w.raid_warning_rf = 0.65; w.raid_warning_ticks = 1;
         w.step();
         assert!(w.battle_active());
