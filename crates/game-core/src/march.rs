@@ -1206,6 +1206,20 @@ impl World {
         Ok(())
     }
 
+    /// The riders or engines of group `gi` of army `di` leave it as an army of their own, where they are and on their own way to the same place (they no longer wait for the
+    /// soldiers at a felling or a crossing: they deal with it themselves). Used when part of a marching army comes to a fight: only that part goes in. Returns the new army's index.
+    pub(crate) fn grp_to_det(&mut self, di: usize, gi: usize) -> usize {
+        let g = self.dets[di].grp.remove(gi);
+        for k in 0..NK { self.dets[di].units[k] = self.dets[di].units[k].saturating_sub(g.units[k]); }
+        self.next_det += 1;
+        let mut n = self.dets[di].clone();
+        n.id = self.next_det; n.units = g.units; n.x = g.x; n.y = g.y; n.path = g.path; n.wi = g.wi; n.heading = g.heading; n.speed = g.speed;
+        n.grp.clear(); n.file = g.file; n.phase = 0; n.work = 0.0; n.work_total = 0.0; n.sx = g.x; n.sy = g.y; n.defend = false;
+        n.state = if n.wi >= n.path.len() { S_IDLE } else if n.home { S_HOME } else { S_MARCH };
+        self.dets.push(n);
+        self.dets.len() - 1
+    }
+
     pub(crate) fn det_split_inner(&mut self, id: u32, take: [u32; NK]) -> u32 {
         let Some(i) = self.det_index(id) else { return 0 };
         let d = self.dets[i].clone();

@@ -53,6 +53,7 @@ export const RELEASES: Release[] = [
       'Lit windows glow candle-orange at night, with a soft halo when Glow is on.',
     ],
     fixed: [
+      'Part of an army that has reached a fight joins it by itself: knights who rode ahead go in while the soldiers are still on the road, and the soldiers join when they get there (the rest marches on as an army of its own). Armies on their way home or to attack another village keep going.',
       'Protect the caravan: an army you march to the wagon (or that stands idle near the fight) now joins the battle by itself, and one camped by the wagon takes posts round it and guards it. Before, it sat in its camp as a bystander: the raiders walked past it, took the wagon and went on to burn the village.',
       'The caravan line in the battle panel says plainly how it goes: how long to hold, a red warning while raiders are taking the wagon, and that it is lost when it is.',
       'Stalls of about a second, again and again, are gone: every building put up, and every tree felled by raiders or a marching army, had the game work out its paths to the other villages the whole way again. Now only the stretch through your village is redone, and not during a battle.',

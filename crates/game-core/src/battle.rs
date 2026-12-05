@@ -1319,10 +1319,30 @@ impl World {
         let wagon = b.objective.filter(|o| o.kind == raid_objective::Kind::Caravan && !o.lost && !b.bought).map(|o| (o.x, o.y));
         let near_foe = |d: &march::Det| foes.iter().any(|f| (f.0 - d.x).powi(2) + (f.1 - d.y).powi(2) <= JOIN_REACH * JOIN_REACH);
         let at_wagon = |d: &march::Det| wagon.is_some_and(|w| hyp(w.0 - d.x, w.1 - d.y) <= raid_objective::GUARD_REACH);
-        // An army of ours standing idle where the fight is (or camped by the wagon) joins it by itself, as in the field: it is never left as a bystander the raiders walk past.
+        // An army of ours where the fight is (or by the wagon) joins it by itself, as in the field: it is never left as a bystander the raiders walk past. Of an army still on
+        // the march only the part that has got there goes in: riders or engines ahead of the soldiers, or the soldiers ahead of them. The rest goes on as an army of its own
+        // and joins in turn when it arrives (or stays out, if it never comes near).
+        let near = |x: f32, y: f32| foes.iter().any(|f| (f.0 - x).powi(2) + (f.1 - y).powi(2) <= JOIN_REACH * JOIN_REACH) || wagon.is_some_and(|w| hyp(w.0 - x, w.1 - y) <= raid_objective::GUARD_REACH);
+        let marching = |d: &march::Det| d.ally == 0 && d.atk.is_none() && !d.home && d.phase == 0 && matches!(d.state, march::S_MARCH | march::S_FELL | march::S_WAIT | march::S_BLOCKED);
+        let mut arriving: Vec<usize> = vec![];
+        for i in 0..self.dets.len() {
+            if !marching(&self.dets[i]) { continue; }
+            let head = Self::head_units(&self.dets[i]).iter().sum::<u32>() > 0;
+            let foot_near = head && near(self.dets[i].x, self.dets[i].y);
+            for gi in (0..self.dets[i].grp.len()).rev() {
+                let g = &self.dets[i].grp[gi];
+                let g_near = near(g.x, g.y);
+                if g_near || (foot_near && !g_near) {   // the riders go in, or they leave the soldiers who go in
+                    let n = self.grp_to_det(i, gi);
+                    if g_near { arriving.push(n); }
+                }
+            }
+            if foot_near { arriving.push(i); }
+        }
         let joins: Vec<(usize, bool)> = (0..self.dets.len()).filter_map(|i| {
             let d = &self.dets[i];
-            if d.state == march::S_FIGHT { return None; }
+            if d.state == march::S_FIGHT || d.units.iter().sum::<u32>() == 0 { return None; }
+            if arriving.contains(&i) { return Some((i, at_wagon(d))); }
             let idle_own = d.ally == 0 && d.state == march::S_IDLE;
             if (d.defend || idle_own) && near_foe(d) { return Some((i, idle_own && at_wagon(d))); }
             if idle_own && at_wagon(d) { return Some((i, true)); }
