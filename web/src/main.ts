@@ -30,9 +30,11 @@ import { PenPreview } from './render/pen';
 import { AnchorGhost, anchorShape, doorInWorld } from './render/anchorghost';
 import { SelectionMark } from './render/selection';
 import { connectedWalls, planUpgrade } from './multiselect';
+import { piecesAlong } from './wallbrush';
+import { WallDesigner, WALL_KIND, CROSSBOW_UNIT, garrisonReason, sentence, crossbowCost as crossbowCostOf } from './walldesign';
 import { anchorOf, relocate, BUILDINGS, RUINS, type Anchor } from './selkeep';
 import { RadiusRings } from './render/coverage';
-import { parseRadii, describe as describeRadii, uncoveredByWells, wallsOutOfReach, FX_FIRE_FULL, FX_FIRE_HALF, FX_SHOOT, type Radius } from './coverage';
+import { parseRadii, describe as describeRadii, uncoveredByWells, wallsOutOfReach, withBolts, FX_FIRE_FULL, FX_FIRE_HALF, FX_SHOOT, type Radius } from './coverage';
 import { OVER_WATER_KINDS } from './render/ringheight';
 import { buildShowroom } from './render/showroom';
 import { settings, onSettings, pixelRatio, wantAntialias, setSettings, playerChoseSettings, type Settings } from './settings';
@@ -107,7 +109,7 @@ import { studyLock, ARMY_STUDIES, type Study } from './research';
 import { compassWord } from './ui/compass';
 const GOLD = 8;   // the gold store (catalog GD)
 const IRON = 6;   // iron ingots (catalog IR)
-import { bribeOffer, bribeToast, bribeRefusal, BRIBE_CONSEQUENCE } from './bribe';
+import { bribeOffer, bribeToast, bribeRefusal } from './bribe';
 import { roleOf, actionsFor, foeFocus, foeTarget, foeCentroid, edgeArrow, shouldAutoJump, foeNear, sallyUnits, newlyLent, drawnUp, isLent, DB_UP, DB_MANUAL_DOWN } from './defence';
 import { arrivalTime, crossingSummary, marchDestination, FIRST_STANCE, objectiveName, orderPins, parseRaidObjective, type BattlePin, type RaidObjective } from './battlefield';
 import { Identity, Room, tagOf, type Cmd, type Signed, type Hello } from './net/p2p';
@@ -1825,7 +1827,7 @@ async function startGame(name: string, username: string, pve = false) {
   terrain = new Terrain(seedBig, land);
   scene.add(terrain.mesh, terrain.water, terrain.riverWater);
   tunnels = new Tunnels(terrain, tunnels_flat(seedBig)); scene.add(tunnels.group);
-  rig = new CameraRig(ui.canvas, terrain, e => touchPreviewHit(e) || selectedKind === PAINT_TOOL || (selectedKind !== null && !!PEN_SPACING[selectedKind] && penShape !== 'path'));
+  rig = new CameraRig(ui.canvas, terrain, e => touchPreviewHit(e) || selectedKind === PAINT_TOOL || wallBrush() !== null || (selectedKind !== null && !!PEN_SPACING[selectedKind] && penShape !== 'path'));
   post = new PostChain(renderer, scene, rig.cam, wantAntialias(devicePixelRatio) ? 4 : 0);   // image effects (render/post.ts): off until the settings switch them on
   ui.progress(38, 'Planting the forests…'); await nextFrame();
   const treeRows = trees_in_row_count(-HALF, HALF);
@@ -2319,7 +2321,7 @@ function battleBanner() {
       const briefing = objective
         ? `<small class="raid-goal">${objectiveName(objective)} · ${objective.kind === 'gate' ? 'Keep it standing until the raiders break.' : 'Keep soldiers near the wagon until it can leave.'} Click to locate it.</small>`
         : '<small>Muster troops and man your towers.</small>';
-      ui.battle(`${icon('attack', 18, { mono: true })} Raiders approaching<small>${esc(text)}${paused ? ' Countdown paused.' : ''}</small>${briefing}`,
+      ui.battle(`${icon('attack', 16, { mono: true })} Raiders approaching<small>${esc(text)}${paused ? ' Countdown paused.' : ''}</small>${briefing}`,
         () => rig.focus(objective?.x ?? f.x, objective?.z ?? f.z, 65), mine ? { greed: w.bribe_greed() } : undefined);
       const actions: Parameters<UI['battleControls']>[0] = [];
       if (preparing) {
@@ -2342,7 +2344,7 @@ function battleBanner() {
     setBattlefield(canOrder ? orderPins(w.battle_order_points(mine ? 0 : myTag())) : [], objective, ang);
     const attacker = tag === 0 ? 'Bandits' : (tag === myTag() ? 'Your army' : rivalName(tag));
     const text = lair ? `Your army fights in the lair. March it away to break off.`
-      : role === 'defend' ? `${attacker} attack${tag === 0 ? '' : 's'} from the ${dir}. You defend.`
+      : role === 'defend' ? `${attacker} attack${tag === 0 ? '' : 's'} from the ${dir}.`
       : role === 'attack' ? `Your army attacks from the ${dir}. You are the attacker.` : `${attacker} attack${tag === 0 ? '' : 's'} from the ${dir}. You are watching.`;
     const armies = fieldArmiesFree(), standing = w.battle_standing().reduce((x: number, y: number) => x + y, 0);
     const acts: { label: string; title: string; run: () => void; icon?: string; disabled?: boolean }[] = [];
@@ -2355,7 +2357,6 @@ function battleBanner() {
     }
     const greed = role === 'defend' && !lair && tag === 0 ? w.bribe_greed() : undefined;
     const offer = greed !== undefined && replay?.target !== v ? bribeOffer(w.bribe_price(), w.stocks()[GOLD], greed) : undefined;
-    const bribeLine = offer?.show ? `<small class="bribe">The raiders will turn back for coin before the first blow. ${esc(offer.disabled ? offer.reason : BRIBE_CONSEQUENCE)}</small>` : '';
     const deployment = w.battle_deploy_remaining();
     const objectiveLine = objective ? `<small class="raid-goal">${objectiveName(objective)} · ${objective.lost
       ? 'Lost. Drive off the raiders.'
@@ -2364,8 +2365,11 @@ function battleBanner() {
         : `Clear the wagon’s escape route · Capture ${Math.round(objective.capture * 100)}%`}</small>` : '';
     const elapsed = (deployment > 0 ? `Forming up · ${Math.ceil(deployment)}s` : `${Math.round(w.battle_time())}s`)
       + (speed > 1 && role !== 'watch' ? ' · Normal speed during battle' : '');
-    ui.battle(`${icon('attack', 18, { mono: true })} ${lair ? 'Battle at the lair' : `Battle at ${who}`}<small>${text}</small>${strip}${objectiveLine}${bribeLine}<small>${lair ? 'Your army' : 'Defenders'} ${d} · ${lair ? 'The lair' : 'Attackers'} ${a} · ${elapsed} · click to look at the ${lair ? 'fight' : 'attackers'}${role === 'defend' && !lair ? ' · right-click the raiders with an army selected to send it' : ''}</small>`,
-      () => lookAtAttackers(v), greed === undefined ? undefined : { greed, offer, pay: doBribe });
+    // One headline (where, the tally, the clock) and one line of what is going on: the how-to lives in the tooltip, not on the screen.
+    const tally = `<span class="btally" title="${lair ? 'Your army' : 'Defenders'} ${d} · ${lair ? 'The lair' : 'Attackers'} ${a}"><b class="us">${d}</b> vs <b class="them">${a}</b> · ${elapsed}</span>`;
+    ui.battle(`${icon('attack', 16, { mono: true })} ${lair ? 'Battle at the lair' : `Battle at ${who}`} ${tally}<small>${text}</small>${strip}${objectiveLine}`,
+      () => lookAtAttackers(v), greed === undefined ? undefined : { greed, offer, pay: doBribe },
+      `Click to look at the ${lair ? 'fight' : 'attackers'}${role === 'defend' && !lair ? '. Right-click the raiders with an army selected to send it.' : ''}`);
     if (battleViewAvailable && !cmdScreen?.active) acts.unshift({ icon: 'army', label: 'Battle view', title: 'Open the army roster and battle orders', run: toggleBattleView });
     if (cmdScreen?.active) cmdScreen.update(w.battle_roster(), role === 'attack' ? 1 : 0, { mine: role === 'attack' || lair ? 'Your army' : 'Defenders', theirs: esc(lair ? 'The lair' : role === 'attack' ? who : attacker) });
     const cb = canOrder ? coBattle() : null;
@@ -2389,6 +2393,7 @@ function openGarrisons(w: World, target: { x: number; z: number }) {
   const towers: { idx: number; slots: number; occupied: number; distance: number }[] = [];
   for (let i = 0; i < buildings.length; i += STRIDE) {
     const idx = i / STRIDE, occupied = garrison[idx], slots = w.garrison_cap(idx) - occupied;
+    if (buildings[i] === WALL_KIND) continue;   // (a wall piece takes crossbowmen, who cost iron and tools: only the player posts them)
     if (slots > 0) towers.push({ idx, slots, occupied, distance: (buildings[i + 2] - target.x) ** 2 + (buildings[i + 3] - target.z) ** 2 });
   }
   return towers.sort((a, b) => a.distance - b.distance || a.idx - b.idx);
@@ -2983,6 +2988,11 @@ function showUpgradeOutline(on: boolean) {
 // --- Coverage: how far wells, builders' yards and towers reach. Every number comes from the core (`effect_radii`, radii.rs); nothing here repeats one. ---
 const K_WELL = 16, K_TOWER = 3, K_KEEP = 26, K_YARD = 20, WALL_KINDS: ReadonlySet<number> = new Set([2, 22]), NO_FIRE_CHECK: ReadonlySet<number> = new Set([2, 21, 22, 23, 37, 38, 44]);
 const radiiCache = new Map<number, Radius[]>();
+/** Building `i`'s radii as they stand: a stone wall piece with crossbowmen on it adds their reach. */
+function radiiAt(i: number): Radius[] {
+  const w = lv.world, f = w.buildings_flat(), o = i * STRIDE, kind = f[o], tier = f[o + 1], base = radiiOf(kind, tier);
+  return kind === WALL_KIND ? withBolts(base, w.garrison_flat()[i] ?? 0, units[CROSSBOW_UNIT].range, units[1].range) : base;
+}
 const radiiOf = (kind: number, tier: number): Radius[] => { const key = kind * 8 + Math.min(tier, 7); let r = radiiCache.get(key); if (!r) { r = parseRadii(effect_radii(kind, tier)); radiiCache.set(key, r); } return r; };
 let covOn = false, covB: number | null = null, covG: { x: number; z: number } | null = null;
 let covFocus!: RadiusRings, covAll!: RadiusRings; const covTints: SelectionMark[] = [], COV_TINT_MAX = 120;
@@ -3008,7 +3018,7 @@ function covRefocus() {
     for (const i of covB === selectedIdx ? [selectedIdx] : [selectedIdx, covB]) {
       if (i === null || i >= n) continue;
       const o = i * STRIDE, kind = f[o], tier = f[o + 1];
-      show(f[o + 2], f[o + 3], radiiOf(kind, tier), (kind === K_TOWER || kind === K_KEEP) && gar[i] === 0 ? ' · no archers inside yet' : '');
+      show(f[o + 2], f[o + 3], radiiAt(i), (kind === K_TOWER || kind === K_KEEP) && gar[i] === 0 ? ' · no archers inside yet' : '');
     }
   }
   covFocus.end();
@@ -3054,8 +3064,8 @@ function updateCovLabels() {
   }
 }
 /** The radii of a building as lines with icons, for its panel. */
-function reachHtml(kind: number, tier: number): string {
-  const lines = describeRadii(radiiOf(kind, tier)); if (!lines.length) return '';
+function reachHtml(kind: number, tier: number, idx: number | null = null): string {
+  const lines = describeRadii(idx === null ? radiiOf(kind, tier) : radiiAt(idx)); if (!lines.length) return '';
   return `<div><h3>Reach</h3>${lines.map(l => `<div class="reach">${icon(l.icon as IconName, 16)} ${esc(l.text)}</div>`).join('')}<small class="muted">Drawn on the ground while it is selected or pointed at; ${keyNames('coverage')} shows every well and tower at once.</small></div>`;
 }
 // --- Hovering a resource's rate in the top bar: ring every building that makes (+) or uses (-) it ---
@@ -3147,7 +3157,20 @@ function selectWallRun(i: number) {
   ui.toast(`${run.length} connected wall pieces selected.`, 'info');
 }
 /** The side pane for a group: how many, what they are, what upgrading them all costs, and who cannot be upgraded. */
-const WALL_KIND = 2, RAMPART_OPT = 4;
+const RAMPART_OPT = 4;
+/** Why a garrison could not be changed, for a tower (archers) or a wall piece (crossbowmen), as a sentence. */
+const garrisonError = (code: number, wall: boolean) => sentence(garrisonReason(code, wall, c => PLACE_ERRORS[c]));
+/** What arming `n` archers with crossbows costs, as [resource, amount] pairs. */
+const crossbowCost = (n: number) => crossbowCostOf(units[CROSSBOW_UNIT].cost, n);
+/** A wall piece's crossbowmen: how many stand on it, room for more, and the buttons (a timber wall only says how to get them). */
+function crossbowHtml(w: World, idx: number, tier: number, stocks: number[]): string {
+  if (tier < 2) return `<div><h3>Crossbowmen</h3><p class="muted">Upgrade this piece to a stone wall to post crossbowmen on its walk.</p></div>`;
+  const cap = w.garrison_cap(idx), cur = w.garrison_flat()[idx] ?? 0, avail = w.army()[1], one = crossbowCost(1), canArm = one.every(([r, n]) => stocks[r] >= n);
+  return `<div><h3>Crossbowmen</h3><div class="stats"><div class="stat"><b>${cur} / ${cap}</b><span>${unitIcon(CROSSBOW_UNIT, 14)} on this piece</span></div><div class="stat"><b>${avail}</b><span>archers free in the barracks</span></div></div>
+    <div class="cost">${ui.costHtml(one, stocks)} <span class="muted">a crossbow each</span></div>
+    <div class="btnrow" style="flex-wrap:wrap"><button class="pbtn" data-act="gar+" ${cur >= cap || avail < 1 || !canArm ? 'disabled' : ''}>+ Crossbowman</button><button class="pbtn" data-act="gar-" ${cur < 1 ? 'disabled' : ''}>− Crossbowman</button><button class="pbtn" data-act="garfill" ${cur >= cap || avail < 1 || !canArm ? 'disabled' : ''}>Fill</button><button class="pbtn" data-act="garempty" ${cur < 1 ? 'disabled' : ''}>Empty</button></div>
+    <p class="muted">An archer from the barracks takes a crossbow and stands on this piece's walk. Bolts are slow to load but go through mail and plate, so they are the answer to knights and armoured bosses. ${cap < 5 ? 'A rampart makes room for two more.' : ''} Emptying the piece sends them back as archers and the crossbows back to the stores.</p></div>`;
+}
 /** The stone wall pieces of the group that have no rampart yet (a rampart needs a wall of the third tier or better). */
 const rampartable = (f: ArrayLike<number>) => multiSel.filter(i => f[i * STRIDE] === WALL_KIND && f[i * STRIDE + 1] >= 2 && ((lv.world.options_flat()[i] ?? 0) & (1 << RAMPART_OPT)) === 0);
 /** In a group of wall pieces: make a rampart of every stone piece at once (each one an ordinary option command). */
@@ -3163,6 +3186,37 @@ function multiRampart() {
   for (const i of rampartable(w.buildings_flat())) { if (w.set_option(i, RAMPART_OPT, true) === 0) { done++; commit({ op: 'option', idx: i, kind: RAMPART_OPT, x: 1 }); } else break; }
   if (done) { sound.upgrade(); ui.toast(`${done} wall piece${done === 1 ? '' : 's'} made into a rampart.`, 'good'); afterLocalChange(); } else { sound.error(); ui.toast('Nothing could be made into a rampart.', 'bad'); }
 }
+/** The wall tools (walldesign.ts): crossbowmen, raising a wall to stone, and the wall designer's brush. */
+const wallTools = new WallDesigner({
+  world: () => lv.world,
+  commit: c => commit(c),
+  changed: () => afterLocalChange(),
+  settled: () => { updateHud(); updateSelection(); },
+  fx: (kind, x, z, up) => placedFx(kind, x, z, up),
+  sound: s => sound[s](),
+  toast: (t, tone) => ui.toast(t, tone),
+  hint: t => { if (t) { selectKind(null); ui.hint(t, true); } else ui.hint(null); },
+  maxTier: k => defs[k].maxTier,
+  upgradeCost: (k, t) => upgrade_cost_flat(k, t),
+  optionBlock: (code, name) => optionBlockText(code, name),
+  placeError: c => PLACE_ERRORS[c],
+  nextFrame: f => requestAnimationFrame(() => f()),
+}, (n, size) => icon(n as IconName, size), () => keyNames('cancel'));
+const wallBrush = () => wallTools.brush;
+/** What one dab of the brush costs, for the tip under the pointer ('' when it costs nothing or does nothing). */
+function brushCostHtml(st: { act: string; bit?: number; on?: boolean; n?: number }, idx: number): string {
+  const w = lv.world, stocks = Array.from(w.stocks()); let cost: [number, number][] = [];
+  if (st.act === 'upgrade') cost = wallTools.raisePlan([idx]).total;
+  else if (st.act === 'garrison' && (st.n ?? 0) > (w.garrison_flat()[idx] ?? 0)) cost = crossbowCost(1);
+  else if (st.act === 'option' && st.on) { const oc = World.option_cost_for_flat(WALL_KIND, st.bit ?? 0); for (let i = 0; i < oc.length; i += 2) cost.push([oc[i], oc[i + 1]]); }
+  return cost.length ? `<div class="cost">${ui.costHtml(cost, stocks)}</div>` : '';
+}
+/** In a group with wall or gate pieces below stone: raise all of them to stone in one go (round by round, so a short stock leaves the ring evenly built). */
+function raiseHtml(stocks: number[]): string {
+  const plan = wallTools.raisePlan(multiSel), behind = plan.pieces + plan.short.length; if (!behind) return '';
+  if (!plan.steps.length) return `<div><h3>Raise the wall to stone</h3><p class="muted">${behind} piece${behind === 1 ? ' is' : 's are'} still of wood, but the stock cannot pay for the next tier of even one.</p></div>`;
+  return `<div><h3>Raise the wall to stone</h3><p class="muted">${plan.pieces} of ${behind} timber piece${behind === 1 ? '' : 's'} become stone (${plan.steps.length} upgrade${plan.steps.length === 1 ? '' : 's'}).${plan.short.length ? ` ${plan.short.length} stop short: the stock runs out.` : ''}</p><div class="cost">${ui.costHtml(plan.total, stocks)}</div></div><button class="pbtn primary" data-act="multi:raise">Raise ${plan.pieces} to stone</button>`;
+}
 function multiPane() {
   const w = lv.world, f = w.buildings_flat(), stocks = Array.from(w.stocks());
   multiSel = multiSel.filter(i => i * STRIDE < f.length);
@@ -3176,6 +3230,7 @@ function multiPane() {
   ui.setSelectedPane(`<div><div class="eyebrow">Selection</div><h2>${multiSel.length} buildings</h2><p class="muted">${names}</p></div>
     ${plan.go.length ? `<div><h3>Upgrade ${plan.go.length} of ${multiSel.length}</h3><div class="cost">${ui.costHtml(plan.total, stocks)}</div></div><button class="pbtn primary" data-act="multi:upgrade">Upgrade ${plan.go.length}</button>` : `<p><b>Nothing here can be upgraded right now.</b></p>`}
     ${notes ? `<p class="muted">${notes}</p>` : ''}
+    ${raiseHtml(stocks)}
     ${rampartHtml(f, stocks)}
     <p class="muted">${isTouchDevice() ? 'With Select more on, a tap adds or removes a building.' : 'Shift+click adds or removes a building.'}</p>
     <div class="btnrow"><button class="pbtn" data-act="deselect">Clear selection</button></div>`, '');
@@ -3331,7 +3386,7 @@ function updateSelection() {
   const health = hp[selectedIdx * 3] / hp[selectedIdx * 3 + 1], burning = hp[selectedIdx * 3 + 2] > 0;
   let html = `<div><div class="eyebrow">${CATS[d.cat].name} · Tier ${tier + 1} of ${d.maxTier + 1}</div><h2>${tierName(kind, tier)}</h2><p class="muted">${d.name}</p></div><p>${d.desc}</p>`;
   html += `<div><div class="eyebrow">${burning ? `${icon('fire', 16)} On fire!` : 'Condition'} · <b>${Math.ceil(hp[selectedIdx * 3])} / ${Math.round(hp[selectedIdx * 3 + 1])} hp</b></div><div class="bar ${health < 0.4 || burning ? 'red' : ''}"><i style="width:${Math.round(health * 100)}%"></i></div></div>`;
-  html += reachHtml(kind, tier);
+  html += reachHtml(kind, tier, selectedIdx);
   html += productionProblemsHtml(selectedIdx);
   if (kind === 15) html += realmHtml();
   if (kind === LIBRARY_KIND) html += libraryHtml(stocks);
@@ -3349,6 +3404,7 @@ function updateSelection() {
       <div class="btnrow" style="flex-wrap:wrap"><button class="pbtn" data-act="gar+" ${cur >= cap || avail < 1 ? 'disabled' : ''}>+ Archer</button><button class="pbtn" data-act="gar-" ${cur < 1 ? 'disabled' : ''}>− Archer</button><button class="pbtn" data-act="garfill" ${cur >= cap || avail < 1 ? 'disabled' : ''}>Fill</button><button class="pbtn" data-act="garempty" ${cur < 1 ? 'disabled' : ''}>Empty</button></div>
       <p class="muted">${cur === 0 ? 'The tower is empty — it only defends once you station archers in it. Train archers at a barracks.' : 'Archers fire from the walkway at the top. They come from the barracks and go back when you empty the tower.'}</p></div>`;
   }
+  if (kind === WALL_KIND) html += crossbowHtml(w, selectedIdx, tier, stocks);
   if (kind === 28) { const mg = w.market_goods(); if (mg.length) html += ui.marketHtml(mg, stocks, Number(w.tick()), DAY_TICKS, w.storage_limit()); }
   if (kind === 38) { const sp = w.bridge_spans_flat(); for (let i = 0; i + 9 < sp.length; i += 10) if (sp[i] === selectedIdx) html += `<p class="muted">${sp[i + 4].toFixed(0)} units long. A footbridge spans up to 14 units of water, a timber bridge 22, a stone bridge 34 and a great bridge 50. Supports stand in the middle wherever the water is wide.</p>`; }
   if (kind === 23) {
@@ -3405,7 +3461,10 @@ ${perDayHtml(d, tier, recipe, Array.from(w.work_pace(selectedIdx)))}`;
   if (kind === 19) html += rallyHtml(0);
   if (kind === 15 && tier >= 3) html += rallyHtml(1);
   if (kind === 19) html += `<p class="muted">Tier ${tier + 1}: ${['spearmen and archers', '+ swordsmen', '+ knights', '+ catapults'][tier]}. Open the Army tab to recruit.</p>`;
-  if (kind === 2 || kind === 21 || kind === 22) html += `<div class="btnrow"><button class="pbtn" data-act="selwalls">Select connected walls</button></div>`;
+  if (kind === 2 || kind === 21 || kind === 22) {
+    const run = kind === 21 ? [] : connectedWalls(f, selectedIdx), low = run.length ? wallTools.raisePlan(run) : null;
+    html += `<div class="btnrow"><button class="pbtn" data-act="selwalls">Select connected walls</button>${kind !== 21 ? '<button class="pbtn" data-act="wallbrush" title="Paint stairs, ramparts, crossbowmen and more straight onto the wall">Wall designer</button>' : ''}${low && low.steps.length ? `<button class="pbtn" data-act="raisewall" title="${low.pieces} timber piece${low.pieces === 1 ? '' : 's'} of this wall become stone">Raise the whole wall to stone</button>` : ''}</div>`;
+  }
   if (kind === 37) { html += roadPanelHtml(selectedIdx, tier, stocks) + (repairHtml ? `<div class="actbar">${repairHtml}</div>` : ''); ui.setSelectedPane(html, demolitionTip(w, selectedIdx)); return; }
   if (d.cycle && (w.road_access_flat()[selectedIdx] ?? 1) === 0) html += `<p class="muted road-warn">${icon('road', 16)} No road to the castle: this workplace works at half pace. Lay a road from its ring to the castle.</p>`;
   if (tier < defs[kind].maxTier) {
@@ -3629,6 +3688,9 @@ function onAct(a: string) {
   }
   if (a === 'multi:upgrade') { multiUpgrade(); return; }
   if (a === 'multi:rampart') { multiRampart(); return; }
+  if (a === 'multi:raise') { wallTools.raise(multiSel); return; }
+  if (a === 'wallbrush') { wallTools.open(); return; }
+  if (a === 'raisewall') { const at = selectedIdx; if (at !== null) wallTools.raise(wallTools.wallOf(at)); return; }   // (the selection stays as it is)
   if (a.startsWith('research:')) { doResearch(Number(a.slice(9))); return; }
   if (a === 'roads:castle') { selectBuilding(0); return; }
   if (a.startsWith('roads:up:')) {
@@ -3659,10 +3721,12 @@ function onAct(a: string) {
   if (a === 'diplomacy') { ui.setTab('army'); document.getElementById('attack-box')?.scrollIntoView({ block: 'start' }); return; }
   if (a === 'gar+' || a === 'gar-' || a === 'garfill' || a === 'garempty') {
     const cap = lv.world.garrison_cap(selectedIdx), cur = lv.world.garrison_flat()[selectedIdx] ?? 0, avail = lv.world.army()[1];
-    const want = a === 'gar+' ? cur + 1 : a === 'gar-' ? Math.max(0, cur - 1) : a === 'garempty' ? 0 : Math.min(cap, cur + avail);
+    const wall = lv.world.buildings_flat()[selectedIdx * STRIDE] === WALL_KIND, stocks = lv.world.stocks();
+    const arms = wall ? Math.min(...crossbowCost(1).map(([r, n]) => Math.floor(stocks[r] / n))) : Infinity;   // (on a wall each newcomer needs a crossbow)
+    const want = a === 'gar+' ? cur + 1 : a === 'gar-' ? Math.max(0, cur - 1) : a === 'garempty' ? 0 : Math.min(cap, cur + avail, cur + arms);
     const code = lv.world.garrison_set(selectedIdx, want);
     if (code === 0) { commit({ op: 'garrison', idx: selectedIdx, kind: want }); sound.click(); afterLocalChange(); updateHud(); }
-    else ui.toast(code === -2 ? 'There are no more archers in the barracks. Train some first.' : code === -3 ? 'The tower is full.' : PLACE_ERRORS[-100 + code] ?? 'Cannot do that now.', 'bad');
+    else ui.toast(garrisonError(code, lv.world.buildings_flat()[selectedIdx * STRIDE] === WALL_KIND), 'bad');
     return;
   }
   if (a === 'repair') {
@@ -3750,6 +3814,7 @@ function openContext(e: PointerEvent) {
     if (hurt) items.push({ label: 'Repair', run: () => { selectBuilding(idx); onAct('repair'); } });
     if (kind === 22 && tier >= 2) items.push({ label: f[o + 6] === 5 ? 'Open the gate' : 'Close the gate', run: () => { selectBuilding(idx); onAct('gate'); } });
     if (kind === 23) items.push({ label: drawnUp(f[o + 6], lv.world.battle_active()) ? 'Lower the drawbridge' : 'Raise the drawbridge', run: () => { selectBuilding(idx); onAct('bridge'); } });
+    if (kind === 2 && tier >= 2) items.push({ label: 'Fill with crossbowmen', run: () => { selectBuilding(idx); onAct('garfill'); } });
     if (kind === 3 || kind === 26) items.push({ label: 'Fill with archers', run: () => { selectBuilding(idx); onAct('garfill'); } }, { label: 'Empty the tower', run: () => { selectBuilding(idx); onAct('garempty'); } });
     if (kind === 15 || kind === 49) items.push({ label: 'Diplomacy…', run: () => onAct('diplomacy') });
     if (kind !== 15) items.push('-', { label: 'Demolish', tip: demolitionTip(lv.world, idx), run: () => { selectBuilding(idx); onAct('demolish'); } });
@@ -4268,7 +4333,7 @@ function bindInput() {
   document.getElementById('touch-finish')!.onclick = () => { if (!finishStroke()) ui.hint('Tap at least two points to finish the path.', true); };
   document.getElementById('touch-undo')!.onclick = undoStroke;
   document.getElementById('touch-cancel')!.onclick = () => selectKind(null);
-  const dropStroke = () => { down = null; penStart = null; paintTool.cancel(); if (penShape !== 'path') penPreview.clear(); ui.selBox(null); };
+  const dropStroke = () => { down = null; penStart = null; wallTools.end(); paintTool.cancel(); if (penShape !== 'path') penPreview.clear(); ui.selBox(null); };
   const cancelPointer = (e: PointerEvent) => { if (press?.id === e.pointerId) cancelPress(); if (down?.id === e.pointerId) dropStroke(); if (touchLine === e.pointerId) endTouchLine(e, false); };
   cv.addEventListener('pointercancel', cancelPointer); cv.addEventListener('lostpointercapture', cancelPointer);
   cv.addEventListener('pointerleave', cancelMarchPreview);
@@ -4280,9 +4345,14 @@ function bindInput() {
     if (e.button === 2 && !fingerLike(e) && coCtl.wantsRight()) { coCtl.rightDown(terrain.pick(pointerRay(e).ray), e.clientX, e.clientY); dropStroke(); try { cv.setPointerCapture(e.pointerId); } catch { /* not capturable */ } return; }   // companies selected: a right-drag draws their line
     if (e.button !== 0) { dropStroke(); return; }   // any other button (the right one turns the camera) abandons a selection or pen stroke: it must never carry on under a camera drag
     down = { x: e.clientX, y: e.clientY, id: e.pointerId, at: performance.now() };
-    if (fingerLike(e) && selectedKind === null && !pendingBattleOrder && !movingTouchPreview) startPress(e);
+    if (fingerLike(e) && selectedKind === null && !pendingBattleOrder && !movingTouchPreview && !wallBrush()) startPress(e);   // (with the wall designer open a press paints: no long-press menu)
     try { cv.setPointerCapture(e.pointerId); } catch { /* not capturable */ }
     if (selectedKind === PAINT_TOOL && !e.shiftKey) { paintTool.down(e); return; }
+    if (wallBrush() && selectedKind === null && !pendingBattleOrder) {   // the wall designer: a stroke starts on the piece under the pointer
+      const h = terrain.pick(pointerRay(e).ray), at = pickBuilding(pointerRay(e));
+      wallTools.begin(h?.x ?? null, h?.z ?? null, at, e.shiftKey);
+      return;
+    }
     if (!e.shiftKey && selectedKind !== null && PEN_SPACING[selectedKind] && penShape !== 'path') { const h = terrain.pick(pointerRay(e).ray); penStart = h ? { x: h.x, z: h.z } : null; }
   });
   cv.addEventListener('pointermove', e => {
@@ -4294,6 +4364,11 @@ function bindInput() {
     if (fingerLike(e) && rig.touchConsumed) { if (down) dropStroke(); return; }
     if (movingTouchPreview && down && fingerLike(e)) { previewTouchPlacement(e); return; }
     if (e.buttons & 2 && !fingerLike(e) && coCtl.wantsRight()) { coCtl.rightMove(terrain.pick(pointerRay(e).ray), e.clientX, e.clientY); return; }
+    if (wallTools.painting && (e.buttons & 1)) {   // dragging the wall brush (a mouse, or one finger: the camera leaves a one-finger drag to the brush): every piece passed over since the last move
+      const h = terrain.pick(pointerRay(e).ray);
+      if (h) wallTools.drag(h.x, h.z, (x0, z0, x1, z1) => piecesAlong(lv.world.buildings_flat(), x0, z0, x1, z1));
+      return;
+    }
     if (!fingerLike(e) && down && e.buttons === 1 && selectedKind === null && !e.shiftKey && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6) ui.selBox({ x0: down.x, y0: down.y, x1: e.clientX, y1: e.clientY });
     if (pendingBattleOrder) { cv.style.cursor = 'crosshair'; return; }
     if (selectedKind === PAINT_TOOL) { if (paintTool.dragging && (e.buttons & 1)) paintTool.move(e); else paintTool.hover(e); return; }
@@ -4319,6 +4394,11 @@ function bindInput() {
       const campInfo = armyId !== null ? campText(armyId) : null;
       if (armyId !== null && campInfo) { ui.tip(`<b>Camp of Army ${armyId}</b><small>${campInfo} · click to select the army</small>`, e.clientX, e.clientY); cv.style.cursor = 'pointer'; }
       else if (armyId !== null) { const u = detUnits(armyId), n = u ? u.reduce((a, b) => a + b, 0) : 0; ui.tip(`<b>Army ${armyId}</b><small>${n} soldiers · click to select · Shift+click adds · double-click selects every army in view</small>`, e.clientX, e.clientY); cv.style.cursor = 'pointer'; }
+      else if (idx !== null && wallBrush()) {   // the wall designer: what the brush would do to the piece under the pointer
+        const w = lv.world, f = w.buildings_flat(), b = wallBrush()!, st = wallTools.preview(idx, e.shiftKey)!;
+        ui.tip(`<b>${b.name}</b><small>${tierName(f[idx * 10], f[idx * 10 + 1])} · ${st.act === 'skip' ? st.why : e.shiftKey ? 'click to take it away' : st.act === 'upgrade' ? `click to raise to stone (${st.times} upgrade${st.times === 1 ? '' : 's'})` : st.act === 'garrison' ? `click to post a crossbowman (${w.garrison_flat()[idx] ?? 0} of ${w.garrison_cap(idx)})` : 'click to add'}</small>${e.shiftKey ? '' : brushCostHtml(st, idx)}`, e.clientX, e.clientY);
+        cv.style.cursor = st.act === 'skip' ? 'not-allowed' : 'crosshair';
+      }
       else if (idx !== null) { const f = lv.world.buildings_flat(), o = idx * 10; ui.tip(`<b>${tierName(f[o], f[o + 1])}</b><small>${defs[f[o]].name} · ${STATUS[f[o + 6]]}</small>`, e.clientX, e.clientY); cv.style.cursor = 'pointer'; }
       else if (hit) { const f = hit.r.village.world.buildings_flat(), o = hit.i * 10; ui.tip(`<b>${esc(hit.r.name)}: ${tierName(f[o], f[o + 1])}</b><small>${defs[f[o]].name} · click to open the Army tab</small>`, e.clientX, e.clientY); cv.style.cursor = 'pointer'; }
       else { const place = placeUnder(r); if (place) { ui.tip(placeTip(place), e.clientX, e.clientY); cv.style.cursor = 'pointer'; } else { ui.tip(null); cv.style.cursor = multiDets.length ? 'crosshair' : 'default'; } }   // with armies selected the ground is where they are sent
@@ -4333,6 +4413,7 @@ function bindInput() {
     if (touch && rig.touchConsumed) { dropStroke(); return; }
     const d0 = down, moved = Math.hypot(e.clientX - down.x, e.clientY - down.y); down = null;
     if (selectedKind === PAINT_TOOL) { paintTool.up(e); return; }
+    if (wallTools.painting) { wallTools.end(); return; }
     const tap = moved <= (touch ? TOUCH_DRAG_PIXELS : 5);
     if (touch && movingTouchPreview && !tap) { penStart = null; penPreview.clear(); showTouchTools(); return; }
     if (tap && (pendingBattleOrder || (touch && selectedKind === null && performance.now() - d0.at >= 500))) { dropStroke(); contextAction(e); return; }
@@ -4413,17 +4494,19 @@ function bindInput() {
   cv.addEventListener('pointerup', e => { if (!fingerLike(e) && e.button === 2) { if (coCtl.rightUp()) return; if (!rig.moved || coCtl.wantsRight()) contextAction(e); } });
   addEventListener('keydown', e => {
     if (ui.captureKey(e)) return;                                   // rebinding a key in the help screen
+    if (wallBrush() && (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'z' && !(e.target as HTMLElement)?.matches?.('input,textarea,select')) { e.preventDefault(); wallTools.undo(); return; }   // (the wall designer's undo: the one Ctrl shortcut the game takes)
     if (e.ctrlKey || e.metaKey || e.altKey) return;                 // browser shortcuts (Ctrl+F, Ctrl+R...) are not game commands
     if (pendingBattleOrder && !e.defaultPrevented && keys.actionOf(e) === 'cancel' && (e.target as HTMLElement)?.id === 'battle-group') { setPendingBattleOrder(null); return; }
     const target = e.target as HTMLElement;
     if (e.defaultPrevented || target?.matches?.('input,textarea,select')) return;
     if (target?.closest?.('#pane-build') && ['Tab', 'Enter', ' '].includes(e.key)) return;
     const n = digitOf(e);
+    if (n !== null && wallBrush()) { wallTools.pick(n - 1); return; }   // (with the wall designer open the digits pick its brushes)
     if (n !== null) { const kind = ui.hotkeyKind(n - 1); if (kind !== null) { ui.setTab('build'); selectKind(kind); } return; }
     switch (keys.actionOf(e)) {
       case 'penFinish': if (finishStroke()) e.preventDefault(); break;
-      case 'penUndo': if (undoStroke()) e.preventDefault(); break;
-      case 'cancel': if (pendingBattleOrder) setPendingBattleOrder(null); else if (coCtl.cancel()) { /* a company order or selection let go */ } else if (cmdScreen?.active) toggleBattleView(); else if (rig.following) rig.stopFollowing(); else if (roadPts.length) roadReset(); else if (penPath.length) penReset(); else if (selectedKind !== null) selectKind(null); else if (selectedDet !== null) selectDet(null); else selectBuilding(null); break;
+      case 'penUndo': if (wallBrush()) { wallTools.undo(); e.preventDefault(); } else if (undoStroke()) e.preventDefault(); break;
+      case 'cancel': if (pendingBattleOrder) setPendingBattleOrder(null); else if (wallTools.close()) { /* the wall designer closed */ } else if (coCtl.cancel()) { /* a company order or selection let go */ } else if (cmdScreen?.active) toggleBattleView(); else if (rig.following) rig.stopFollowing(); else if (roadPts.length) roadReset(); else if (penPath.length) penReset(); else if (selectedKind !== null) selectKind(null); else if (selectedDet !== null) selectDet(null); else selectBuilding(null); break;
       case 'rotateBuilding': rotateTool(); break;
       case 'focusBuild': if (ui.focusBuildSearch()) e.preventDefault(); break;
       case 'deposits': toggleResources(); break;
@@ -4888,7 +4971,7 @@ function debugPlace(kind: number, dx: number, dy: number, r = 0) {
   return res;
 }
 if (DEBUG_HOOKS) (window as any).__game = {
-  get worldShips() { return worldShips; }, selectDets, runShowcaseVillage, startReplay, stopReplay, get replay() { return replay; }, debugPlace, runModelVillage, selectBuilding, toggleMulti, selectWallRun, selectRuin, KIND_ICON, setSpeed, selectKind, frame, updateGhost,
+  get worldShips() { return worldShips; }, wallTools, selectDets, runShowcaseVillage, startReplay, stopReplay, get replay() { return replay; }, debugPlace, runModelVillage, selectBuilding, toggleMulti, selectWallRun, selectRuin, KIND_ICON, setSpeed, selectKind, frame, updateGhost,
   get renderer() { return renderer; }, get forest() { return forest; }, get atmo() { return atmo; }, get post() { return post; }, toggleShowroom, setSnow(v: number | null) { snowOverride = v; }, setAutumn(v: number | null) { autumnOverride = v; }, setRain(v: number | null) { rainOverride = v; }, get scene() { return scene; }, get terrain() { return terrain; }, get rig() { return rig; },
   get paintTool() { return paintTool; }, syncPaint, get grass() { return grass; }, get birds() { return birds; }, get sound() { return sound; }, hear, cloudShadows,
   get perf() { return perf; }, get world() { return lv.world; }, get lv() { return lv; }, get rivals() { return rivals; }, get wildlife() { return wildlife; }, get fx() { return fx; }, get crowd() { return crowd; }, ui, afterLocalChange, refreshTerrain,
