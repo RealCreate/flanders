@@ -6,9 +6,10 @@ export const RELEASES: Release[] = [
   {
     version: '0.10.0', date: '2026-12-03', title: 'Paint the ground, tall grass and a camera at eye height',
     added: [
-      'Crossbowmen: post archers from the barracks on stone wall pieces (two on a stone wall, three on a battlement, two more on a rampart). Each takes a crossbow (1 iron, 1 tools). They stand on the walk, and in a raid their bolts go straight through mail and plate, so they are the answer to knights and armoured bosses.',
-      'Wall designer (a stone or timber wall piece, Wall designer): paint stairs, ramparts, crossbowmen, hoardings, banners, braziers or stone straight onto the wall. Click a piece or drag along the wall; Shift takes it away again.',
-      'Raise the whole wall to stone: one button on any wall piece upgrades every timber piece of that wall to stone, round by round, so a short stock leaves the ring evenly built.',
+      'Crossbowmen: post archers from the barracks on stone wall pieces (two on a stone wall, three on a battlement, two more on a rampart). Each takes a crossbow (1 iron, 1 tools), handed back to the stores when he is taken down. They stand on the walk, wear the armour your armoury has researched, and in a raid their bolts go straight through mail and plate, so they are the answer to knights and armoured bosses.',
+      'Wall designer (a stone or timber wall piece, Wall designer): paint stairs, ramparts, crossbowmen, hoardings, banners, braziers or stone straight onto the wall. Click a piece or drag along the wall (one finger on a touch screen); Shift takes it away again, and Undo takes the last stroke back. The Stone brush only raises a piece it can afford to finish, so no piece is left half raised.',
+      'Raise the whole wall to stone: one button on any wall piece upgrades every timber piece of that wall to stone, round by round, so a short stock leaves the ring evenly built. Your selection stays as it was.',
+      'The computer\'s villages post crossbowmen on their stone walls too, once their towers are manned and while they have iron and tools to spare.',
       'In a raid the guards on your wall walks take up bows, hurry to the battlements nearest the raiders and shoot at them.',
       'Rain: now and then a shower passes, most often in spring and autumn. The sky greys over, rain streaks down, roofs and roads go dark and glossy and dry again afterwards, and you hear it.',
       'Photo mode (F9) has a light slider, to take your picture at dawn, noon, dusk or by night, and a switch for the miniature blur.',

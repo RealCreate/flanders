@@ -64,14 +64,15 @@ export function planRaise(ids: number[], flat: ArrayLike<number>, target: number
     const k = flat[i * STRIDE]; if (k !== WALL && k !== GATE) continue;
     if (flat[i * STRIDE + 1] >= goal(i)) plan.done.push(i); else tier.set(i, flat[i * STRIDE + 1]);
   }
-  for (let round = 0; round < 4; round++) {
+  for (let moved = true; moved;) {   // (round after round until no piece can go up another tier: as many rounds as the highest goal needs, whatever the tiers)
+    moved = false;
     for (const [i, t] of tier) {
       if (stuck.has(i) || t >= goal(i)) continue;
       const c = costFlat(flat[i * STRIDE], t + 1); let ok = true;
       for (let k = 0; k < c.length; k += 2) if ((left[c[k]] ?? 0) < c[k + 1]) ok = false;
       if (!ok) { stuck.add(i); continue; }
       for (let k = 0; k < c.length; k += 2) { left[c[k]] -= c[k + 1]; sum.set(c[k], (sum.get(c[k]) ?? 0) + c[k + 1]); }
-      tier.set(i, t + 1); plan.steps.push(i);
+      tier.set(i, t + 1); plan.steps.push(i); moved = true;
     }
   }
   plan.pieces = new Set(plan.steps).size;

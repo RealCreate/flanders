@@ -102,7 +102,7 @@ impl Tactics {
     }
 
     pub fn tech_for(&self, u: &Unit) -> u16 {
-        if u.boss != 0 || u.kind as usize >= NK { 0 } else { self.tech[u.side as usize] }
+        if u.boss != 0 || (u.kind as usize >= NK && u.kind != crate::military::CROSSBOW) { 0 } else { self.tech[u.side as usize] }   // (a wall's crossbowmen are the village's archers: its armour reaches them too)
     }
 
     pub fn order_for(&self, u: &Unit, tower_guard: bool) -> Order {

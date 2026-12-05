@@ -53,18 +53,20 @@ export function piecesAlong(flat: ArrayLike<number>, x0: number, z0: number, x1:
   return out.sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(p => p[1]);
 }
 
-/** The bar of brushes shown while the wall designer is on. `pick` is called with the chosen brush (or null when it is closed). */
+/** The bar of brushes shown while the wall designer is on. `pick` is called with the chosen brush (or null when it is closed), `undo` by its Undo button. */
 export class WallBrushBar {
   el: HTMLDivElement;
   current: Brush | null = null;
   private pick: (b: Brush | null) => void;
-  constructor(icon: (name: string) => string, pick: (b: Brush | null) => void) {
-    this.pick = pick;
+  private undo: () => void;
+  constructor(icon: (name: string) => string, pick: (b: Brush | null) => void, undo: () => void = () => {}) {
+    this.pick = pick; this.undo = undo;
     this.el = document.createElement('div'); this.el.id = 'wall-brush'; this.el.className = 'wall-brush'; this.el.hidden = true;
-    this.el.innerHTML = `<span class="wb-title">Wall designer</span>${BRUSHES.map(b => `<button class="pbtn tile" data-brush="${b.id}" title="${b.tip}">${icon(b.icon)}<span>${b.name}</span></button>`).join('')}<span class="wb-help">Click or drag along the wall · Shift removes · Esc closes</span><button class="pbtn" data-brush="close" title="Close the wall designer">✕</button>`;
+    this.el.innerHTML = `<span class="wb-title">Wall designer</span>${BRUSHES.map(b => `<button class="pbtn tile" data-brush="${b.id}" title="${b.tip}">${icon(b.icon)}<span>${b.name}</span></button>`).join('')}<span class="wb-help">Click or drag along the wall · Shift removes · Esc closes</span><button class="pbtn" data-brush="undo" title="Take the last stroke back (raising to stone cannot be undone)" disabled>↶ Undo</button><button class="pbtn" data-brush="close" title="Close the wall designer">✕</button>`;
     this.el.addEventListener('click', e => {
       const t = (e.target as HTMLElement).closest<HTMLElement>('[data-brush]'); if (!t) return;
       if (t.dataset.brush === 'close') { this.close(); return; }
+      if (t.dataset.brush === 'undo') { this.undo(); return; }
       this.set(BRUSHES.find(b => b.id === t.dataset.brush) ?? null);
     });
     document.body.appendChild(this.el);
@@ -77,4 +79,6 @@ export class WallBrushBar {
     this.pick(b);
   }
   close() { this.el.hidden = true; this.current = null; this.pick(null); }
+  /** Whether the Undo button can be pressed. */
+  setUndo(can: boolean) { const u = this.el.querySelector<HTMLButtonElement>('[data-brush="undo"]'); if (u) u.disabled = !can; }
 }

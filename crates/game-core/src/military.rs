@@ -4,15 +4,17 @@ use crate::catalog::*;
 pub const N_UNITS: usize = 8; // 0 spearman, 1 archer, 2 swordsman, 3 knight, 4 catapult, 5 ram, 6 militia (conscripts, not trainable), 7 crossbowman (an archer posted on a stone wall, not trainable)
 /// Kinds a village can train and send out: everything but the militia.
 pub const NK: usize = 6;
+/// An archer: trained at the barracks, shoots arrows. Posted in a tower (its garrison) or, as a `CROSSBOW`, on a stone wall.
+pub const ARCHER: u8 = 1;
 pub const RAM: u8 = 5;
 pub(crate) const SIEGE_SPACING: f32 = 4.4;
 pub const MILITIA: u8 = 6;
 /// A crossbowman: an archer from the barracks posted on a stone wall piece (its `garrison`) and re-armed with a crossbow. Never in the army counts (`NK`).
 pub const CROSSBOW: u8 = 7;
-/// What re-arming one archer with a crossbow costs when he is posted on a wall (not given back when he leaves it).
+/// What re-arming one archer with a crossbow costs when he is posted on a wall (handed back to the stores when he leaves it).
 pub const CROSSBOW_ARMS: &[(u8, i32)] = &[(IR, 1), (TL, 1)];
 /// Does this kind shoot from a distance (archers and crossbowmen)?
-pub fn is_ranged(kind: u8) -> bool { kind == 1 || kind == CROSSBOW }
+pub fn is_ranged(kind: u8) -> bool { kind == ARCHER || kind == CROSSBOW }
 
 pub struct UnitDef {
     pub name: &'static str,

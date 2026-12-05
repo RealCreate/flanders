@@ -9,7 +9,7 @@ import { Remains } from './remains';
 import { SiegeWorks } from './siegeworks';
 import { standHeight, onWater, chase } from './wading';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { wallAlong, wallSig, WALL_TOP } from './wallposts';
+import { wallAlong, wallSig, WALL_TOP, WALL_POST_GAP } from './wallposts';
 
 const S = 10;
 // where the archers stand on each tower tier: walkway height above the ground and radius of the ring they stand on (see the tower model)
@@ -128,7 +128,7 @@ export class ArmyView {
       const n = garrison[i / S] ?? 0; if (!n) continue;
       const x = buildings[i + 2], z = buildings[i + 3], tier = buildings[i + 1];
       const [ux, uz] = wallAlong(buildings, walls, i), out = Math.sign((x - hall.x) * -uz + (z - hall.z) * ux) || 1, yaw = Math.atan2(-uz * out, ux * out);
-      for (let j = 0; j < n; j++) { const o = (j - (n - 1) / 2) * 1.15; posts.push({ kind: 7, x: x + ux * o, z: z + uz * o, y: WALL_TOP[Math.min(3, tier)], yaw, row: 0, mode: 'tower' }); }
+      for (let j = 0; j < n; j++) { const o = (j - (n - 1) / 2) * WALL_POST_GAP; posts.push({ kind: 7, x: x + ux * o, z: z + uz * o, y: WALL_TOP[Math.min(3, tier)], yaw, row: 0, mode: 'tower' }); }
     }
     this.posts = posts;
     // the guard patrols a loop through the village: the outermost building in each direction, found with the village's pathfinding
@@ -428,10 +428,14 @@ export class ArmyView {
     crowd.add({ x: f.x, y: gy + f.elev * (1 - fallen(since)) - d.rot * 0.14, z: f.z, yaw: f.yaw, pose: 4, fall: fallen(since), phase: 0, scale: f.boss === 1 ? 1.5 : f.boss === 2 ? 2.4 : undefined, ...l, ...(b !== undefined ? { body: b } : {}), skin, mounted: false, tool: undefined, shield: undefined } as Draw);
   }
 
-  /** How high above the ground an archer shoots from at (x, z): up on the walkway if it stands in a tower. */
+  /** How high above the ground a shooter at (x, z) shoots from: up on the walkway if it stands in a tower, else from the height the core puts it at
+   *  (a wall walk, for archers and crossbowmen on a wall), so a bolt leaves the crossbow whatever the wall's tier. */
   shooterHeight(x: number, z: number): number {
     const tw = this.towers.find(q => (q.x - x) ** 2 + (q.z - z) ** 2 < 2.6 * 2.6);
-    return tw ? (tw.keep ? KEEP_TOP : TOWER_TOP)[tw.tier] + 1.4 : 1.5;
+    if (tw) return (tw.keep ? KEEP_TOP : TOWER_TOP)[tw.tier] + 1.4;
+    let elev = 0, d2 = 0.36;
+    for (const f of this.field) { const d = (f.tx - x) ** 2 + (f.tz - z) ** 2; if (f.alive && d < d2) { d2 = d; elev = f.telev; } }
+    return elev + 1.5;
   }
 
   /** Queue every soldier visible right now. */

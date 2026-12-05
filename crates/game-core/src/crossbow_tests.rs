@@ -16,7 +16,7 @@ fn crossbowmen_go_on_stone_walls_only_and_cost_a_crossbow_each() {
     let mut w = rich();
     let timber = put(&mut w, WALL, 1, 30.0, 30.0) as u32;
     let stone = put(&mut w, WALL, 2, 34.8, 30.0) as u32;
-    w.army[1] = 5;
+    w.army[1] = 5; w.stock[IR as usize] = 10; w.stock[TL as usize] = 10;   // (below what the stores hold, so the crossbows handed back are seen)
     assert_eq!(w.garrison_cap(timber), 0);
     assert_eq!(w.garrison_set(timber, 1), -1, "a timber wall carries nobody");
     assert_eq!(w.garrison_cap(stone), 2, "a stone piece holds two");
@@ -26,7 +26,7 @@ fn crossbowmen_go_on_stone_walls_only_and_cost_a_crossbow_each() {
     assert_eq!(w.garrison_set(stone, 3), -3, "no room for a third");
     assert_eq!(w.guards(), 2 + 2, "they count among the guards (with the hall's two)");
     assert_eq!(w.garrison_set(stone, 0), 0);
-    assert_eq!((w.army[1], w.stock[IR as usize]), (5, ir - 2), "they go back as archers; the crossbows are not refunded");
+    assert_eq!((w.army[1], w.stock[IR as usize], w.stock[TL as usize]), (5, ir, tl), "they go back as archers and hand their crossbows in: taking them down costs nothing");
     w.stock[IR as usize] = 0;
     assert_eq!(w.garrison_set(stone, 1), -6, "no iron, no crossbow");
     w.army[1] = 0; w.stock[IR as usize] = 10;
@@ -44,8 +44,10 @@ fn a_rampart_makes_room_and_takes_it_away_again() {
     assert_eq!(w.garrison_set(p, 5), 0);
     assert_eq!(w.set_option(p, RAMPART_BIT, false), 0);
     assert_eq!((w.buildings[p as usize].garrison, w.army[1]), (3, 7), "pulling the rampart down sends the two who no longer fit back to the barracks");
+    w.stock[IR as usize] = 10; let ir = w.stock[IR as usize];
     assert!(w.demolish(p));
     assert_eq!(w.army[1], 10, "pulling the wall down sends the rest home");
+    assert!(w.stock[IR as usize] >= ir + 3, "with their crossbows");
 }
 
 /// A raid of knights on a village with a stone wall between the raiders and the hall: the wall's crossbowmen (none or `n`), and how hurt the raiders are after `secs`.
@@ -105,4 +107,55 @@ fn crossbowmen_who_fall_are_gone_and_those_left_come_back() {
     assert!(w.battle.is_none(), "the raid is over");
     assert_eq!(w.buildings[p].garrison, 1, "the one who fell is gone from the wall");
     assert_eq!(w.army[1], 0, "the other is still on it");
+}
+
+#[test]
+fn on_a_bent_wall_they_line_up_along_the_wall_not_along_the_piece_s_turn() {
+    // an L: the corner piece is turned along x (rot 0), but its only neighbour lies along y. The client lines its men up towards the neighbour (`wallAlong`): so must the core.
+    let mut w = rich();
+    let (hx, hy) = (w.buildings[0].x, w.buildings[0].y);
+    let (cx, cy) = (hx + 20.0, hy);
+    let p = put(&mut w, WALL, 2, cx, cy);
+    put(&mut w, WALL, 2, cx, cy + 4.8);
+    assert_eq!(w.wall_along(p), (0.0, 1.0), "towards the neighbouring piece");
+    w.army[1] = 4;
+    assert_eq!(w.garrison_set(p as u32, 2), 0);
+    assert!(w.start_raid(0.0, &[2, 0, 0, 0, 0, 0], 0));
+    let b = w.battle.as_ref().unwrap();
+    let men: Vec<&Unit> = b.units.iter().filter(|u| u.kind == CROSSBOW && (u.hx, u.hy) == (cx, cy)).collect();
+    assert_eq!(men.len(), 2);
+    for u in &men { assert!((u.x - cx).abs() < 1e-4 && (u.y - cy).abs() > 0.3 && u.elev == wall_walk_height(2), "on the wall line, up on the walk: ({}, {})", u.x - cx, u.y - cy); }
+    let gap = (men[0].y - men[1].y).abs();
+    assert!((gap - crate::battle::WALL_POST_GAP).abs() < 1e-4, "spaced as the client draws them");
+}
+
+#[test]
+fn crossbowmen_wear_the_village_s_armour_but_never_light_their_bolts() {
+    let mut w = rich();
+    let (hx, hy) = (w.buildings[0].x, w.buildings[0].y);
+    let p = put(&mut w, WALL, 2, hx + 20.0, hy);
+    w.army[1] = 2;
+    assert_eq!(w.garrison_set(p as u32, 1), 0);
+    assert!(w.start_raid(0.0, &[1, 0, 0, 0, 0, 0], 0));
+    let b = w.battle.as_mut().unwrap();
+    b.tactics.tech[0] = tactics::MAIL_ARMOR | tactics::FIRE_ARROWS;
+    let c = b.units.iter().find(|u| u.kind == CROSSBOW).unwrap().clone();
+    assert_eq!(b.tactics.tech_for(&c) & tactics::MAIL_ARMOR, tactics::MAIL_ARMOR, "the armoury's mail reaches the wall's crossbowmen");
+    let militia = Unit::new(0, MILITIA, 0.0, 0.0, 0.0);
+    assert_eq!(b.tactics.tech_for(&militia), 0, "the conscripts still fight in their own clothes");
+}
+
+#[test]
+fn the_ai_mans_its_stone_walls_once_its_towers_are_full() {
+    let mut w = rich();
+    let (hx, hy) = (w.buildings[0].x, w.buildings[0].y);
+    put(&mut w, BARRACKS, 0, hx - 20.0, hy);
+    let p = put(&mut w, WALL, 2, hx + 20.0, hy);
+    w.army[1] = 6;
+    let mut ai = crate::ai::Ai::new(1337, 0, 0, 7);
+    ai.military(&mut w);
+    assert_eq!(w.buildings[p].garrison, 1, "no tower to man: a crossbowman goes up on the wall");
+    w.stock[IR as usize] = 2;
+    ai.military(&mut w);
+    assert_eq!(w.buildings[p].garrison, 1, "but not with the last of the iron");
 }

@@ -66,8 +66,28 @@ pub const RAM_VS_GATE: f32 = 4.0;
 pub const RAM_VS_WALL: f32 = 0.9;
 pub const RAM_VS_OTHER: f32 = 0.5;
 
-/// How high the walk of a wall or gate of this tier is above the ground (where its defenders stand).
-pub(crate) fn wall_walk_height(tier: u8) -> f32 { [0.0, 3.0, 3.8, 5.05][tier.min(3) as usize] }
+/// How high the walk of a wall or gate of this tier is above the ground (where its defenders stand). The client draws the walk at the same heights
+/// (`WALL_TOP` in web/src/render/wallposts.ts; web/tests/wallbrush.test.mjs keeps the two equal), so a defender stands on the stone and not above it.
+pub(crate) fn wall_walk_height(tier: u8) -> f32 { [0.0, 3.0, 3.8, 4.4][tier.min(3) as usize] }
+
+/// How far apart the crossbowmen posted on one wall piece stand along it (the client draws them the same: `WALL_POST_GAP` in web/src/render/wallposts.ts).
+pub(crate) const WALL_POST_GAP: f32 = 0.7;
+
+impl World {
+    /// The unit direction wall piece `k` runs in: towards its nearest neighbouring wall or gate piece (within 7), else its own turn. The client's `wallAlong`
+    /// (web/src/render/wallposts.ts) is the same rule, so a crossbowman stands in battle where he stood in peace, on a bent wall too.
+    pub(crate) fn wall_along(&self, k: usize) -> (f32, f32) {
+        let b = &self.buildings[k];
+        let (mut best, mut dx, mut dy) = (7.0f32 * 7.0, 0.0f32, 0.0f32);
+        for (j, o) in self.buildings.iter().enumerate() {
+            if j == k || !matches!(o.kind, WALL | GATE) { continue; }
+            let (ex, ey) = (o.x - b.x, o.y - b.y); let d = ex * ex + ey * ey;
+            if d > 0.01 && d < best { best = d; dx = ex; dy = ey; }
+        }
+        if dx != 0.0 || dy != 0.0 { let l = (dx * dx + dy * dy).sqrt(); return (dx / l, dy / l); }
+        let a = b.rot as f32 * std::f32::consts::FRAC_PI_4; (a.cos(), -a.sin())
+    }
+}
 
 /// Stone walls and gatehouse doors: infantry cannot hurt them (catapults can). Timber walls (tier 1 or less) and fences give way to anyone with a weapon.
 pub fn is_stone(kind: u8, tier: u8) -> bool { matches!(kind, WALL | GATE) && tier >= 2 }
@@ -274,11 +294,11 @@ impl World {
             for i in 0..n { let a = i as f32 * 1.4; let mut u = Unit::new(0, kind, gx + a.cos(), gy + a.sin(), 0.0); u.hx = gx; u.hy = gy; u.charge = false; units.push(u); }
         }
         // the crossbowmen posted on stone wall pieces stand on its walk from the first moment, spread along the piece (their post is the piece itself: see `wall_post`)
-        for b in self.buildings.iter().filter(|b| b.kind == WALL && b.tier >= 2 && b.garrison > 0 && b.hp > 0.0) {
-            let along = (b.rot as f32) * std::f32::consts::FRAC_PI_4;
+        for (k, b) in self.buildings.iter().enumerate().filter(|(_, b)| b.kind == WALL && b.tier >= 2 && b.garrison > 0 && b.hp > 0.0) {
+            let (ux, uy) = self.wall_along(k);
             for i in 0..b.garrison as u32 {
-                let off = (i as f32 - (b.garrison as f32 - 1.0) / 2.0) * 0.7;   // (at most 1.4 from the middle: within the 1.8 a soldier on a walk keeps his height)
-                let mut u = Unit::new(0, CROSSBOW, b.x + along.cos() * off, b.y - along.sin() * off, 0.0);
+                let off = (i as f32 - (b.garrison as f32 - 1.0) / 2.0) * WALL_POST_GAP;   // (at most 1.4 from the middle: within the 1.8 a soldier on a walk keeps his height)
+                let mut u = Unit::new(0, CROSSBOW, b.x + ux * off, b.y + uy * off, 0.0);
                 u.hx = b.x; u.hy = b.y; u.charge = false; u.held = true; u.pelev = wall_walk_height(b.tier); u.elev = u.pelev;
                 units.push(u);
             }
@@ -299,7 +319,7 @@ impl World {
                 let high: Vec<(f32, f32, f32, f32)> = posts.iter().copied().filter(|p| p.3 > 0.0).collect();
                 let (mut ka, mut ko) = (0usize, 0usize);
                 for u in units.iter_mut().filter(|u| u.side == 0 && (u.from_army || u.kind == MILITIA) && u.kind != 4) {
-                    let archer = u.kind == 1;
+                    let archer = is_ranged(u.kind);
                     let (p, k) = if archer && !high.is_empty() { let k = ka; ka += 1; (high[k % high.len()], k) } else { let k = ko; ko += 1; (posts[k % posts.len()], k) };
                     let p = if u.kind == 3 { (p.0, p.1, p.2, 0.0) } else { p };   // (a horseman cannot ride up onto a wall walk: he holds the ground behind it)
                     let a = k as f32 * 2.4 + 0.5; let ring = 1.0 + (k / posts.len().max(1)) as f32 * 0.5;
@@ -554,7 +574,7 @@ impl World {
         let bars: Vec<(usize, f32, f32, f32, u8)> = self.buildings.iter().enumerate().filter(|(_, x)| x.hp > 0.0 && matches!(x.kind, WALL | FENCE | GATE)).map(|(k, x)| (k, x.x, x.y, if x.kind == FENCE { 1.9 } else { 2.6 }, x.kind)).collect();
         let wet: Vec<(f32, f32, f32)> = self.buildings.iter().filter(|x| matches!(x.kind, MOAT | RIVER)).map(|x| (x.x, x.y, if x.kind == MOAT { MOAT_FLOOR * moat_scale(x) + 0.5 } else { RIVER_FLOOR + 0.5 })).collect();
         let mut want: Vec<u32> = vec![];   // the drawbridges our soldiers are waiting for
-        let tower_guards: Vec<bool> = b.units.iter().map(|u| u.side == 0 && !u.from_army && u.det == 0 && ((u.kind == 1 && self.buildings.iter().any(|t| {
+        let tower_guards: Vec<bool> = b.units.iter().map(|u| u.side == 0 && !u.from_army && u.det == 0 && ((u.kind == ARCHER && self.buildings.iter().any(|t| {
             matches!(t.kind, TOWER | KEEP) && t.hp > 0.0 && (t.x, t.y) == (u.hx, u.hy)
         })) || u.kind == CROSSBOW)).collect();   // (crossbowmen hold their wall piece and shoot from it, as a tower's archers do; once it falls they stand where it was)
         for u in b.units.iter().filter(|u| u.side == 0 && u.alive) { for c in cr.iter().filter(|c| c.db >= 0 && c.on(u.x, u.y)) { want.push(c.db as u32); } }   // (a drawbridge with one of ours on it stays down, however busy he is)
@@ -566,9 +586,9 @@ impl World {
             let u = b.units[i].clone();
             let tech = b.tactics.tech_for(&u);
             let mut stats = unit_stat(&u);
-            if u.kind == 1 && !u.held { stats.range += 2.5; }
+            if u.kind == ARCHER && !u.held { stats.range += 2.5; }
             if u.kind == 3 && tech & tactics::CAVALRY_TACK != 0 { stats.speed *= 1.15; }
-            if u.kind == 1 && tech & tactics::YEW_LONGBOWS != 0 { stats.range *= 1.15; }   // (the library's longbows)
+            if u.kind == ARCHER && tech & tactics::YEW_LONGBOWS != 0 { stats.range *= 1.15; }   // (the library's longbows)
             if u.kind == 4 && tech & tactics::SIEGE_SLINGS != 0 { stats.range *= 1.2; stats.cd *= 0.85; }
             let ud = &stats;
             // morale: a unit running away does not fight; once clear of the field it is gone (alive, but out of the battle)
@@ -781,13 +801,13 @@ impl World {
                         b.units[i].charge = false;
                         let hit = !ranged || self.rf() < if b.units[best].wading { WADE_HIT } else { HIT_CHANCE };
                         if hit {
-                            let pace = if !tower_guard && u.boss == 0 && b.units[best].boss == 0 { 0.8 } else { 1.0 };
+                            let pace = if !(tower_guard && u.kind == ARCHER) && u.boss == 0 && b.units[best].boss == 0 { 0.8 } else { 1.0 };   // (a tower's archers shoot at full weight; a wall's crossbowmen are paced like everyone else: their bolt already ignores armour)
                             let dmg = ud.dmg * charge * weapon * rear * pace * tactics::counter(&u, &b.units[best]) * tactics::rank(&u) * tactics::stance_dealt(stance) * if u.side == 0 { hero_mult } else if u.soak > 0.0 { SOAK_DAMAGE } else { 1.0 };
                             let (at, reach) = if ranged { ((d_enemy / 30.0).max(0.35), 1.7) } else { (0.5, rng + 0.65) };
                             b.tactics.strikes.push(Strike { attacker: i, target: best, at: b.t + at, dmg, x: tx, y: ty, reach, kind: if u.kind == CROSSBOW { tactics::BOLT } else { ranged as u8 }, splash: 0.0 });
                         }
                         b.units[i].cd = ud.cd; b.units[i].anim = 0.55;
-                        if ranged { shots.push([0.0, u.x, u.y, tx, ty, (tech & tactics::FIRE_ARROWS != 0) as u8 as f32, u.kind as f32]); }
+                        if ranged { shots.push([0.0, u.x, u.y, tx, ty, (u.kind == ARCHER && tech & tactics::FIRE_ARROWS != 0) as u8 as f32, u.kind as f32]); }   // (a bolt is never lit)
                     } else if free && u.kind == 3 && u.boss == 0 && d_enemy > 0.25 && order.mode != tactics::HOLD {
                         self.circle_foe(&mut b, i, (tx, ty), d_enemy, ud.speed * dt, &bars, &wet, &cr);
                     }
@@ -825,7 +845,7 @@ impl World {
                 if d <= reach && !b.units[i].wading {
                     b.units[i].face = (by - u.y).atan2(bx - u.x);
                     if b.units[i].cd <= 0.0 {
-                        let flaming = u.kind == 1 && tech & tactics::FIRE_ARROWS != 0;
+                        let flaming = u.kind == ARCHER && tech & tactics::FIRE_ARROWS != 0;
                         let (mult, fire) = if siege { (3.2, 0.3) } else if hurls { (BOSSES[(u.boss - 1) as usize].boulder, 0.1) } else if u.kind == RAM { (ram_mult(self.buildings[tb].kind) * if tech & tactics::RAM_SHOES != 0 { 1.3 } else { 1.0 }, 0.0) } else if u.kind == 1 { (0.25, if flaming { 0.32 } else { 0.0 }) } else { (0.7, 0.05) };
                         dmg_b.push((tb, ud.dmg * mult));
                         let fl = flammability(self.buildings[tb].kind, self.buildings[tb].tier);
@@ -1336,16 +1356,16 @@ impl World {
         self.promote_veterans(&b, won);
         // archers who fell in a tower, and crossbowmen who fell on a wall, are gone from its garrison
         let posted = |t: &Building, u: &Unit| u.side == 0 && !u.from_army && (u.hx - t.x).abs() < 0.01 && (u.hy - t.y).abs() < 0.01
-            && ((u.kind == 1 && matches!(t.kind, TOWER | KEEP)) || (u.kind == CROSSBOW && t.kind == WALL));
+            && ((u.kind == ARCHER && matches!(t.kind, TOWER | KEEP)) || (u.kind == CROSSBOW && t.kind == WALL));
         for t in self.buildings.iter_mut().filter(|t| !lair && matches!(t.kind, TOWER | KEEP | WALL)) {
             let alive = b.units.iter().filter(|u| u.alive && posted(t, u)).count() as u8;
             t.garrison = t.garrison.min(alive);
         }
         // the archers of a tower and the crossbowmen of a wall piece that fell in the fight and still stand go back to the barracks as archers (they used to vanish: audit A1.7)
         if !lair {
-            let homeless = b.units.iter().filter(|u| u.side == 0 && (u.kind == 1 || u.kind == CROSSBOW) && !u.from_army && u.alive
-                && !self.buildings.iter().any(|t| posted(t, u))).count() as u32;
-            self.army[1] = self.army[1].saturating_add(homeless).min(ARMY_MAX);
+            let homeless = |kind: u8| b.units.iter().filter(|u| u.side == 0 && u.kind == kind && !u.from_army && u.alive && !self.buildings.iter().any(|t| posted(t, u))).count() as u32;
+            let (archers, crossbows) = (homeless(ARCHER), homeless(CROSSBOW));
+            self.stand_down(archers, false); self.stand_down(crossbows, true);   // (a crossbowman hands his crossbow in, as when he is taken down)
         }
         self.kill(b.militia_dead, DIED_WAR, 3);
         let mut surv = [0u32; NK];
