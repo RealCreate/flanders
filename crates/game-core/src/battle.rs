@@ -1316,14 +1316,41 @@ impl World {
         for id in guests { self.det_defend_mode(id, false); }
         let Some(b) = self.battle.as_ref() else { return };
         let foes: Vec<(f32, f32)> = b.units.iter().filter(|u| u.side == 1 && u.alive).map(|u| (u.x, u.y)).collect();
-        let joins: Vec<usize> = (0..self.dets.len()).filter(|&i| { let d = &self.dets[i]; d.defend && d.state != march::S_FIGHT && foes.iter().any(|f| (f.0 - d.x).powi(2) + (f.1 - d.y).powi(2) <= JOIN_REACH * JOIN_REACH) }).collect();
-        for i in joins { self.det_join(i); }
+        let wagon = b.objective.filter(|o| o.kind == raid_objective::Kind::Caravan && !o.lost && !b.bought).map(|o| (o.x, o.y));
+        let near_foe = |d: &march::Det| foes.iter().any(|f| (f.0 - d.x).powi(2) + (f.1 - d.y).powi(2) <= JOIN_REACH * JOIN_REACH);
+        let at_wagon = |d: &march::Det| wagon.is_some_and(|w| hyp(w.0 - d.x, w.1 - d.y) <= raid_objective::GUARD_REACH);
+        // An army of ours standing idle where the fight is (or camped by the wagon) joins it by itself, as in the field: it is never left as a bystander the raiders walk past.
+        let joins: Vec<(usize, bool)> = (0..self.dets.len()).filter_map(|i| {
+            let d = &self.dets[i];
+            if d.state == march::S_FIGHT { return None; }
+            let idle_own = d.ally == 0 && d.state == march::S_IDLE;
+            if (d.defend || idle_own) && near_foe(d) { return Some((i, idle_own && at_wagon(d))); }
+            if idle_own && at_wagon(d) { return Some((i, true)); }
+            None
+        }).collect();
+        for &(i, guard) in joins.iter().rev() {   // (from the back: det_join never removes an army, but keep the indices honest)
+            let id = self.dets[i].id;
+            self.det_join(i);
+            if let (true, Some(w)) = (guard, wagon) { self.guard_wagon(id, w); }
+        }
         let Some(b) = self.battle.as_ref() else { return };
         for d in self.dets.iter_mut().filter(|d| d.state == march::S_FIGHT) {
             let (mut sx, mut sy, mut n) = (0.0f32, 0.0f32, 0.0f32);
             for u in b.units.iter().filter(|u| u.det == d.id && u.alive) { sx += u.x; sy += u.y; n += 1.0; }
             if n > 0.0 { d.x = sx / n; d.y = sy / n; }
             d.units = Self::det_soldiers(b, d.id);
+        }
+    }
+
+    /// The soldiers of an army that joined by the wagon take posts round it (within the reach that counts as defending it) and hold them, as tower guards
+    /// hold theirs: they fight whoever comes near and drift back after. An order from the player still moves them.
+    fn guard_wagon(&mut self, id: u32, w: (f32, f32)) {
+        let Some(b) = self.battle.as_mut() else { return };
+        let ring = raid_objective::DEFEND_REACH - 3.0;
+        for u in b.units.iter_mut().filter(|u| u.det == id && u.alive) {
+            let d = hyp(u.x - w.0, u.y - w.1);
+            let (px, py) = if d > ring { (w.0 + (u.x - w.0) * ring / d, w.1 + (u.y - w.1) * ring / d) } else { (u.x, u.y) };
+            u.hx = px; u.hy = py; u.held = true; u.pelev = 0.0;
         }
     }
 

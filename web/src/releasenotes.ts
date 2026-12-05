@@ -53,6 +53,10 @@ export const RELEASES: Release[] = [
       'Lit windows glow candle-orange at night, with a soft halo when Glow is on.',
     ],
     fixed: [
+      'Protect the caravan: an army you march to the wagon (or that stands idle near the fight) now joins the battle by itself, and one camped by the wagon takes posts round it and guards it. Before, it sat in its camp as a bystander: the raiders walked past it, took the wagon and went on to burn the village.',
+      'The caravan line in the battle panel says plainly how it goes: how long to hold, a red warning while raiders are taking the wagon, and that it is lost when it is.',
+      'Stalls of about a second, again and again, are gone: every building put up, and every tree felled by raiders or a marching army, had the game work out its paths to the other villages the whole way again. Now only the stretch through your village is redone, and not during a battle.',
+      'An army making camp no longer stalls the game for a moment while it looks for a place.',
       'Horsemen no longer ride up onto the wall walks in a raid: they hold the ground behind the wall, and the walks are left to soldiers on foot.',
       'Crossbows and cannons on ramparts always face out of the walls, also on a bastion\'s flanks, where they used to point back inside. They stand clear of the towers, fire through a gap in the battlements, and the cannon\'s barrel is bronze instead of wood-grained.',
     ],
