@@ -27,6 +27,10 @@ export const RELEASES: Release[] = [
       'Worn paths: where your villagers walk most, the grass wears to trodden earth, and grows back when left alone.',
     ],
     changed: [
+      'The battle panel is smaller and plainer: one headline with the head count of each side and the clock, one line of what is going on, and one row of orders. With companies selected their own orders take the row; how-to hints moved into the tooltips. The bribe is one button (its tooltip says why it is greyed), and Greed shows only once there is some.',
+      'Crossbowmen pick out the most heavily armoured raider in reach (a warlord first, then knights) instead of whoever stands nearest, and shoot as far as the wall height lets them. Their reach shows as its own ring on a wall piece.',
+      'Crossbow bolts look like bolts: short, dark, flat and fast, striking sparks, and the crossbowman lowers his bow and winds it between shots.',
+      'Big battles run faster: about a third less work per moment in a large fight, and closer to half with manned walls.',
       'Stone walls are broader: a real walk two soldiers wide behind the parapet, and gate pillars as wide as the wall. Ramparts are broader still.',
       'Wall stairs are built of darker dressed stone with oak treads and a wooden railing, so they stand out from the wall.',
       'Wall stairs end in a flat landing level with the wall walk, so guards turn onto the wall instead of stepping off the top step into the air.',

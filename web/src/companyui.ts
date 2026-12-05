@@ -63,7 +63,7 @@ export class CompanyControl {
     scene.add(this.dots);
     this.bar = document.createElement('div');
     this.bar.id = 'co-bar'; this.bar.className = 'tool-row'; this.bar.hidden = true;
-    this.bar.innerHTML = `<span class="co-sel" aria-live="polite"></span><span class="co-pick">Select: ${PICKS.map(p => `<button type="button" class="tool-action small" data-pick="${p.kind}" title="${p.title}">${p.label}</button>`).join('')}</span><span class="co-btns">${BUTTONS.map(b => `<button type="button" class="tool-action" data-co="${b.act}" title="${b.title}">${b.label}</button>`).join('')}</span>`;
+    this.bar.innerHTML = `<span class="co-sel" aria-live="polite"></span><span class="co-pick"><span class="co-pick-label">Select:</span> ${PICKS.map(p => `<button type="button" class="tool-action small" data-pick="${p.kind}" title="${p.title}">${p.label}</button>`).join('')}</span><span class="co-btns">${BUTTONS.map(b => `<button type="button" class="tool-action" data-co="${b.act}" title="${b.title}">${b.label}</button>`).join('')}</span>`;
     this.bar.onclick = e => {
       const t = e.target as HTMLElement, act = t.closest<HTMLElement>('[data-co]')?.dataset.co, pick = t.closest<HTMLElement>('[data-pick]')?.dataset.pick;
       if (act) this.act(act); else if (pick !== undefined) this.pick(Number(pick), e.shiftKey || e.ctrlKey);
@@ -313,8 +313,13 @@ export class CompanyControl {
     if (sig === this.barSig) return;
     this.barSig = sig;
     this.bar.hidden = false;   // (in a fight we may order, the bar stays: with nothing selected it offers the quick selection)
-    (this.bar.firstElementChild as HTMLElement).textContent = text || (touch ? 'No company selected: tap a soldier or a plate, or pick a kind' : 'No company selected: click a soldier or a plate, drag a box, or pick a kind');
+    // Nothing selected: the bar is one short row of quick picks, the how-to in its tooltip; the troop-group orders below then speak for everyone.
+    // Companies selected: their own orders take the row, and the group orders step aside (one set of buttons at a time).
+    const selEl = this.bar.firstElementChild as HTMLElement;
+    selEl.textContent = text; selEl.hidden = !text;
+    (this.bar.querySelector('.co-pick-label') as HTMLElement).title = touch ? 'Tap a soldier or a plate, or pick a kind' : 'Click a soldier or a plate, drag a box, or pick a kind';
     (this.bar.querySelector('.co-btns') as HTMLElement).hidden = !sel.length;
+    this.bar.classList.toggle('has-sel', sel.length > 0);
     this.bar.querySelectorAll<HTMLButtonElement>('[data-pick]').forEach(btn => { const k = Number(btn.dataset.pick); btn.hidden = k >= 0 && !kinds.has(k); });
     const all = (f: (c: Company) => boolean) => sel.length > 0 && sel.every(f);
     const pressed: Record<string, boolean> = { attack: this.pending === CO_FOCUS, fallback: this.pending === CO_FALL_BACK, holdfire: all(c => !!(c.flags & HOLD_FIRE)), double: all(c => !!(c.flags & DOUBLE_RANK)), aggressive: all(c => c.stance === CO_AGGRESSIVE), defensive: all(c => c.stance === CO_DEFENSIVE) };

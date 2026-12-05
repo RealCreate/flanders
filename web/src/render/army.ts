@@ -10,6 +10,8 @@ import { SiegeWorks } from './siegeworks';
 import { standHeight, onWater, chase } from './wading';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { wallAlong, wallSig, WALL_TOP, WALL_POST_GAP } from './wallposts';
+/** How long a crossbowman is drawn spanning his bow after a shot (a little under the core's reload, `cd` 3.2, so he is levelled again before he looses). */
+const CROSSBOW_RELOAD = 2.6;
 
 const S = 10;
 // where the archers stand on each tower tier: walkway height above the ground and radius of the ring they stand on (see the tower model)
@@ -244,7 +246,7 @@ export class ArmyView {
         if (died || (f.alive && f.hp < prevHp - 0.01)) { f.flash = 0.3; this.onHit?.(f.tx, f.tz, this.terrain.walkAt(f.tx, f.tz) + 1.1 + Math.max(f.telev, f.wade ? this.raftSurface(f.tx, f.tz) - this.terrain.walkAt(f.tx, f.tz) + 0.12 : 0), died); }
       } else if (!f.alive && f.hp <= 0 && f.deadAt < 0) f.deadAt = this.t - 5;   // already down when we first saw it
       if (this.quiet > 0) { f.anim = 0; f.fireT = 0; }
-      else { f.anim = Math.max(f.anim, flat[o + 7]); if (f.kind === 4 && flat[o + 7] >= 0.3 && f.lastCore < 0.3) f.fireT = 1.0; }   // a catapult only swings its arm when it really has just fired
+      else { f.anim = Math.max(f.anim, flat[o + 7]); if (f.kind === 4 && flat[o + 7] >= 0.3 && f.lastCore < 0.3) f.fireT = 1.0; if (f.kind === 7 && flat[o + 7] >= 0.3 && f.lastCore < 0.3) f.fireT = CROSSBOW_RELOAD; }   // (a crossbowman that has just loosed spans his bow again)   // a catapult only swings its arm when it really has just fired
       f.lastCore = flat[o + 7]; f.yaw = Math.PI / 2 - flat[o + 8];
     }
     if (this.quiet > 0) this.quiet--;
@@ -496,7 +498,7 @@ export class ArmyView {
         }
         const flinch = f.flash / 0.3;
         const lg = (f.kind !== 1 ? lunge(f.anim, 0.55, 0.36) : 0) - flinch * 0.16;
-        crowd.add({ x: f.x + Math.sin(f.yaw) * lg, y: this.height(f) + f.elev, z: f.z + Math.cos(f.yaw) * lg, yaw: f.yaw, pose: f.anim > 0 ? 3 : f.moving ? 1 : 3, phase: f.anim > 0 || !f.moving ? t + f.seed : f.gait, speed: f.moving ? f.spd : 0, swing: Math.min(1, f.anim / 0.55), flinch, skin: 0xd9a877, scale: 0.92, ...l } as Draw);
+        crowd.add({ x: f.x + Math.sin(f.yaw) * lg, y: this.height(f) + f.elev, z: f.z + Math.cos(f.yaw) * lg, yaw: f.yaw, pose: f.anim > 0 ? 3 : f.moving ? 1 : 3, phase: f.anim > 0 || !f.moving ? t + f.seed : f.gait, speed: f.moving ? f.spd : 0, swing: Math.min(1, f.anim / 0.55), flinch, reload: f.kind === 7 && f.anim <= 0 ? f.fireT / CROSSBOW_RELOAD : 0, skin: 0xd9a877, scale: 0.92, ...l } as Draw);
       }
       for (const c of this.corpses) if (near(c.f.x, c.f.z)) this.drawFallen(crowd, c.f);
     } else {

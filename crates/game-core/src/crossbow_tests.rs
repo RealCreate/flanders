@@ -172,3 +172,31 @@ fn posted_archers_and_crossbowmen_still_eat() {
     assert_eq!(w.garrison_set(tower, 4), 0);
     assert_eq!(w.appetite(), before, "moving archers from the barracks onto a wall or into a tower does not stop them eating");
 }
+
+#[test]
+fn a_crossbowman_shoots_the_knight_not_the_spearman_in_front_of_him() {
+    let mut w = rich();
+    let (hx, hy) = (w.buildings[0].x, w.buildings[0].y);
+    let p = put(&mut w, WALL, 3, hx + 20.0, hy);
+    w.army[1] = 4;
+    assert_eq!(w.garrison_set(p as u32, 3), 0);
+    assert!(w.start_raid(0.0, &[8, 0, 0, 2, 0, 0], 0));
+    let reach = UNITS[CROSSBOW as usize].range * radii::WALL_HEIGHT_RANGE;
+    let (mut seen, mut bolts, mut at_knights) = (0usize, 0, 0);
+    for _ in 0..400 {
+        if w.battle.is_none() { break; }
+        w.battle_substep();
+        let Some(b) = w.battle.as_ref() else { break };
+        let strikes = &b.tactics.strikes;
+        if strikes.len() < seen { seen = 0; }
+        for s in &strikes[seen..] {
+            if s.kind != tactics::BOLT { continue; }
+            let a = &b.units[s.attacker];
+            let knight_near = b.units.iter().any(|f| f.alive && f.side == 1 && f.kind == 3 && (f.x - a.x).hypot(f.y - a.y) <= reach - 1.0);
+            if knight_near { bolts += 1; if b.units[s.target].kind == 3 { at_knights += 1; } }
+        }
+        seen = strikes.len();
+    }
+    assert!(bolts >= 3, "the crossbowmen shot while a knight was in reach ({bolts})");
+    assert_eq!(at_knights, bolts, "every bolt loosed with a knight in reach went at a knight");
+}

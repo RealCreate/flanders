@@ -13,6 +13,7 @@ export interface Draw {
   phase: number;                      // walking: gait angle in radians (advances with distance walked); otherwise a clock in seconds
   speed?: number;                     // ground speed in units/s (drives stride length, knee bend, lean)
   swing?: number;                     // 0..1 remaining attack swing
+  reload?: number;                    // crossbow: 1 just loosed .. 0 spanned and levelled again (the bow points down while the windlass is wound)
   flinch?: number;                    // 0..1 recoil after a hit
   body: number; legs?: number; skin: number;
   hat?: number; tool?: number; shield?: number; shieldCol?: number;
@@ -374,7 +375,16 @@ export class Crowd {
     if (dead) { uR = -0.2; uL = 0.3; eR = eL = -0.2; }
     if (t === TOOL.SPEAR || t === TOOL.FORK || t === TOOL.STAFF) { if (d.pose !== 3) { uR = 0.25; eR = -0.9; } }
     if (t === TOOL.BOW) { uR = 1.45; uL = 1.45; eR = -0.1; eL = -0.1; }
-    if (t === TOOL.CROSSBOW && !dead) { if (d.pose === 1) { uR = 0.5; eR = -1.0; uL = 0.35; eL = -0.9; } else { uR = 1.3; eR = -0.15; uL = 1.25; eL = -0.4; } }   // shouldered on the march, levelled at the crenel otherwise
+    const span = t === TOOL.CROSSBOW && !dead && d.pose !== 1 && (d.reload ?? 0) > 0.12 ? Math.min(1, (d.reload! - 0.12) / 0.2) : 0;   // (eased in and out: 1 while winding)
+    if (t === TOOL.CROSSBOW && !dead) {
+      if (d.pose === 1) { uR = 0.5; eR = -1.0; uL = 0.35; eL = -0.9; }   // shouldered on the march
+      else { uR = 1.3; eR = -0.15; uL = 1.25; eL = -0.4; }   // levelled at the crenel
+      if (span > 0) {   // spanning: the bow lowered nose-down in front of him, the left hand on the stock, the right winding the windlass round
+        const crank = Math.sin(ph * 9);
+        uR += (0.55 + 0.3 * crank - uR) * span; eR += (-1.1 - 0.35 * crank - eR) * span;
+        uL += (0.45 - uL) * span; eL += (-0.7 - eL) * span;
+      }
+    }
     if (t === TOOL.BUCKET && d.pose !== 3) { uR = 0.75; eR = -0.85; uL = 0.35; eL = -0.5; }
     const armY = 0.56;
     this.frame(this.a1, this.Tm, 0.29, armY, 0, -uR); this.put(this.uArmR, this.n.arm, this.a1, d.body);
@@ -384,7 +394,7 @@ export class Crowd {
       const wrist = t === TOOL.SPEAR ? uR - eR + (d.pose === 3 ? 1.25 + 0.30 * Math.sin(swing * Math.PI) : 0.18)
         : t === TOOL.SWORD ? uR - eR + (swing > 0 ? 1.85 - 2.5 * swing : 0.32)
         : t === TOOL.HOE ? uR - eR + (d.pose === 2 ? 2.3 + 0.26 * Math.sin(ph * 6) : 0.28)
-        : t === TOOL.CROSSBOW ? uR - eR + (d.pose === 1 ? 0.25 : 1.57)
+        : t === TOOL.CROSSBOW ? uR - eR + (d.pose === 1 ? 0.25 : 1.57 - 1.25 * span)
         : TOOL_ROT[t] + (t === TOOL.AXE || t === TOOL.CLUB ? -0.6 : t === TOOL.FORK ? -0.9 : t === TOOL.BOW ? -1.2 : 0);
       this.frame(this.m, this.a2, 0, -0.3, 0.04, wrist);
       this.tools[t - 1].setMatrixAt(this.n.tools[t - 1]++, this.m);

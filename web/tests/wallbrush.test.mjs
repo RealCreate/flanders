@@ -133,3 +133,12 @@ test('garrison reasons read as a phrase for the brush and a sentence for the sid
   assert.equal(sentence(garrisonReason(-3, false)), 'The tower is full.');
   assert.equal(garrisonReason(-99, false, c => (c === -199 ? 'Too steep here.' : undefined)), 'too steep here');
 });
+
+test('a wall piece with crossbowmen shows their reach, raised by the wall as an archer\'s is', async () => {
+  const { withBolts, describe, FX_SHOOT, FX_BOLT } = await import('../src/coverage.ts');
+  const wall = [{ r: 27.5, fx: FX_SHOOT, pct: 100 }];
+  assert.equal(withBolts(wall, 0, 34, 22).length, 1, 'nobody posted: no bolt ring');
+  const r = withBolts(wall, 2, 34, 22);
+  assert.equal(r[1].fx, FX_BOLT); assert.equal(r[1].r, 34 * 1.25);
+  assert.ok(describe(r).some(l => l.text === 'Crossbowmen shoot 42.5, through armour'));
+});

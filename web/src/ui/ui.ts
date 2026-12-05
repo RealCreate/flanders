@@ -376,8 +376,8 @@ export class UI {
       <label class="tool-select">
         <select id="battle-group" aria-label="Troop group"><option value="4">All troops</option><option value="0">Infantry</option><option value="1">Archers</option><option value="2">Knights</option><option value="3">Siege</option></select>
       </label>
-      <button type="button" class="tool-action" data-order="1" aria-pressed="false" title="Hold this point. Spearmen brace against enemies in front of them.">Hold line</button>
-      <button type="button" class="tool-action" data-order="2" aria-pressed="false" title="Advance and focus on enemies near the point">Attack here</button>
+      <button type="button" class="tool-action" data-order="1" aria-pressed="false" title="Hold this point. Spearmen brace against enemies in front of them.">Hold</button>
+      <button type="button" class="tool-action" data-order="2" aria-pressed="false" title="Advance and focus on enemies near the point">Attack</button>
       <button type="button" class="tool-action" data-order="3" aria-pressed="false" title="Break contact and regroup at a point">Fall back</button>
       <button type="button" class="tool-action" data-order="4" aria-pressed="false" title="Move around the enemy to the selected flank before engaging">Flank</button>
       <button type="button" class="tool-action" data-order="5" aria-pressed="false" title="Stance: fight harder (+15% damage) but take 10% more, and look further for a fight">Aggressive</button>
@@ -1375,13 +1375,13 @@ export class UI {
   }
 
   /** Battle status, the click-to-focus shortcut, and the local bandits' payment details. */
-  battle(text: string | null, onClick?: () => void, bribe?: RaidBribe) {
+  battle(text: string | null, onClick?: () => void, bribe?: RaidBribe, tip = 'Click to look at the attackers') {
     const b = $('battle');
     if (!text) this.battleMin = false;
     b.hidden = !text || this.battleMin;
     this.syncBattleBar();
     const bell = $('btn-bell'); bell.hidden = !text; bell.classList.toggle('alert', !!text && this.battleMin); bell.setAttribute('aria-pressed', String(!!text && !this.battleMin));
-    $('battle-bribe').hidden = !bribe || !text;
+    $('battle-bribe').hidden = !bribe || !text || (!bribe.offer?.show && bribe.greed <= 0);   // (no offer and no greed yet: nothing worth a line)
     const pay = $<HTMLButtonElement>('battle-pay');
     const offer = bribe?.offer;
     pay.hidden = !text || !offer?.show;
@@ -1390,16 +1390,17 @@ export class UI {
     if (bribe && text) {
       const greed = $('battle-greed'), count = String(bribe.greed);
       if (greed.textContent !== count) greed.textContent = count;
+      (greed.parentElement as HTMLElement).hidden = bribe.greed <= 0;   // greed shows once there is some
       if (offer?.show) {
         const label = $('battle-pay-label');
         if (label.textContent !== offer.label) label.textContent = offer.label;
-        pay.title = offer.title;
+        pay.title = offer.disabled ? `${offer.title} Paid before the first blow, the raiders turn back.` : offer.title;   // (the why lives here: the bar keeps one button)
       }
     }
     if (!text) return;
     const body = $('battle-text');
-    body.innerHTML = forTouch(text);   // (it says "click to look at the attackers": a tap on a touch screen)
-    b.classList.toggle('clickable', !!onClick); body.onclick = onClick ?? null; body.title = onClick ? forTouch('Click to look at the attackers') : '';
+    body.innerHTML = forTouch(text);   // (a "click" in it is a tap on a touch screen; so in the tooltip)
+    b.classList.toggle('clickable', !!onClick); body.onclick = onClick ?? null; body.title = onClick ? forTouch(tip) : '';
   }
 
   private battleHas = false;
@@ -1413,6 +1414,7 @@ export class UI {
     const modes = Array.from(issued ?? []);
     const active = modes.flatMap((mode, i) => mode ? [`${TROOP_GROUPS[i]} · ${ORDER_NAMES[mode]}`] : []);
     current.hidden = !order || active.length === 0;
+    (orders.querySelector('[data-order="0"]') as HTMLButtonElement).hidden = active.length === 0;   // nothing to clear: no button
     current.textContent = modes.length === 4 && active.length === 4 && modes.every(mode => mode === modes[0])
       ? `All troops · ${ORDER_NAMES[modes[0]]}` : active.join(' / ');
     const sig = actions.map(a => a.label + (a.disabled ? '!' : '')).join('|');

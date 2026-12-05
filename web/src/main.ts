@@ -34,7 +34,7 @@ import { piecesAlong } from './wallbrush';
 import { WallDesigner, WALL_KIND, CROSSBOW_UNIT, garrisonReason, sentence, crossbowCost as crossbowCostOf } from './walldesign';
 import { anchorOf, relocate, BUILDINGS, RUINS, type Anchor } from './selkeep';
 import { RadiusRings } from './render/coverage';
-import { parseRadii, describe as describeRadii, uncoveredByWells, wallsOutOfReach, FX_FIRE_FULL, FX_FIRE_HALF, FX_SHOOT, type Radius } from './coverage';
+import { parseRadii, describe as describeRadii, uncoveredByWells, wallsOutOfReach, withBolts, FX_FIRE_FULL, FX_FIRE_HALF, FX_SHOOT, type Radius } from './coverage';
 import { OVER_WATER_KINDS } from './render/ringheight';
 import { buildShowroom } from './render/showroom';
 import { settings, onSettings, pixelRatio, wantAntialias, setSettings, playerChoseSettings, type Settings } from './settings';
@@ -109,7 +109,7 @@ import { studyLock, ARMY_STUDIES, type Study } from './research';
 import { compassWord } from './ui/compass';
 const GOLD = 8;   // the gold store (catalog GD)
 const IRON = 6;   // iron ingots (catalog IR)
-import { bribeOffer, bribeToast, bribeRefusal, BRIBE_CONSEQUENCE } from './bribe';
+import { bribeOffer, bribeToast, bribeRefusal } from './bribe';
 import { roleOf, actionsFor, foeFocus, foeTarget, foeCentroid, edgeArrow, shouldAutoJump, foeNear, sallyUnits, newlyLent, drawnUp, isLent, DB_UP, DB_MANUAL_DOWN } from './defence';
 import { arrivalTime, crossingSummary, marchDestination, FIRST_STANCE, objectiveName, orderPins, parseRaidObjective, type BattlePin, type RaidObjective } from './battlefield';
 import { Identity, Room, tagOf, type Cmd, type Signed, type Hello } from './net/p2p';
@@ -2321,7 +2321,7 @@ function battleBanner() {
       const briefing = objective
         ? `<small class="raid-goal">${objectiveName(objective)} · ${objective.kind === 'gate' ? 'Keep it standing until the raiders break.' : 'Keep soldiers near the wagon until it can leave.'} Click to locate it.</small>`
         : '<small>Muster troops and man your towers.</small>';
-      ui.battle(`${icon('attack', 18, { mono: true })} Raiders approaching<small>${esc(text)}${paused ? ' Countdown paused.' : ''}</small>${briefing}`,
+      ui.battle(`${icon('attack', 16, { mono: true })} Raiders approaching<small>${esc(text)}${paused ? ' Countdown paused.' : ''}</small>${briefing}`,
         () => rig.focus(objective?.x ?? f.x, objective?.z ?? f.z, 65), mine ? { greed: w.bribe_greed() } : undefined);
       const actions: Parameters<UI['battleControls']>[0] = [];
       if (preparing) {
@@ -2344,7 +2344,7 @@ function battleBanner() {
     setBattlefield(canOrder ? orderPins(w.battle_order_points(mine ? 0 : myTag())) : [], objective, ang);
     const attacker = tag === 0 ? 'Bandits' : (tag === myTag() ? 'Your army' : rivalName(tag));
     const text = lair ? `Your army fights in the lair. March it away to break off.`
-      : role === 'defend' ? `${attacker} attack${tag === 0 ? '' : 's'} from the ${dir}. You defend.`
+      : role === 'defend' ? `${attacker} attack${tag === 0 ? '' : 's'} from the ${dir}.`
       : role === 'attack' ? `Your army attacks from the ${dir}. You are the attacker.` : `${attacker} attack${tag === 0 ? '' : 's'} from the ${dir}. You are watching.`;
     const armies = fieldArmiesFree(), standing = w.battle_standing().reduce((x: number, y: number) => x + y, 0);
     const acts: { label: string; title: string; run: () => void; icon?: string; disabled?: boolean }[] = [];
@@ -2357,7 +2357,6 @@ function battleBanner() {
     }
     const greed = role === 'defend' && !lair && tag === 0 ? w.bribe_greed() : undefined;
     const offer = greed !== undefined && replay?.target !== v ? bribeOffer(w.bribe_price(), w.stocks()[GOLD], greed) : undefined;
-    const bribeLine = offer?.show ? `<small class="bribe">The raiders will turn back for coin before the first blow. ${esc(offer.disabled ? offer.reason : BRIBE_CONSEQUENCE)}</small>` : '';
     const deployment = w.battle_deploy_remaining();
     const objectiveLine = objective ? `<small class="raid-goal">${objectiveName(objective)} · ${objective.lost
       ? 'Lost. Drive off the raiders.'
@@ -2366,8 +2365,11 @@ function battleBanner() {
         : `Clear the wagon’s escape route · Capture ${Math.round(objective.capture * 100)}%`}</small>` : '';
     const elapsed = (deployment > 0 ? `Forming up · ${Math.ceil(deployment)}s` : `${Math.round(w.battle_time())}s`)
       + (speed > 1 && role !== 'watch' ? ' · Normal speed during battle' : '');
-    ui.battle(`${icon('attack', 18, { mono: true })} ${lair ? 'Battle at the lair' : `Battle at ${who}`}<small>${text}</small>${strip}${objectiveLine}${bribeLine}<small>${lair ? 'Your army' : 'Defenders'} ${d} · ${lair ? 'The lair' : 'Attackers'} ${a} · ${elapsed} · click to look at the ${lair ? 'fight' : 'attackers'}${role === 'defend' && !lair ? ' · right-click the raiders with an army selected to send it' : ''}</small>`,
-      () => lookAtAttackers(v), greed === undefined ? undefined : { greed, offer, pay: doBribe });
+    // One headline (where, the tally, the clock) and one line of what is going on: the how-to lives in the tooltip, not on the screen.
+    const tally = `<span class="btally" title="${lair ? 'Your army' : 'Defenders'} ${d} · ${lair ? 'The lair' : 'Attackers'} ${a}"><b class="us">${d}</b> vs <b class="them">${a}</b> · ${elapsed}</span>`;
+    ui.battle(`${icon('attack', 16, { mono: true })} ${lair ? 'Battle at the lair' : `Battle at ${who}`} ${tally}<small>${text}</small>${strip}${objectiveLine}`,
+      () => lookAtAttackers(v), greed === undefined ? undefined : { greed, offer, pay: doBribe },
+      `Click to look at the ${lair ? 'fight' : 'attackers'}${role === 'defend' && !lair ? '. Right-click the raiders with an army selected to send it.' : ''}`);
     if (battleViewAvailable && !cmdScreen?.active) acts.unshift({ icon: 'army', label: 'Battle view', title: 'Open the army roster and battle orders', run: toggleBattleView });
     if (cmdScreen?.active) cmdScreen.update(w.battle_roster(), role === 'attack' ? 1 : 0, { mine: role === 'attack' || lair ? 'Your army' : 'Defenders', theirs: esc(lair ? 'The lair' : role === 'attack' ? who : attacker) });
     const cb = canOrder ? coBattle() : null;
@@ -2986,6 +2988,11 @@ function showUpgradeOutline(on: boolean) {
 // --- Coverage: how far wells, builders' yards and towers reach. Every number comes from the core (`effect_radii`, radii.rs); nothing here repeats one. ---
 const K_WELL = 16, K_TOWER = 3, K_KEEP = 26, K_YARD = 20, WALL_KINDS: ReadonlySet<number> = new Set([2, 22]), NO_FIRE_CHECK: ReadonlySet<number> = new Set([2, 21, 22, 23, 37, 38, 44]);
 const radiiCache = new Map<number, Radius[]>();
+/** Building `i`'s radii as they stand: a stone wall piece with crossbowmen on it adds their reach. */
+function radiiAt(i: number): Radius[] {
+  const w = lv.world, f = w.buildings_flat(), o = i * STRIDE, kind = f[o], tier = f[o + 1], base = radiiOf(kind, tier);
+  return kind === WALL_KIND ? withBolts(base, w.garrison_flat()[i] ?? 0, units[CROSSBOW_UNIT].range, units[1].range) : base;
+}
 const radiiOf = (kind: number, tier: number): Radius[] => { const key = kind * 8 + Math.min(tier, 7); let r = radiiCache.get(key); if (!r) { r = parseRadii(effect_radii(kind, tier)); radiiCache.set(key, r); } return r; };
 let covOn = false, covB: number | null = null, covG: { x: number; z: number } | null = null;
 let covFocus!: RadiusRings, covAll!: RadiusRings; const covTints: SelectionMark[] = [], COV_TINT_MAX = 120;
@@ -3011,7 +3018,7 @@ function covRefocus() {
     for (const i of covB === selectedIdx ? [selectedIdx] : [selectedIdx, covB]) {
       if (i === null || i >= n) continue;
       const o = i * STRIDE, kind = f[o], tier = f[o + 1];
-      show(f[o + 2], f[o + 3], radiiOf(kind, tier), (kind === K_TOWER || kind === K_KEEP) && gar[i] === 0 ? ' · no archers inside yet' : '');
+      show(f[o + 2], f[o + 3], radiiAt(i), (kind === K_TOWER || kind === K_KEEP) && gar[i] === 0 ? ' · no archers inside yet' : '');
     }
   }
   covFocus.end();
@@ -3057,8 +3064,8 @@ function updateCovLabels() {
   }
 }
 /** The radii of a building as lines with icons, for its panel. */
-function reachHtml(kind: number, tier: number): string {
-  const lines = describeRadii(radiiOf(kind, tier)); if (!lines.length) return '';
+function reachHtml(kind: number, tier: number, idx: number | null = null): string {
+  const lines = describeRadii(idx === null ? radiiOf(kind, tier) : radiiAt(idx)); if (!lines.length) return '';
   return `<div><h3>Reach</h3>${lines.map(l => `<div class="reach">${icon(l.icon as IconName, 16)} ${esc(l.text)}</div>`).join('')}<small class="muted">Drawn on the ground while it is selected or pointed at; ${keyNames('coverage')} shows every well and tower at once.</small></div>`;
 }
 // --- Hovering a resource's rate in the top bar: ring every building that makes (+) or uses (-) it ---
@@ -3379,7 +3386,7 @@ function updateSelection() {
   const health = hp[selectedIdx * 3] / hp[selectedIdx * 3 + 1], burning = hp[selectedIdx * 3 + 2] > 0;
   let html = `<div><div class="eyebrow">${CATS[d.cat].name} · Tier ${tier + 1} of ${d.maxTier + 1}</div><h2>${tierName(kind, tier)}</h2><p class="muted">${d.name}</p></div><p>${d.desc}</p>`;
   html += `<div><div class="eyebrow">${burning ? `${icon('fire', 16)} On fire!` : 'Condition'} · <b>${Math.ceil(hp[selectedIdx * 3])} / ${Math.round(hp[selectedIdx * 3 + 1])} hp</b></div><div class="bar ${health < 0.4 || burning ? 'red' : ''}"><i style="width:${Math.round(health * 100)}%"></i></div></div>`;
-  html += reachHtml(kind, tier);
+  html += reachHtml(kind, tier, selectedIdx);
   html += productionProblemsHtml(selectedIdx);
   if (kind === 15) html += realmHtml();
   if (kind === LIBRARY_KIND) html += libraryHtml(stocks);

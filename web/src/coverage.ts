@@ -3,6 +3,8 @@
 
 /** Effect codes, as in radii.rs. */
 export const FX_FIRE_FULL = 0, FX_FIRE_HALF = 1, FX_SPARK_GUARD = 2, FX_YARD_HELP = 3, FX_SHOOT = 4, FX_SHOOT_MIN = 5, FX_STATION = 6;
+/** Client-only: the reach of the crossbowmen posted on a stone wall piece (the core's radii are by kind and tier; this one depends on the garrison: `withBolts`). */
+export const FX_BOLT = 64;
 export interface Radius { r: number; fx: number; pct: number }
 export const STRIDE = 10;   // buildings_flat: kind, tier, x, z, _, pad height, status, cycle %, workers, residents
 
@@ -17,6 +19,7 @@ export const FX_STYLE: Record<number, { color: number; dashed: boolean; fill: nu
   [FX_STATION]: { color: 0xe0623a, dashed: false, fill: 0.6 },
   [FX_SHOOT]: { color: 0xff6a3a, dashed: false, fill: 1 },
   [FX_SHOOT_MIN]: { color: 0xff6a3a, dashed: true, fill: 0 },
+  [FX_BOLT]: { color: 0xb8c4d6, dashed: false, fill: 0 },
 };
 export const styleOf = (fx: number) => FX_STYLE[fx] ?? FX_STYLE[FX_SHOOT];
 
@@ -32,7 +35,16 @@ export function describe(radii: Radius[]): { icon: string; text: string; fx: num
   const station = by(FX_STATION);
   if (station) out.push({ icon: 'firestation', text: `Fire brigade within ${n(station.r)}: fights fires without a well, sparks take half as often`, fx: [FX_STATION] });
   if (shoot) out.push({ icon: 'archer', text: `Archers shoot ${n(shoot.r)}${min ? `, not closer than ${n(min.r)}` : ''}`, fx: [FX_SHOOT, FX_SHOOT_MIN] });
+  const bolt = by(FX_BOLT);
+  if (bolt) out.push({ icon: 'crossbowman', text: `Crossbowmen shoot ${n(bolt.r)}, through armour`, fx: [FX_BOLT] });
   return out;
+}
+/** A stone wall piece's radii with its crossbowmen's reach added when it has any: their own range raised by the wall's height (the same rise the core's archers on a
+ *  wall get: the wall's archer reach over an archer's range on the ground). */
+export function withBolts(radii: Radius[], posted: number, crossbowRange: number, archerRange: number): Radius[] {
+  const shoot = radii.find(e => e.fx === FX_SHOOT);
+  if (!posted || !shoot || archerRange <= 0) return radii;
+  return [...radii, { r: crossbowRange * shoot.r / archerRange, fx: FX_BOLT, pct: 100 }];
 }
 /** The short label drawn on the ground beside a group of rings. */
 export const labelFor = (radii: Radius[]) => describe(radii)[0]?.text ?? '';

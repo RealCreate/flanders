@@ -91,8 +91,8 @@ export class Particles {
   }
 }
 
-/** A flying arrow or stone. Drawn as one instance of `Effects2.arrows` or `.stones` (it used to be a mesh of its own: one draw call per arrow in a volley). */
-interface Shot { pos: THREE.Vector3; q: THREE.Quaternion; t: number; dur: number; a: THREE.Vector3; b: THREE.Vector3; arc: number; fire: boolean; stone: boolean; nextTrail: number }
+/** A flying arrow, crossbow bolt or stone. Drawn as one instance of `Effects2.arrows`, `.bolts` or `.stones` (it used to be a mesh of its own: one draw call per arrow in a volley). */
+interface Shot { pos: THREE.Vector3; q: THREE.Quaternion; t: number; dur: number; a: THREE.Vector3; b: THREE.Vector3; arc: number; fire: boolean; stone: boolean; nextTrail: number; bolt?: boolean }
 
 /** Flames, smoke, arrows, stones, dust and fire light. */
 export class Effects2 {
@@ -111,13 +111,17 @@ export class Effects2 {
   private stoneGeo = new THREE.IcosahedronGeometry(0.32, 0);
   private stoneMat = new THREE.MeshStandardMaterial({ color: 0x8a8782, roughness: 1 });
   private arrows = new THREE.InstancedMesh(this.arrowGeo, this.arrowMat, 1024);
+  /** A crossbow bolt: half an arrow's length, twice as thick, an iron head (darker, a little metallic). It flies faster and flatter than an arrow. */
+  private boltGeo = new THREE.CylinderGeometry(0.03, 0.06, 0.7, 6).rotateX(Math.PI / 2);
+  private boltMat = new THREE.MeshStandardMaterial({ color: 0x3a332c, metalness: 0.35, roughness: 0.55 });
+  private bolts = new THREE.InstancedMesh(this.boltGeo, this.boltMat, 256);
   private stones = new THREE.InstancedMesh(this.stoneGeo, this.stoneMat, 128);
   private aim = new THREE.Object3D();
   private t = 0;
 
   constructor(private terrain: Terrain) {
     this.group.add(this.dust.points, this.smoke.points, this.flames.points);
-    for (const m of [this.arrows, this.stones]) {
+    for (const m of [this.arrows, this.bolts, this.stones]) {
       m.count = 0; m.visible = false; m.frustumCulled = false; m.castShadow = false; m.matrixAutoUpdate = false;
       m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.group.add(m);
     }
@@ -125,12 +129,23 @@ export class Effects2 {
 
   warm(on: boolean) { this.flames.warm(on); this.smoke.warm(on); this.dust.warm(on); }
 
-  /** Spawn an arrow or a catapult stone flying from a to b. */
-  shot(kind: number, x0: number, z0: number, x1: number, z1: number, fire: boolean, y0 = 1.5) {
+  /** Spawn an arrow, a crossbow bolt (`bolt`) or a catapult stone flying from a to b. A bolt flies at about 50 a second on an almost flat line (an arrow 30, lobbed). */
+  shot(kind: number, x0: number, z0: number, x1: number, z1: number, fire: boolean, y0 = 1.5, bolt = false) {
     const stone = kind === 1;
     const a = new THREE.Vector3(x0, this.terrain.heightAt(x0, z0) + (stone ? 2.4 : y0), z0), b = new THREE.Vector3(x1, this.terrain.heightAt(x1, z1) + (stone ? 0.4 : 1.1), z1);
     const d = a.distanceTo(b);
-    this.shots.push({ pos: a.clone(), q: new THREE.Quaternion(), t: 0, dur: Math.max(0.35, d / (stone ? 15 : 30)), a, b, arc: stone ? d * 0.35 : d * 0.08, fire, stone, nextTrail: 0 });
+    const speed = stone ? 15 : bolt ? 50 : 30, arc = stone ? 0.35 : bolt ? 0.025 : 0.08;
+    this.shots.push({ pos: a.clone(), q: new THREE.Quaternion(), t: 0, dur: Math.max(bolt ? 0.2 : 0.35, d / speed), a, b, arc: d * arc, fire: fire && !bolt, stone, nextTrail: 0, bolt });
+  }
+
+  /** A bolt strikes home: a few bright sparks off mail and plate thrown back the way it came, and a puff of grit. */
+  private boltHit(x: number, y: number, z: number, from: THREE.Vector3) {
+    const dx = from.x - x, dz = from.z - z, l = Math.hypot(dx, dz) || 1, bx = dx / l, bz = dz / l;
+    for (let i = 0; i < 6; i++) {
+      const s = 2 + Math.random() * 3, side = (Math.random() - 0.5) * 2.4;
+      this.flames.emit(x, y, z, (bx - bz * side) * s, 1 + Math.random() * 2, (bz + bx * side) * s, 0.12 + Math.random() * 0.1, 0.18, 0.05, 1, 0.85, 0.45, 1);
+    }
+    this.dust.emit(x, y - 0.3, z, bx * 0.6, 0.5, bz * 0.6, 0.5, 0.5, 1.2, 0.45, 0.4, 0.34, 0.6);
   }
 
   /** The ogre's slam: a ring of dust and small stones thrown outward from where he struck. */
@@ -230,7 +245,7 @@ export class Effects2 {
 
     // projectiles
     const v = this.shotPosition, look = this.shotLook;
-    let survivors = 0, nArrows = 0, nStones = 0;
+    let survivors = 0, nArrows = 0, nBolts = 0, nStones = 0;
     const aim = this.aim;
     for (const s of this.shots) {
       s.t += dt; const u = Math.min(1, s.t / s.dur);
@@ -242,6 +257,7 @@ export class Effects2 {
         if (s.stone) aim.rotation.x += dt * 8;
         aim.updateMatrix();
         if (s.stone) { if (nStones < 128) this.stones.setMatrixAt(nStones++, aim.matrix); }
+        else if (s.bolt) { if (nBolts < 256) this.bolts.setMatrixAt(nBolts++, aim.matrix); }
         else if (nArrows < 1024) this.arrows.setMatrixAt(nArrows++, aim.matrix);
         if (enabled && (s.stone || s.fire) && s.t >= s.nextTrail && (!view || view.includes(v.x, v.y, v.z, 6))) {
           s.nextTrail = s.t + 1 / 30 - 0.001;
@@ -252,11 +268,12 @@ export class Effects2 {
       } else {
         if (!enabled || (view && !view.includes(s.b.x, s.b.y, s.b.z, 16))) continue;
         if (s.stone) this.burst(s.b.x, s.b.z, true);
+        else if (s.bolt) this.boltHit(s.b.x, s.b.y, s.b.z, s.a);
         else if (s.fire) this.flames.emit(s.b.x, s.b.y, s.b.z, 0, 1, 0, 0.8, 1.2, 0.2, 1, 0.5, 0.1, 0.9);
       }
     }
     this.shots.length = survivors;
-    for (const [m, n] of [[this.arrows, nArrows], [this.stones, nStones]] as const) {
+    for (const [m, n] of [[this.arrows, nArrows], [this.bolts, nBolts], [this.stones, nStones]] as const) {
       m.count = n; m.visible = n > 0;
       if (n) { m.instanceMatrix.clearUpdateRanges(); m.instanceMatrix.addUpdateRange(0, n * 16); m.instanceMatrix.needsUpdate = true; }
     }

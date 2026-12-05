@@ -89,6 +89,9 @@ impl World {
     }
 }
 
+/// How much a crossbowman would rather shoot at this foe: its armour, and far more for a boss in plate (whole steps, so the choice is exact and the same on every peer).
+fn heft(f: &Unit) -> u32 { if f.boss > 0 { 100 } else { (unit_stat(f).armor * 10.0) as u32 } }
+
 /// Stone walls and gatehouse doors: infantry cannot hurt them (catapults can). Timber walls (tier 1 or less) and fences give way to anyone with a weapon.
 pub fn is_stone(kind: u8, tier: u8) -> bool { matches!(kind, WALL | GATE) && tier >= 2 }
 
@@ -140,6 +143,9 @@ impl std::hash::Hasher for CellHasher {
     fn write_u64(&mut self, v: u64) { self.0 = (self.0.rotate_left(5) ^ v).wrapping_mul(0x517cc1b727220a95); }
 }
 const FOE_CELL: f32 = 8.0;
+/// The length of (x, y). `sqrt` is correctly rounded on every machine, so a battle is computed the same in every browser and natively; `f32::hypot` comes from
+/// the platform's maths library (slower, and not bound to agree to the last bit between them).
+#[inline] pub(crate) fn hyp(x: f32, y: f32) -> f32 { (x * x + y * y).sqrt() }
 /// In the tests every grid search is checked against the full scan (off only to time the grid on its own: bench_tests).
 #[cfg(test)] pub(crate) static CHECK_GRID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 impl FoeGrid {
@@ -161,6 +167,17 @@ impl FoeGrid {
         self.put(j, k);
     }
     /// The nearest living unit of this side to `from` that `ok` accepts, and its squared distance; (usize::MAX, f32::MAX) when there is none.
+    /// Every living unit of this side in a cell that the disc of radius `r` round `c` touches (a superset of those within `r`: the caller measures).
+    fn each_within(&self, units: &[Unit], c: (f32, f32), r: f32, mut f: impl FnMut(usize, &Unit)) {
+        if self.lo.0 > self.hi.0 { return; }
+        let (a, z) = (Self::key(c.0 - r, c.1 - r), Self::key(c.0 + r, c.1 + r));
+        for cx in a.0.max(self.lo.0)..=z.0.min(self.hi.0) {
+            for cy in a.1.max(self.lo.1)..=z.1.min(self.hi.1) {
+                let Some(v) = self.bins.get(&(cx, cy)) else { continue };
+                for &q in v { let j = q as usize; let u = &units[j]; if u.alive && u.side == self.side { f(j, u); } }
+            }
+        }
+    }
     fn nearest(&self, units: &[Unit], from: (f32, f32), ok: impl Fn(&Unit) -> bool) -> (usize, f32) {
         let (mut best, mut bd) = (usize::MAX, f32::MAX);
         if self.lo.0 > self.hi.0 { return (best, bd); }
@@ -366,7 +383,7 @@ impl World {
             let mut best = usize::MAX; let mut bd = f32::MAX;
             for (j, u) in b.units.iter().enumerate() {
                 if !u.alive || u.side != 1 || u.escaped { continue; }
-                let d = (u.x - gx).hypot(u.y - gy);
+                let d = hyp(u.x - gx, u.y - gy);
                 if d <= reach && d >= close && d < bd { bd = d; best = j; }
             }
             if best == usize::MAX { continue; }
@@ -595,7 +612,7 @@ impl World {
             // one of ours caught in the water (a deck drawn up under him): he scrambles back towards the hall until he is on dry ground
             if u.side == 0 && !wet.is_empty() && u.elev <= 0.0 && !tower_guards[i] && self.own_wet(&b, &wet, &cr, u.x, u.y) {
                 let (hx, hy) = (self.buildings[0].x, self.buildings[0].y);
-                let (dx, dy) = (hx - u.x, hy - u.y); let d = dx.hypot(dy).max(0.1);
+                let (dx, dy) = (hx - u.x, hy - u.y); let d = hyp(dx, dy).max(0.1);
                 b.units[i].x = u.x + dx / d * ud.speed * dt; b.units[i].y = u.y + dy / d * ud.speed * dt;
                 continue;
             }
@@ -669,6 +686,11 @@ impl World {
                     continue;
                 }
             }
+            // a tower's archer or a wall's crossbowman still reloading stands where he is and cannot shoot: no foe to look for yet (most of a reload, every step;
+            // a crossbowman whose wall has come down is set on the ground first, as below)
+            if tower_guards[i] && !deploying && u.cd > 0.25 && u.anim <= 0.0 {
+                if !(u.held && u.pelev > 0.0 && !bars.iter().any(|q| (q.1 - u.hx).powi(2) + (q.2 - u.hy).powi(2) < 3.2 * 3.2)) { continue; }
+            }
             // nearest enemy
             let tower_guard = tower_guards[i];
             let (from_x, from_y) = if tower_guard { (u.hx, u.hy) } else { (u.x, u.y) };
@@ -678,7 +700,7 @@ impl World {
             let order = match slot { Some(s) if order.mode != tactics::FOCUS => tactics::Order { mode: order.mode, x: s.0, y: s.1 }, _ => order };
             let stance = b.tactics.stance_for(&u, tower_guard);
             let ordered = (order.x, order.y);
-            let distance_to_order = (ordered.0 - u.x).hypot(ordered.1 - u.y);
+            let distance_to_order = hyp(ordered.0 - u.x, ordered.1 - u.y);
             if let (true, Some(s), Some(o)) = (deploying, slot, co_obst.as_ref()) {
                 self.co_walk(&mut b, i, s, ud.speed * dt, o, &bars, &wet, &cr, &mut want, &mut dmg_b);
                 continue;
@@ -689,14 +711,14 @@ impl World {
                     if u.side == 0 { self.own_walk(&mut b, i, ordered.0, ordered.1, step, &wet, &cr, &mut want); }
                     else { self.move_attacker(&mut b, i, ((ordered.0 - u.x) / distance_to_order, (ordered.1 - u.y) / distance_to_order), step, &bars, &wet); }
                 } else if u.side == 0 && u.held && !tower_guard {
-                    let d = (u.hx - u.x).hypot(u.hy - u.y);
+                    let d = hyp(u.hx - u.x, u.hy - u.y);
                     if d > 1.5 { self.own_walk(&mut b, i, u.hx, u.hy, ud.speed * dt * if d > 5.0 { 1.5 } else { 1.0 }, &wet, &cr, &mut want); }
-                    let at_post = (u.hx - b.units[i].x).hypot(u.hy - b.units[i].y) < 1.8;
+                    let at_post = hyp(u.hx - b.units[i].x, u.hy - b.units[i].y) < 1.8;
                     b.units[i].elev = if at_post { u.pelev } else { 0.0 };
                 }
                 continue;
             }
-            let scan = |b: &Battle| {
+            #[cfg(test)] let scan = |b: &Battle| {   // (the full scan the grid searches are checked against in the tests)
                 let (mut best, mut bd, mut score) = (usize::MAX, f32::MAX, f32::MAX);
                 for j in 0..n {
                     if !b.units[j].alive || b.units[j].side == u.side { continue; }
@@ -712,13 +734,44 @@ impl World {
             };
             // the nearest foe from the grid (the same one the full scan finds: see FoeGrid); an order to focus or flank weighs the distance to the order's spot
             // too, which a nearest-first search cannot follow, so those few look at everyone
-            let (best, bd) = if matches!(order.mode, tactics::FOCUS | tactics::FLANK) { scan(&b) } else {
+            let (best, bd) = if matches!(order.mode, tactics::FOCUS | tactics::FLANK) {
+                // a foe counts only near the order's spot (within the order's reach) or right beside the soldier (4): look in those cells of the grid alone, and
+                // choose as the full scan does (the lowest priority, the first unit of the ties)
+                let reach = ud.range.max(8.0) + 8.0;
+                let (mut best, mut bd, mut score) = (usize::MAX, f32::MAX, f32::MAX);
+                let mut weigh = |j: usize, foe: &Unit| {
+                    let d = (foe.x - from_x).powi(2) + (foe.y - from_y).powi(2);
+                    let near_order = (foe.x - ordered.0).powi(2) + (foe.y - ordered.1).powi(2);
+                    if near_order > reach.powi(2) && d > 4.0f32.powi(2) { return; }
+                    let priority = d + 1.8 * near_order;
+                    if priority < score || (priority == score && j < best) { bd = d; score = priority; best = j; }
+                };
+                let grid = &grids[1 - u.side as usize];
+                grid.each_within(&b.units, ordered, reach, &mut weigh);
+                grid.each_within(&b.units, (from_x, from_y), 4.0, &mut weigh);
+                #[cfg(test)] if CHECK_GRID.load(std::sync::atomic::Ordering::Relaxed) { assert_eq!((best, bd), scan(&b), "the grid found another foe than the full scan for an order (unit {i})"); }
+                (best, bd)
+            } else {
                 let hold = matches!(order.mode, tactics::HOLD | tactics::FALL_BACK);
                 let limit = (ud.range + 5.0).powi(2);
                 let found = grids[1 - u.side as usize].nearest(&b.units, (from_x, from_y), |foe| !hold || (foe.x - ordered.0).powi(2) + (foe.y - ordered.1).powi(2) <= limit);
                 #[cfg(test)] if CHECK_GRID.load(std::sync::atomic::Ordering::Relaxed) { assert_eq!(found, scan(&b), "the grid found another foe than the full scan (unit {i})"); }
                 found
             };
+            // a wall's crossbowman about to loose picks the most armoured foe in his reach, not the nearest: his bolt goes through mail and plate, so he is
+            // wasted on a spearman while a knight or a boss closes in (heaviest first, then the nearest of them; only when loaded and a foe is in reach, so it costs one look a shot)
+            let reach = ud.range * if u.elev > 0.0 { radii::WALL_HEIGHT_RANGE } else { 1.0 };
+            let (best, bd) = if u.kind == CROSSBOW && u.side == 0 && b.units[i].cd <= 0.0 && best != usize::MAX && bd <= reach * reach {   // (nobody in reach, not even the nearest: no look round)
+                let mut pick = (best, bd, heft(&b.units[best]));
+                for (j, f) in b.units.iter().enumerate() {
+                    if !f.alive || f.side == u.side || f.escaped { continue; }
+                    let d = (f.x - from_x).powi(2) + (f.y - from_y).powi(2);
+                    if d > reach * reach { continue; }
+                    let h = heft(f);
+                    if h > pick.2 || (h == pick.2 && d < pick.1) { pick = (j, d, h); }
+                }
+                (pick.0, pick.1)
+            } else { (best, bd) };
             let d_enemy = bd.sqrt();
             if let (Some(s), Some(o)) = (slot, co_obst.as_ref()) {
                 // formed up: he keeps his place until a foe comes close (archers: into bowshot, unless told to hold their fire), then fights as anyone does; falling back, he does not stop
@@ -741,7 +794,7 @@ impl World {
             if u.held && u.pelev > 0.0 && !bars.iter().any(|q| (q.1 - u.hx).powi(2) + (q.2 - u.hy).powi(2) < 3.2 * 3.2) { b.units[i].pelev = 0.0; b.units[i].elev = 0.0; }   // the wall they stood on is gone
             let u = b.units[i].clone();
             if u.held && u.pelev > 0.0 { let (dx, dy) = (u.hx - u.x, u.hy - u.y); b.units[i].elev = if (dx * dx + dy * dy).sqrt() < 1.8 { u.pelev } else { 0.0 }; }
-            let rng = if tower_guard { radii::TOWER_RANGE } else if b.units[i].elev > 0.0 { ud.range * radii::WALL_HEIGHT_RANGE } else { ud.range };
+            let rng = if tower_guard && u.kind == ARCHER { radii::TOWER_RANGE } else if b.units[i].elev > 0.0 { ud.range * radii::WALL_HEIGHT_RANGE } else { ud.range };
             let aggro = if tower_guard { rng } else { (if u.side == 1 { 26.0 } else if u.held { rng.max(ud.range + 5.0) } else { 34.0 }) * tactics::stance_reach(stance) };
             let pinned = (tower_guard || b.units[i].elev > 0.0) && d_enemy > rng;
             let move_to_order = match order.mode {
@@ -821,7 +874,7 @@ impl World {
             if matches!(order.mode, tactics::HOLD | tactics::FALL_BACK) && distance_to_order <= 6.0 { continue; }
             if u.side == 1 && b.lair < 0 {
                 if let Some(wagon) = objective.filter(|o| o.kind == raid_objective::Kind::Caravan) {
-                    if (u.x - wagon.x).hypot(u.y - wagon.y) > 4.0 {
+                    if hyp(u.x - wagon.x, u.y - wagon.y) > 4.0 {
                         self.battle_move(&mut b, i, (wagon.x, wagon.y), ud.speed * dt, &bars, &wet, &cr, &mut want, &mut dmg_b);
                     }
                     continue;
@@ -872,9 +925,23 @@ impl World {
             (!self.ground_is_wet(p.0, p.1, h) || cr.iter().any(|c| c.down && c.on(p.0, p.1)))
                 && (self.height_ground(u.x, u.y) - h).abs() < 0.8
         };
+        // only units near each other can push: they are put in cells of SEP_CELL (more than the widest push, two engines SIEGE_SPACING apart) where they stand
+        // as the pass starts, and each looks at the units after him in his own and the eight cells round it, in the order of the units, as a look at every
+        // pair would (a unit pushed out of his cell in the pass is still found by the margin; the pushes are small)
+        const SEP_CELL: f32 = 5.0;
+        let sep_key = |x: f32, y: f32| ((x / SEP_CELL).floor() as i32, (y / SEP_CELL).floor() as i32);
+        let mut sep_bins: std::collections::HashMap<(i32, i32), Vec<u32>, CellHash> = Default::default();
+        let mut sep_at = vec![(0i32, 0i32); n];
+        for i in 0..n { if b.units[i].alive { let k = sep_key(b.units[i].x, b.units[i].y); sep_at[i] = k; sep_bins.entry(k).or_default().push(i as u32); } }
+        let mut near: Vec<u32> = Vec::new();
         for i in 0..n {
             if !b.units[i].alive { continue; }
-            for j in (i + 1)..n {
+            near.clear();
+            let k = sep_at[i];
+            for cx in (k.0 - 1)..=(k.0 + 1) { for cy in (k.1 - 1)..=(k.1 + 1) { if let Some(v) = sep_bins.get(&(cx, cy)) { near.extend(v.iter().copied().filter(|&j| j as usize > i)); } } }
+            near.sort_unstable();
+            for &j in &near {
+                let j = j as usize;
                 if !b.units[j].alive { continue; }
                 let (a, z) = (&b.units[i], &b.units[j]);
                 let (dx, dy) = (z.x - a.x, z.y - a.y);
@@ -923,7 +990,7 @@ impl World {
     fn co_walk(&mut self, b: &mut Battle, i: usize, to: (f32, f32), step: f32, o: &crate::members::Obst, bars: &[(usize, f32, f32, f32, u8)], wet: &[(f32, f32, f32)], cr: &[crate::lend::Cross], want: &mut Vec<u32>, damage: &mut Vec<(usize, f32)>) {
         let u = &b.units[i];
         let (x, y, side, kind) = (u.x, u.y, u.side, u.kind);
-        let d = (to.0 - x).hypot(to.1 - y);
+        let d = hyp(to.0 - x, to.1 - y);
         if d > 0.25 {
             let s = step.min(d);
             match self.co_dir(o, x, y, to.0, to.1, s, company::spacing(kind).2) {
@@ -940,7 +1007,7 @@ impl World {
                 None => {}   // (hemmed in: he waits for the way to clear)
             }
         }
-        if (to.0 - b.units[i].x).hypot(to.1 - b.units[i].y) <= 1.0 {
+        if hyp(to.0 - b.units[i].x, to.1 - b.units[i].y) <= 1.0 {
             if let Some(c) = b.tactics.company_of(&b.units[i]) { b.units[i].face = c.fy.atan2(c.fx); }
         }
     }
@@ -952,7 +1019,7 @@ impl World {
             return;
         }
         let (dx, dy) = (to.0 - u.x, to.1 - u.y);
-        let len = dx.hypot(dy);
+        let len = hyp(dx, dy);
         if len < 1e-3 { return; }
         let blocked = self.move_attacker(b, i, (dx / len, dy / len), step.min(len), bars, wet);
         if let Some(blk) = blocked { self.on_block(b, i, blk, bars, damage, SUBSTEP); }
@@ -961,7 +1028,7 @@ impl World {
     fn skirmish_step(&self, b: &mut Battle, i: usize, to: (f32, f32), bars: &[(usize, f32, f32, f32, u8)], wet: &[(f32, f32, f32)], cr: &[crate::lend::Cross]) -> bool {
         let u = &b.units[i];
         let (x, y) = to;
-        if bars.iter().any(|&(_, bx, by, r, _)| (bx - x).hypot(by - y) < r + 0.6)
+        if bars.iter().any(|&(_, bx, by, r, _)| hyp(bx - x, by - y) < r + 0.6)
             || self.own_wet(b, wet, cr, x, y)
             || (self.ground_is_wet(x, y, self.height_ground(x, y)) && !cr.iter().any(|c| c.down && c.on(x, y)))
             || (self.height_ground(u.x, u.y) - self.height_ground(x, y)).abs() > 1.1
@@ -1053,7 +1120,7 @@ impl World {
 
     /// Is the straight line from (ax, ay) to (bx, by) dry for our own soldiers (the last `tail` units before the end are not looked at: a foe may stand in the water)?
     fn own_line_dry(&self, b: &Battle, wet: &[(f32, f32, f32)], cr: &[crate::lend::Cross], a: (f32, f32), t: (f32, f32), tail: f32) -> bool {
-        let l = (t.0 - a.0).hypot(t.1 - a.1); let n = ((l - tail).max(0.0) / 1.0).ceil() as i32;
+        let l = hyp(t.0 - a.0, t.1 - a.1); let n = ((l - tail).max(0.0) / 1.0).ceil() as i32;
         (1..=n).all(|q| { let f = (q as f32 / (l / 1.0).ceil().max(1.0)).min(1.0); !self.own_wet(b, wet, cr, a.0 + (t.0 - a.0) * f, a.1 + (t.1 - a.1) * f) })
     }
 
@@ -1062,19 +1129,19 @@ impl World {
     fn own_walk(&self, b: &mut Battle, i: usize, tx: f32, ty: f32, step: f32, wet: &[(f32, f32, f32)], cr: &[crate::lend::Cross], want: &mut Vec<u32>) {
         let (x, y) = (b.units[i].x, b.units[i].y);
         let go = |b: &mut Battle, gx: f32, gy: f32| {
-            let (dx, dy) = (gx - x, gy - y); let d = dx.hypot(dy);
+            let (dx, dy) = (gx - x, gy - y); let d = hyp(dx, dy);
             if d < 1e-4 { return; }
             let s = step.min(d); let (nx, ny) = (x + dx / d * s, y + dy / d * s);
             b.units[i].face = dy.atan2(dx);
             if !self.own_wet(b, wet, cr, nx, ny) || self.own_wet(b, wet, cr, x, y) { b.units[i].x = nx; b.units[i].y = ny; }   // (never a step into the water)
         };
         if let Some(c) = cr.iter().find(|c| c.db >= 0 && c.on(x, y)) { want.push(c.db as u32); }   // (somebody is on the deck: it stays down)
-        let d_t = (tx - x).hypot(ty - y);
+        let d_t = hyp(tx - x, ty - y);
         if d_t < 1e-3 { return; }
         if self.own_line_dry(b, wet, cr, (x, y), (tx, ty), 3.0) { go(b, tx, ty); return; }
         // on a deck: carry on to the end that is nearer the goal
         if let Some(c) = cr.iter().find(|c| c.down && c.on(x, y)) {
-            let (da, db) = ((c.ax - tx).hypot(c.ay - ty), (c.bx - tx).hypot(c.by - ty));
+            let (da, db) = (hyp(c.ax - tx, c.ay - ty), hyp(c.bx - tx, c.by - ty));
             let e = if da < db { (c.ax, c.ay) } else { (c.bx, c.by) };
             go(b, e.0, e.1); return;
         }
@@ -1083,12 +1150,12 @@ impl World {
         for (k, c) in cr.iter().enumerate() {
             if !c.down && !c.lendable { continue; }
             for (n, f) in [((c.ax, c.ay), (c.bx, c.by)), ((c.bx, c.by), (c.ax, c.ay))] {
-                let cost = (n.0 - x).hypot(n.1 - y) + (f.0 - n.0).hypot(f.1 - n.1) + (tx - f.0).hypot(ty - f.1);
+                let cost = hyp(n.0 - x, n.1 - y) + hyp(f.0 - n.0, f.1 - n.1) + hyp(tx - f.0, ty - f.1);
                 if best.map_or(true, |q| cost < q.0) && self.own_line_dry(b, wet, cr, (x, y), n, 0.0) && self.own_line_dry(b, wet, cr, f, (tx, ty), 3.0) { best = Some((cost, n, k)); }
             }
         }
         let Some((_, near, k)) = best else { b.units[i].face = (ty - y).atan2(tx - x); return };   // no way over: it waits at the water's edge
-        let c = cr[k]; let dn = (near.0 - x).hypot(near.1 - y);
+        let c = cr[k]; let dn = hyp(near.0 - x, near.1 - y);
         if c.db >= 0 && dn < 18.0 { want.push(c.db as u32); }
         if dn > 0.8 { go(b, near.0, near.1); }
         else if c.down { let far = if (c.ax - near.0).abs() + (c.ay - near.1).abs() < 0.01 { (c.bx, c.by) } else { (c.ax, c.ay) }; go(b, far.0, far.1); }
@@ -1118,8 +1185,8 @@ impl World {
             for k in (0..ts.len()).step_by(5) {
                 let (tx, ty) = (ts[k], ts[k + 1]);
                 let t = (((tx - ox) * vx + (ty - oy) * vy) / vv).clamp(0.0, 1.0);
-                let d = (tx - (ox + vx * t)).hypot(ty - (oy + vy * t));
-                if d <= 6.0 && !felled.iter().any(|q| (q[0] - tx).hypot(q[1] - ty) < q[2]) { felled.push([tx, ty, 3.0]); }
+                let d = hyp(tx - (ox + vx * t), ty - (oy + vy * t));
+                if d <= 6.0 && !felled.iter().any(|q| hyp(q[0] - tx, q[1] - ty) < q[2]) { felled.push([tx, ty, 3.0]); }
             }
         }
         let was = b.units[i].wading;
@@ -1206,7 +1273,7 @@ impl World {
         for kind in 0..NK {
             for _ in 0..d.units[kind] {
                 let a = j as f32 * 2.4; let r = 1.0 + (j / 8) as f32 * 1.4;
-                let (mut px, mut py) = if camped && (camp[j as usize].0 - d.x).hypot(camp[j as usize].1 - d.y) <= CAMP_REACH { camp[j as usize] } else { (d.x + a.cos() * r, d.y + a.sin() * r) };
+                let (mut px, mut py) = if camped && hyp(camp[j as usize].0 - d.x, camp[j as usize].1 - d.y) <= CAMP_REACH { camp[j as usize] } else { (d.x + a.cos() * r, d.y + a.sin() * r) };
                 if self.own_wet(&b, &wet, &cr, px, py) { px = d.x; py = d.y; }   // (never into the water)
                 let mut u = Unit::new(0, kind as u8, px, py, face); u.det = d.id; u.cd = 0.3;
                 b.units.push(u); b.start_side[0] += 1; j += 1;
