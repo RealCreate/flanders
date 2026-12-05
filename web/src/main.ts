@@ -2282,6 +2282,19 @@ function toggleBattleView() {
   if (!opening) document.querySelector<HTMLButtonElement>('#battle-acts [data-label="Battle view"]')?.focus();
 }
 
+/** The objective's line in the battle panel: what to do, how long, and plainly whether it is going well (kept, being taken, lost). */
+function raidGoalLine(o: RaidObjective, deployment: number): string {
+  const caravan = o.kind === 'caravan', pct = Math.round(o.capture * 100);
+  const time = `${arrivalTime(o.left, TICK_RATE)} ${deployment > 0 ? 'after deployment' : 'left'}`;
+  const [cls, text] = o.lost
+    ? ['lost', caravan ? 'Caravan lost: the raiders took the wagon. Drive them off to save the village.' : 'Gate lost. Drive off the raiders.']
+    : !caravan ? ['', `${objectiveName(o)} · ${time}`]
+    : o.capture > 0 ? ['danger', `Raiders are taking the wagon (${pct}%): get soldiers next to it! · ${time}`]
+    : o.left > 0 ? ['', `Protect the caravan · ${time} · keep soldiers by the wagon`]
+    : ['', 'The wagon leaves as soon as no raider is at it'];
+  return `<small class="raid-goal ${cls}">${esc(text)}</small>`;
+}
+
 function battleBanner() {
   const list: { v: Village; who: string; mine: boolean; key: string }[] = [{ v: lv, who: 'your village', mine: true, key: 'me' }, ...[...rivals.values()].map(r => ({ v: r.village, who: r.name + "'s village", mine: false, key: r.key }))];
   for (const { v, mine, key } of list) {   // every village is watched, including during the warning period
@@ -2319,7 +2332,7 @@ function battleBanner() {
       const ready = preparing ? Math.min(w.army()[1], towers.reduce((n, tower) => n + tower.slots, 0)) : 0;
       const paused = preparing && (speed === 0 || !!watch.review);
       const briefing = objective
-        ? `<small class="raid-goal">${objectiveName(objective)} · ${objective.kind === 'gate' ? 'Keep it standing until the raiders break.' : 'Keep soldiers near the wagon until it can leave.'} Click to locate it.</small>`
+        ? `<small class="raid-goal">${objectiveName(objective)} · ${objective.kind === 'gate' ? 'Keep it standing until the raiders break.' : 'Keep soldiers by the wagon until it can leave: an army camped by it guards it.'} Click to locate it.</small>`
         : '<small>Muster troops and man your towers.</small>';
       ui.battle(`${icon('attack', 16, { mono: true })} Raiders approaching<small>${esc(text)}${paused ? ' Countdown paused.' : ''}</small>${briefing}`,
         () => rig.focus(objective?.x ?? f.x, objective?.z ?? f.z, 65), mine ? { greed: w.bribe_greed() } : undefined);
@@ -2358,11 +2371,7 @@ function battleBanner() {
     const greed = role === 'defend' && !lair && tag === 0 ? w.bribe_greed() : undefined;
     const offer = greed !== undefined && replay?.target !== v ? bribeOffer(w.bribe_price(), w.stocks()[GOLD], greed) : undefined;
     const deployment = w.battle_deploy_remaining();
-    const objectiveLine = objective ? `<small class="raid-goal">${objectiveName(objective)} · ${objective.lost
-      ? 'Lost. Drive off the raiders.'
-      : objective.left > 0
-        ? `${arrivalTime(objective.left, TICK_RATE)} ${deployment > 0 ? 'after deployment' : 'remaining'} at 1×${objective.capture > 0 ? ` · Capture ${Math.round(objective.capture * 100)}%` : ''}`
-        : `Clear the wagon’s escape route · Capture ${Math.round(objective.capture * 100)}%`}</small>` : '';
+    const objectiveLine = objective ? raidGoalLine(objective, deployment) : '';
     const elapsed = (deployment > 0 ? `Forming up · ${Math.ceil(deployment)}s` : `${Math.round(w.battle_time())}s`)
       + (speed > 1 && role !== 'watch' ? ' · Normal speed during battle' : '');
     // One headline (where, the tally, the clock) and one line of what is going on: the how-to lives in the tooltip, not on the screen.

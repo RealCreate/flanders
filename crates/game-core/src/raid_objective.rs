@@ -7,7 +7,9 @@ const GATE_SECS: f32 = 55.0;
 const CARAVAN_SECS: f32 = 42.0;
 const CAPTURE_SECS: f32 = 7.0;
 const WAGON_REACH: f32 = 8.0;
-const DEFEND_REACH: f32 = 11.0;
+pub(crate) const DEFEND_REACH: f32 = 11.0;
+/// A field army of the village standing this near the wagon when raiders come joins the fight by itself and guards it (see battle::defence_step).
+pub(crate) const GUARD_REACH: f32 = 22.0;
 const RESCUE_GRAIN: i32 = 45;
 
 #[derive(Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -179,4 +181,38 @@ mod tests {
         assert!(!w.battle_active());
         assert_eq!(w.stock[GR as usize], 1 + RESCUE_GRAIN);
     }
+
+    /// The case a player reported: an army marched to the wagon and made camp there, and the raiders walked past it, took the wagon and burned the village.
+    /// An army camped by the wagon joins the fight by itself, takes posts round the wagon and keeps it; one camped far off stays out of it.
+    #[test]
+    fn an_army_camped_by_the_wagon_joins_by_itself_and_keeps_it() {
+        let run = |at: f32| {
+            let mut w = village();
+            w.raid_warning_rf = 0.65;
+            let [kind, x, y, ..] = w.raid_objective()[..] else { panic!("no wagon in the warning") };
+            assert_eq!(kind, 2.0);
+            w.army = [8, 6, 0, 4, 0, 0];
+            let id = w.det_form(&[8, 6, 0, 4, 0, 0]);
+            assert!(id > 0);
+            let d = w.dets.iter_mut().find(|d| d.id == id).unwrap();
+            let (dx, dy) = (x - w.ox as f32, y - w.oy as f32); let l = dx.hypot(dy);
+            (d.x, d.y) = (x + dx / l * at, y + dy / l * at);   // out beyond the wagon, on the raiders' side
+            w.step();
+            assert!(w.battle_active());
+            let mut joined = false; let mut guards = 0;
+            for _ in 0..400 {
+                w.step(); w.stock[GR as usize] = 2000;
+                let Some(b) = &w.battle else { break };
+                if b.units.iter().any(|u| u.det == id) { joined = true; }
+                guards = guards.max(b.units.iter().filter(|u| u.det == id && u.alive && u.held && (u.hx - x).hypot(u.hy - y) < DEFEND_REACH).count());
+            }
+            (joined, guards, w.take_events().chunks_exact(4).any(|e| e[..3] == [EV_RAID_OBJECTIVE, 2, 0]))
+        };
+        let (joined, guards, lost) = run(6.0);
+        assert!(joined && guards >= 10, "the army by the wagon joined and posted guards round it ({guards})");
+        assert!(!lost, "with the army guarding it the wagon is not taken");
+        let (joined, _, _) = run(140.0);
+        assert!(!joined, "an army camped far from the fight stays out of it");
+    }
+
 }

@@ -2763,21 +2763,42 @@ impl World {
     }
 
     /// What the invisible paths depend on, without them.
+    /// Only what moves a path between villages counts: buildings, roads, bridges and the shape of the ground. Felled trees and whether a battle is on do not: raiders and
+    /// marching armies fell trees all the time, and every one of them used to set all the paths to be worked out again, about a second of work each, in one tick.
     fn links_free_stamp(&mut self) -> u64 {
         let kept = std::mem::take(&mut self.links);
-        let s = self.route_revision();
+        let mut h = self.net_stamp() ^ self.ground_stamp().rotate_left(17) ^ u64::from(self.auto_bridge);
+        let mut mix = |v: u64| { h ^= v; h = h.wrapping_mul(0x100000001b3); };
+        for b in &self.bridges { for v in b { mix(v.to_bits() as u64); } }
+        mix(self.road_sig); mix(self.roads.len() as u64);
+        for b in self.buildings.iter().filter(|b| b.kind == DRAWBRIDGE) { mix((b.status as u64) << 1 | (b.progress > 0) as u64); }
         self.links = kept;
-        s
+        h
     }
 
     /// Every few ticks: when something was built or torn down since the invisible paths were worked out, work them out again, so they never run through a building that came later and go
     /// round one that was taken away. A path whose goal can no longer be reached stays as it was.
     fn refresh_links(&mut self) {
-        if self.links.is_empty() || self.tick % 8 != 0 || self.buildings.is_empty() { return; }
+        // (not while a battle is on: burning buildings and craters change the village every moment; the paths are brought up to date once it is over)
+        if self.links.is_empty() || self.tick % 8 != 0 || self.buildings.is_empty() || self.battle.is_some() { return; }
         let stamp = self.links_free_stamp();
         if stamp == self.link_stamp.get() { return; }
         let old = std::mem::take(&mut self.links);
-        let fresh: Vec<Vec<(f32, f32)>> = old.iter().map(|pl| match pl.last() { Some(&(tx, ty)) => self.link_route(tx, ty).unwrap_or_else(|_| pl.clone()), None => pl.clone() }).collect();
+        // What changed is in the village (a building, a road, a ditch): only the stretch of each path from the gate out past the last building is worked out again, and
+        // the rest, out in the open land, is kept. Working out the whole way to a far village each time took about a second for every building put up.
+        let (hx, hy) = (self.buildings[0].x, self.buildings[0].y);
+        let reach = self.buildings.iter().map(|b| (b.x - hx).hypot(b.y - hy) + footprint(b.kind, b.tier)).fold(0.0f32, f32::max) + 30.0;
+        let fresh: Vec<Vec<(f32, f32)>> = old.iter().map(|pl| {
+            let Some(&(tx, ty)) = pl.last() else { return pl.clone() };
+            let full = || self.link_route(tx, ty).unwrap_or_else(|_| pl.clone());
+            match pl.iter().position(|p| (p.0 - hx).hypot(p.1 - hy) > reach) {
+                Some(k) if k + 1 < pl.len() => match self.link_route(pl[k].0, pl[k].1) {
+                    Ok(mut head) => { head.extend_from_slice(&pl[k + 1..]); head }
+                    Err(_) => full(),
+                },
+                _ => full(),
+            }
+        }).collect();
         self.links = fresh;
         self.link_stamp.set(stamp);
         if !self.defer_roads { self.rebuild_roads(); }
@@ -3269,6 +3290,7 @@ impl World {
             10 => { let name = (a.rem_euclid(4)) as u8; self.begin_boss_raid(RAID_BOSS, a as f32 * 0.01, b.clamp(0, 1000) as f32 / 1000.0, name) }   // a raid led by a boss (testing)
             5 => { self.ignite(a.max(0) as usize); true }
             13 => { self.reveal(a as f32, b as f32, 150.0); true }
+            14 => { if self.battle.is_some() { return false; } self.raid_warning_angle = a as f32 * 0.01; self.raid_warning_rf = b.clamp(0, 999) as f32 / 1000.0; self.raid_warning_boss = false; self.raid_warning_ticks = 30; true }   // an announced raid in 30 ticks (testing: rf below 0.55 a gate to hold, up to 0.82 a caravan)
             6 => { self.end_plague(); true }
             9 => { if self.plague_active() { false } else { self.start_plague(); true } }   // an outbreak now
             7 => {   // put out every fire (buildings and wildfires)
@@ -3768,7 +3790,7 @@ pub fn state_hash_part_names() -> String { HASH_PART_NAMES.to_string() }
 /// Cheap once the navigation grid of `seed` has been built (see `warm_navigation`).
 /// Moved by hand when a rule changes that the scripted village of `rules_fingerprint` never meets (a repair in a battle, the mint, a burning building pulled down...),
 /// so that builds which would replay a history differently still tell each other apart. 1: the fixes of the audit of 29 November 2026, second round; 2: the tier balance; 3: crossbow and gun batteries, ramparts; 4: the library and its studies, the armoury's among them (docs/AUDIT-FIXES.md); 5: crossbowmen on stone walls (their bolts, pace and armour, the walk's height, crossbows handed back), and the archers posted in towers and on walls eat.
-const RULES_REVISION: u64 = 6;
+const RULES_REVISION: u64 = 7;
 
 #[wasm_bindgen]
 pub fn rules_fingerprint(seed: u64) -> String {
@@ -6690,6 +6712,34 @@ mod pathnet_tests {
         for _ in 0..16 { w.step(); }
         assert_ne!(w.links[0], before, "the path did not move");
         assert_eq!(inside(&w), 0, "the moved path still runs through a building: {:?}", w.links[0]);
+    }
+
+    /// A player saw the game stall for about a second, again and again: every building put up, and every tree felled by raiders or a marching army, had all the chained
+    /// paths worked out again the whole way to the far village. Now only a change in the village counts, only the stretch inside it is redone, and never during a battle.
+    #[test]
+    fn a_chained_path_is_redone_only_inside_the_village_and_not_for_felled_trees_or_mid_battle() {
+        let mut w = World::new(1337, 0, 0); w.stock = [30000; N_RES]; w.population = 20; w.buildings[0].tier = 3; w.after_change();
+        for (k, x, y) in [(HOUSE, 40, 4), (HOUSE, -40, 6), (TOWER, 0, 30)] { w.place(k, x, y, 0); }
+        assert_eq!(w.link_village(400.0, 40.0), 0);
+        for _ in 0..16 { w.step(); w.stock[GR as usize] = 3000; }
+        let before = w.links[0].clone();
+        // a tree felled out in the woods: nothing to redo
+        w.felled.push([200.0, 80.0, 3.0]); w.map_ver += 1;
+        for _ in 0..16 { w.step(); w.stock[GR as usize] = 3000; }
+        assert_eq!(w.links[0], before, "a felled tree set the path to be redone");
+        // a building in the village: the path is redone where it runs through the village, and its stretch out in the land is kept as it was
+        let on = before.iter().skip(1).copied().find(|p| p.0.hypot(p.1) > 45.0 && p.0.hypot(p.1) < 90.0).expect("a point of the path in the village");
+        assert!(w.place(HOUSE, on.0.round() as i32, on.1.round() as i32, 0) >= 0);
+        for _ in 0..16 { w.step(); w.stock[GR as usize] = 3000; }
+        let after = w.links[0].clone();
+        assert_ne!(after, before, "the path did not move round the new house");
+        let tail: Vec<_> = before.iter().filter(|p| p.0.hypot(p.1) > 200.0).copied().collect();
+        assert!(tail.len() >= 2 && after.ends_with(&tail), "the far stretch was kept as it was");
+        // during a battle a building lost changes nothing until it is over
+        assert!(w.start_raid(0.0, &[4, 0, 0, 0, 0, 0], 0));
+        w.place(HOUSE, -60, -40, 0);
+        for _ in 0..16 { w.step(); w.stock[GR as usize] = 3000; if !w.battle_active() { break; } }
+        if w.battle_active() { assert_eq!(w.links[0], after, "the path was redone during the battle"); }
     }
 
     #[test]

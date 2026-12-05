@@ -766,3 +766,5 @@ button.cs-co small { opacity: .75; font-style: italic; }
 #battle-controls:has(#co-bar.has-sel:not([hidden])) #battle-orders { display: none; }
 #battle-orders [data-order="0"][hidden] { display: none; }
 .raid-greed[hidden] { display: none; }
+#battle small.raid-goal.danger { color: #fff; background: #b3261e; border-radius: 3px; padding: 1px 6px; animation: pulse 1.2s ease-in-out infinite; }
+#battle small.raid-goal.lost { color: #ffb4a0; text-decoration: none; }

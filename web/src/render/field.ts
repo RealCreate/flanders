@@ -260,10 +260,10 @@ export class FieldView {
 
   /** How badly the ground under a camp is in its way: each tent, the pavilion, the trough, the stores, the engines, the fence and the yard inside it that stands on water, a slope, a rock, a building or
    *  a tree counts. 0 is a clear site. */
-  private siteCost(lay: Camp): number {
+  private siteCost(lay: Camp, cap = Infinity): number {
     const s = this.site; if (!s) return 0;
     let c = 0;
-    const hit = (x: number, z: number, r: number, w: number) => { if (s.blocked(x, z, r)) c += w; };
+    const hit = (x: number, z: number, r: number, w: number) => { if (c < cap && s.blocked(x, z, r)) c += w; };   // (past `cap` the site has lost already: the rest is not looked at)
     for (const t of lay.tents) hit(t.x, t.z, 2.1, 3);
     for (const f of lay.fires) hit(f.x, f.z, 1.2, 2);
     if (lay.commander) hit(lay.commander.x, lay.commander.z, 3, 3);
@@ -285,11 +285,12 @@ export class FieldView {
    *  with lower numbers); if nowhere is clear, the least bad place. */
   /** Where a camp may stand, or null: at the army, or on rings 4 units apart round it (3 rings: at most 12 away), the clearest, and only if it is clear enough. */
   private chooseSite(d: Det, x: number, z: number, yaw: number, troops: number, horses: number, engines: number): Camp | null {
-    this.site?.begin();
-    let best: Camp | null = null, bestCost = Infinity;
+    let best: Camp | null = null, bestCost = Infinity, reach = 0;
     const tryAt = (px: number, pz: number) => {
       const lay = campLayout(px, pz, yaw, troops, horses, engines); if (!lay) return true;
-      const cost = this.siteCost(lay) + (this.overlap(d, lay) ? 50 : 0);
+      if (!reach) { reach = 2 * lay.radius + CAMP_SEARCH_RINGS * 4 + 8; this.site?.begin({ x, z, r: reach }); }   // (everything any site tried could stand on)
+      const over = this.overlap(d, lay) ? 50 : 0;
+      const cost = this.siteCost(lay, bestCost - over) + over;
       if (cost < bestCost) { best = lay; bestCost = cost; }
       return cost === 0;
     };
