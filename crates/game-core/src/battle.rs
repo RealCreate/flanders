@@ -133,9 +133,9 @@ struct FoeGrid { side: u8, at: Vec<(i32, i32)>, bins: std::collections::HashMap<
 /// A cheap hash for a cell key (the default SipHash was most of a battle substep's own time: `nearest` looks up many cells). The map is only ever looked up,
 /// never iterated, so the hash cannot change what is found.
 #[derive(Default, Clone, Copy)]
-struct CellHash;
+pub(crate) struct CellHash;
 impl std::hash::BuildHasher for CellHash { type Hasher = CellHasher; fn build_hasher(&self) -> CellHasher { CellHasher(0) } }
-struct CellHasher(u64);
+pub(crate) struct CellHasher(u64);
 impl std::hash::Hasher for CellHasher {
     fn finish(&self) -> u64 { self.0 }
     fn write(&mut self, b: &[u8]) { for &x in b { self.write_u64(x as u64); } }
@@ -197,8 +197,17 @@ impl FoeGrid {
         for k in 0..=reach {
             if k == 0 { look(c, &mut best, &mut bd); }
             else {
-                for x in (c.0 - k)..=(c.0 + k) { look((x, c.1 - k), &mut best, &mut bd); look((x, c.1 + k), &mut best, &mut bd); }
-                for y in (c.1 - k + 1)..=(c.1 + k - 1) { look((c.0 - k, y), &mut best, &mut bd); look((c.0 + k, y), &mut best, &mut bd); }
+                // only the part of the ring inside the box (the same cells the full ring would find anyone in; ties go by index, so the order does not matter)
+                let (x0, x1) = ((c.0 - k).max(lo.0), (c.0 + k).min(hi.0));
+                if x0 <= x1 {
+                    if c.1 - k >= lo.1 { for x in x0..=x1 { look((x, c.1 - k), &mut best, &mut bd); } }
+                    if c.1 + k <= hi.1 { for x in x0..=x1 { look((x, c.1 + k), &mut best, &mut bd); } }
+                }
+                let (y0, y1) = ((c.1 - k + 1).max(lo.1), (c.1 + k - 1).min(hi.1));
+                if y0 <= y1 {
+                    if c.0 - k >= lo.0 { for y in y0..=y1 { look((c.0 - k, y), &mut best, &mut bd); } }
+                    if c.0 + k <= hi.0 { for y in y0..=y1 { look((c.0 + k, y), &mut best, &mut bd); } }
+                }
             }
             // anyone in ring k + 1 or further is at least k cells away (less a hair for rounding): done once that is farther than the best so far
             let floor = (k as f32 * FOE_CELL - 0.01).max(0.0);
@@ -1173,7 +1182,9 @@ impl World {
         let slow = if b.units[i].wading { if b.units[i].kind == 3 || b.units[i].kind == RAM { WADE_KNIGHT } else { WADE_SPEED } } else if b.units[i].soak > 0.0 { SOAK_SPEED } else { 1.0 };
         let (nx, ny) = (ox + mx * step * slow, oy + my * step * slow);
         for (bi, &(_, bx, by, r, _)) in bars.iter().enumerate() {
-            let (dn, d0) = (((nx - bx).powi(2) + (ny - by).powi(2)).sqrt(), ((ox - bx).powi(2) + (oy - by).powi(2)).sqrt());
+            let dn2 = (nx - bx).powi(2) + (ny - by).powi(2);
+            if dn2 > (r + 0.61) * (r + 0.61) { continue; }   // (clearly out of reach: the exact test below could not pass, so skip its square roots)
+            let (dn, d0) = (dn2.sqrt(), ((ox - bx).powi(2) + (oy - by).powi(2)).sqrt());
             if dn < r + 0.6 && dn < d0 { b.units[i].face = (by - oy).atan2(bx - ox); return Some(Block::Bar(bi)); }
         }
         b.units[i].x = nx; b.units[i].y = ny; b.units[i].face = my.atan2(mx);
@@ -1182,11 +1193,20 @@ impl World {
             let (bx0, by0, bx1, by1) = (ox.min(nx) - 6.5, oy.min(ny) - 6.5, ox.max(nx) + 6.5, oy.max(ny) + 6.5);
             let ts = match memo { Some(m) => terrain::trees_memo(seed, &mut m.borrow_mut(), bx0, by0, bx1, by1), None => terrain::trees(seed, bx0, by0, bx1, by1) };
             let vx = nx - ox; let vy = ny - oy; let vv = (vx * vx + vy * vy).max(1e-4);
+            // The trees in the corridor, then only the clearings that could cover one of them (one pass over the list per step, not one per tree).
+            // Which clearings are tested changes nothing: a clearing that cannot reach the corridor's box could never have answered yes.
+            let mut hit: Vec<(f32, f32)> = vec![];
+            let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
             for k in (0..ts.len()).step_by(5) {
                 let (tx, ty) = (ts[k], ts[k + 1]);
                 let t = (((tx - ox) * vx + (ty - oy) * vy) / vv).clamp(0.0, 1.0);
-                let d = hyp(tx - (ox + vx * t), ty - (oy + vy * t));
-                if d <= 6.0 && !felled.iter().any(|q| hyp(q[0] - tx, q[1] - ty) < q[2]) { felled.push([tx, ty, 3.0]); }
+                if hyp(tx - (ox + vx * t), ty - (oy + vy * t)) <= 6.0 { hit.push((tx, ty)); x0 = x0.min(tx); y0 = y0.min(ty); x1 = x1.max(tx); y1 = y1.max(ty); }
+            }
+            if !hit.is_empty() {
+                let mut near: Vec<[f32; 3]> = felled.iter().filter(|q| q[0] > x0 - q[2] - 0.01 && q[0] < x1 + q[2] + 0.01 && q[1] > y0 - q[2] - 0.01 && q[1] < y1 + q[2] + 0.01).copied().collect();
+                for (tx, ty) in hit {
+                    if !near.iter().any(|q| hyp(q[0] - tx, q[1] - ty) < q[2]) { felled.push([tx, ty, 3.0]); near.push([tx, ty, 3.0]); }
+                }
             }
         }
         let was = b.units[i].wading;

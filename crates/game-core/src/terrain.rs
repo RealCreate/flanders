@@ -461,7 +461,7 @@ fn tree_of_cell(seed: u64, s: &[(f32, f32)], cx: i32, cy: i32) -> Option<[f32; 5
 /// The trees of cells already worked out, for one seed (derived: a pure function of the seed and the cell, so it never changes a result). Raiders look at the
 /// trees round every step they take; working them out from the noise each time was most of a battle's cost (audit 12a).
 #[derive(Clone, Default)]
-pub struct TreeMemo { sites: Option<Vec<(f32, f32)>>, cells: std::collections::HashMap<(i32, i32), Option<[f32; 5]>> }
+pub struct TreeMemo { sites: Option<Vec<(f32, f32)>>, cells: std::collections::HashMap<(i32, i32), Option<[f32; 5]>, crate::battle::CellHash> }   // (looked up, never iterated: the cheap cell hash cannot change a result)
 
 /// `trees`, through the memo: the same trees in the same order.
 pub fn trees_memo(seed: u64, memo: &mut TreeMemo, x0: f32, y0: f32, x1: f32, y1: f32) -> Vec<f32> {
@@ -469,10 +469,10 @@ pub fn trees_memo(seed: u64, memo: &mut TreeMemo, x0: f32, y0: f32, x1: f32, y1:
     let (cx0, cx1) = ((x0 / cell).floor() as i32, (x1 / cell).ceil() as i32);
     let (cy0, cy1) = ((y0 / cell).floor() as i32, (y1 / cell).ceil() as i32);
     if memo.cells.len() > 400_000 { memo.cells.clear(); }   // (about 15 MB: a long war across the whole map)
-    let s = memo.sites.get_or_insert_with(|| sites(seed)).clone();
+    let s: &[(f32, f32)] = memo.sites.get_or_insert_with(|| sites(seed));   // (borrowed: copying the whole site list on every call cost more than the lookups)
     let mut out = vec![];
     for cy in cy0..cy1 { for cx in cx0..cx1 {
-        let t = *memo.cells.entry((cx, cy)).or_insert_with(|| tree_of_cell(seed, &s, cx, cy));   // (looked up, never iterated: the order is the loops')
+        let t = *memo.cells.entry((cx, cy)).or_insert_with(|| tree_of_cell(seed, s, cx, cy));   // (looked up, never iterated: the order is the loops')
         if let Some(t) = t { out.extend_from_slice(&t); }
     } }
     out

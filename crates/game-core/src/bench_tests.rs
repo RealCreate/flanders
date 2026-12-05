@@ -52,6 +52,6 @@ fn bench_battle_walls() {
         let t = std::time::Instant::now(); let mut ticks = 0;
         for _ in 0..40 { if w.battle.is_none() { break; } w.step(); ticks += 1; }
         let ms = t.elapsed().as_secs_f64() * 1000.0 / ticks.max(1) as f64;
-        println!("BENCH walls manned {manned} units {units} ticks {ticks} ms/tick {ms:.2}");
+        println!("BENCH walls manned {manned} units {units} ticks {ticks} ms/tick {ms:.2} hash {}", w.state_hash());
     }
 }
