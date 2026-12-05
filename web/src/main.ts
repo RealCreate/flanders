@@ -3196,6 +3196,14 @@ const wallTools = new WallDesigner({
   nextFrame: f => requestAnimationFrame(() => f()),
 }, (n, size) => icon(n as IconName, size), () => keyNames('cancel'));
 const wallBrush = () => wallTools.brush;
+/** What one dab of the brush costs, for the tip under the pointer ('' when it costs nothing or does nothing). */
+function brushCostHtml(st: { act: string; bit?: number; on?: boolean; n?: number }, idx: number): string {
+  const w = lv.world, stocks = Array.from(w.stocks()); let cost: [number, number][] = [];
+  if (st.act === 'upgrade') cost = wallTools.raisePlan([idx]).total;
+  else if (st.act === 'garrison' && (st.n ?? 0) > (w.garrison_flat()[idx] ?? 0)) cost = crossbowCost(1);
+  else if (st.act === 'option' && st.on) { const oc = World.option_cost_for_flat(WALL_KIND, st.bit ?? 0); for (let i = 0; i < oc.length; i += 2) cost.push([oc[i], oc[i + 1]]); }
+  return cost.length ? `<div class="cost">${ui.costHtml(cost, stocks)}</div>` : '';
+}
 /** In a group with wall or gate pieces below stone: raise all of them to stone in one go (round by round, so a short stock leaves the ring evenly built). */
 function raiseHtml(stocks: number[]): string {
   const plan = wallTools.raisePlan(multiSel), behind = plan.pieces + plan.short.length; if (!behind) return '';
@@ -4381,7 +4389,7 @@ function bindInput() {
       else if (armyId !== null) { const u = detUnits(armyId), n = u ? u.reduce((a, b) => a + b, 0) : 0; ui.tip(`<b>Army ${armyId}</b><small>${n} soldiers · click to select · Shift+click adds · double-click selects every army in view</small>`, e.clientX, e.clientY); cv.style.cursor = 'pointer'; }
       else if (idx !== null && wallBrush()) {   // the wall designer: what the brush would do to the piece under the pointer
         const w = lv.world, f = w.buildings_flat(), b = wallBrush()!, st = wallTools.preview(idx, e.shiftKey)!;
-        ui.tip(`<b>${b.name}</b><small>${tierName(f[idx * 10], f[idx * 10 + 1])} · ${st.act === 'skip' ? st.why : e.shiftKey ? 'click to take it away' : st.act === 'upgrade' ? `click to raise to stone (${st.times} upgrade${st.times === 1 ? '' : 's'})` : st.act === 'garrison' ? `click to post a crossbowman (${w.garrison_flat()[idx] ?? 0} of ${w.garrison_cap(idx)})` : 'click to add'}</small>`, e.clientX, e.clientY);
+        ui.tip(`<b>${b.name}</b><small>${tierName(f[idx * 10], f[idx * 10 + 1])} · ${st.act === 'skip' ? st.why : e.shiftKey ? 'click to take it away' : st.act === 'upgrade' ? `click to raise to stone (${st.times} upgrade${st.times === 1 ? '' : 's'})` : st.act === 'garrison' ? `click to post a crossbowman (${w.garrison_flat()[idx] ?? 0} of ${w.garrison_cap(idx)})` : 'click to add'}</small>${e.shiftKey ? '' : brushCostHtml(st, idx)}`, e.clientX, e.clientY);
         cv.style.cursor = st.act === 'skip' ? 'not-allowed' : 'crosshair';
       }
       else if (idx !== null) { const f = lv.world.buildings_flat(), o = idx * 10; ui.tip(`<b>${tierName(f[o], f[o + 1])}</b><small>${defs[f[o]].name} · ${STATUS[f[o + 6]]}</small>`, e.clientX, e.clientY); cv.style.cursor = 'pointer'; }
@@ -4479,16 +4487,18 @@ function bindInput() {
   cv.addEventListener('pointerup', e => { if (!fingerLike(e) && e.button === 2) { if (coCtl.rightUp()) return; if (!rig.moved || coCtl.wantsRight()) contextAction(e); } });
   addEventListener('keydown', e => {
     if (ui.captureKey(e)) return;                                   // rebinding a key in the help screen
+    if (wallBrush() && (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'z' && !(e.target as HTMLElement)?.matches?.('input,textarea,select')) { e.preventDefault(); wallTools.undo(); return; }   // (the wall designer's undo: the one Ctrl shortcut the game takes)
     if (e.ctrlKey || e.metaKey || e.altKey) return;                 // browser shortcuts (Ctrl+F, Ctrl+R...) are not game commands
     if (pendingBattleOrder && !e.defaultPrevented && keys.actionOf(e) === 'cancel' && (e.target as HTMLElement)?.id === 'battle-group') { setPendingBattleOrder(null); return; }
     const target = e.target as HTMLElement;
     if (e.defaultPrevented || target?.matches?.('input,textarea,select')) return;
     if (target?.closest?.('#pane-build') && ['Tab', 'Enter', ' '].includes(e.key)) return;
     const n = digitOf(e);
+    if (n !== null && wallBrush()) { wallTools.pick(n - 1); return; }   // (with the wall designer open the digits pick its brushes)
     if (n !== null) { const kind = ui.hotkeyKind(n - 1); if (kind !== null) { ui.setTab('build'); selectKind(kind); } return; }
     switch (keys.actionOf(e)) {
       case 'penFinish': if (finishStroke()) e.preventDefault(); break;
-      case 'penUndo': if (undoStroke()) e.preventDefault(); break;
+      case 'penUndo': if (wallBrush()) { wallTools.undo(); e.preventDefault(); } else if (undoStroke()) e.preventDefault(); break;
       case 'cancel': if (pendingBattleOrder) setPendingBattleOrder(null); else if (wallTools.close()) { /* the wall designer closed */ } else if (coCtl.cancel()) { /* a company order or selection let go */ } else if (cmdScreen?.active) toggleBattleView(); else if (rig.following) rig.stopFollowing(); else if (roadPts.length) roadReset(); else if (penPath.length) penReset(); else if (selectedKind !== null) selectKind(null); else if (selectedDet !== null) selectDet(null); else selectBuilding(null); break;
       case 'rotateBuilding': rotateTool(); break;
       case 'focusBuild': if (ui.focusBuildSearch()) e.preventDefault(); break;

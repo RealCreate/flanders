@@ -62,7 +62,7 @@ export class WallBrushBar {
   constructor(icon: (name: string) => string, pick: (b: Brush | null) => void, undo: () => void = () => {}) {
     this.pick = pick; this.undo = undo;
     this.el = document.createElement('div'); this.el.id = 'wall-brush'; this.el.className = 'wall-brush'; this.el.hidden = true;
-    this.el.innerHTML = `<span class="wb-title">Wall designer</span>${BRUSHES.map(b => `<button class="pbtn tile" data-brush="${b.id}" title="${b.tip}">${icon(b.icon)}<span>${b.name}</span></button>`).join('')}<span class="wb-help">Click or drag along the wall · Shift removes · Esc closes</span><button class="pbtn" data-brush="undo" title="Take the last stroke back (raising to stone cannot be undone)" disabled>↶ Undo</button><button class="pbtn" data-brush="close" title="Close the wall designer">✕</button>`;
+    this.el.innerHTML = `<span class="wb-title">Wall designer</span>${BRUSHES.map((b, i) => `<button class="pbtn tile" data-brush="${b.id}" title="${b.tip} (key ${i + 1})">${icon(b.icon)}<span>${b.name}</span></button>`).join('')}<span class="wb-help">Click or drag along the wall · Shift removes · 1–${BRUSHES.length} pick · Esc closes</span><button class="pbtn" data-brush="undo" title="Take the last stroke back: Ctrl+Z. Crossbowmen hand their crossbows back; options taken off are not refunded, and raising to stone cannot be undone." disabled>↶ Undo</button><button class="pbtn" data-brush="close" title="Close the wall designer">✕</button>`;
     this.el.addEventListener('click', e => {
       const t = (e.target as HTMLElement).closest<HTMLElement>('[data-brush]'); if (!t) return;
       if (t.dataset.brush === 'close') { this.close(); return; }

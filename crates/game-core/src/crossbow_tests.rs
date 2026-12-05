@@ -159,3 +159,16 @@ fn the_ai_mans_its_stone_walls_once_its_towers_are_full() {
     ai.military(&mut w);
     assert_eq!(w.buildings[p].garrison, 1, "but not with the last of the iron");
 }
+
+#[test]
+fn posted_archers_and_crossbowmen_still_eat() {
+    let mut w = rich();
+    let (hx, hy) = (w.buildings[0].x, w.buildings[0].y);
+    let wall = put(&mut w, WALL, 2, hx + 20.0, hy) as u32;
+    let tower = put(&mut w, TOWER, 0, hx - 20.0, hy) as u32;
+    w.army[1] = 40;
+    let before = w.appetite();
+    assert_eq!(w.garrison_set(wall, 2), 0);
+    assert_eq!(w.garrison_set(tower, 4), 0);
+    assert_eq!(w.appetite(), before, "moving archers from the barracks onto a wall or into a tower does not stop them eating");
+}

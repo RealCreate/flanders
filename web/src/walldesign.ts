@@ -1,7 +1,7 @@
 // The wall tools of the side pane and the wall designer: crossbowmen on a wall piece, raising a whole wall to stone, and the brush strokes painted onto the wall.
 // Everything here is ordinary commands (option, garrison, upgrade), the same ones the side pane sends, so peers and replays see nothing new. The world and the
 // game's effects come in through `WallHost`, so tests can drive a stroke with a fake world and no DOM (the bar itself is only built by `open`).
-import { WallBrushBar, brushStep, type Brush, type Step } from './wallbrush.ts';
+import { WallBrushBar, BRUSHES, brushStep, type Brush, type Step } from './wallbrush.ts';
 import { connectedWalls, planRaise, type RaisePlan } from './multiselect.ts';
 
 export const WALL_KIND = 2, GATE_KIND = 22, CROSSBOW_UNIT = 7;
@@ -89,8 +89,10 @@ export class WallDesigner {
     this.bar.show(); this.bar.setUndo(this.canUndo);
   }
   close(): boolean { if (!this.bar?.open) return false; this.end(); this.bar.close(); return true; }
-  /** Pick a brush without the bar (tests, and a future keyboard shortcut). */
+  /** Pick a brush without the bar (tests). */
   use(b: Brush) { this.open(); this.bar!.set(b); }
+  /** Pick the bar's `i`-th brush (the digit keys while the designer is open). */
+  pick(i: number) { const b = BRUSHES[i]; if (b && this.bar?.open) this.bar.set(b); }
 
   /** What the brush would do to piece `idx` (for the tip under the pointer). */
   preview(idx: number, undo: boolean): Step | null {

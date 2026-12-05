@@ -1147,7 +1147,8 @@ impl World {
     /// Whole meals in the stores.
     pub(crate) fn food(&self) -> i32 { (self.food_units() / self.meal_units() as i64).min(i32::MAX as i64) as i32 }
     fn appetite(&self) -> (u32, i32) {
-        let soldiers = self.army.iter().chain(&self.away).chain(self.dets.iter().flat_map(|d| &d.units)).copied().sum::<u32>() + self.garrisoned();   // (the garrisons of the mineshafts eat too)
+        let posted: u32 = self.buildings.iter().filter(|b| matches!(b.kind, TOWER | KEEP | WALL)).map(|b| b.garrison as u32).sum();
+        let soldiers = self.army.iter().chain(&self.away).chain(self.dets.iter().flat_map(|d| &d.units)).copied().sum::<u32>() + self.garrisoned() + posted;   // (the garrisons of the mineshafts eat too, and the archers in towers and the crossbowmen on the walls)
         let heads = (self.population + soldiers) as i32;
         let units = if self.estate.active { heads * 2 } else { (heads + 5) / 10 * 4 };
         let units = units * self.ration_pct() / 100;   // (the rations decree: see realm.rs)
@@ -3766,7 +3767,7 @@ pub fn state_hash_part_names() -> String { HASH_PART_NAMES.to_string() }
 /// Two builds that would play the same log differently give different fingerprints, so players on different versions are told apart from players whose copies merely drifted.
 /// Cheap once the navigation grid of `seed` has been built (see `warm_navigation`).
 /// Moved by hand when a rule changes that the scripted village of `rules_fingerprint` never meets (a repair in a battle, the mint, a burning building pulled down...),
-/// so that builds which would replay a history differently still tell each other apart. 1: the fixes of the audit of 29 November 2026, second round; 2: the tier balance; 3: crossbow and gun batteries, ramparts; 4: the library and its studies, the armoury's among them (docs/AUDIT-FIXES.md); 5: crossbowmen on stone walls (their bolts, pace and armour, the walk's height, crossbows handed back).
+/// so that builds which would replay a history differently still tell each other apart. 1: the fixes of the audit of 29 November 2026, second round; 2: the tier balance; 3: crossbow and gun batteries, ramparts; 4: the library and its studies, the armoury's among them (docs/AUDIT-FIXES.md); 5: crossbowmen on stone walls (their bolts, pace and armour, the walk's height, crossbows handed back), and the archers posted in towers and on walls eat.
 const RULES_REVISION: u64 = 5;
 
 #[wasm_bindgen]
