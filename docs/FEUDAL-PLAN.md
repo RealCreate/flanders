@@ -606,12 +606,22 @@ the noble's visit with a feast. Bergfried has nothing on economy, trade, multipl
 
 0. **Building that feels natural and fast** (the owner's main point about Bergfried). Bergfried's line tool shows the **connected outline of the building** while you draw, not a box
    per piece, and the same goes for stairs and towers in free building. **Done for the wall pen** (December 2026): walls and fences show a see-through run joined piece to piece,
-   as tall and thick as what will stand and stepping with the ground; moats and rivers show the band they cut; green can be laid, red cannot (web/src/render/pen.ts). Still to do,
-   in this order:
-   * towers and gates dropped onto a wall run **snap onto it** and show the joined wall closing up to them (the gatehouse with flanking towers of item 7);
-   * stairs drawn on a wall show the stair itself while you drag along the wall (the wall designer's stairs brush, with a ghost of each flight);
-   * houses, farms and gardens drawn with the pen show their real footprints (ghost models) instead of posts;
-   * placement answers at once: the preview is checked against the same rules as the build, so no stroke that looked green fails on release.
+   as tall and thick as what will stand and stepping with the ground; moats and rivers show the band they cut; green can be laid, red cannot (web/src/render/pen.ts).
+   **The rest is done too** (December 2026):
+   * towers and gates dropped onto a wall run **snap onto it**: they take the place of the wall piece nearest the pointer (pulled down, then the new building placed where it
+     stood, turned along the run; main.ts `wallSnap`), and a see-through wall shows the runs closing up to the tower's face or the gate's pillars. A tower standing in the line
+     of a wall is now a node of the run in the core (wallnet.rs: a tower joins wall and gate pieces within `TOWER_REACH` 7.2, never another tower; RULES_REVISION 11) and in the
+     drawn wall (wallgraph.ts, walls.ts), so the wall really closes up to it and nobody slips past. The check is the build's own: `World.can_place_replacing` answers what
+     `place` would say right after the demolition (the ground without the piece's heap, its refund in the stores);
+   * the wall designer's stairs brush shows a ghost of the flight on the piece under the pointer (and along a drag) on the village side, green or red, from the same step
+     geometry the wall draws (walls.ts `stairGhost`, STEP_RUN, the landing at the wall walk);
+   * houses, farms and gardens drawn with the pen show a see-through footprint box per building (the size of the single ghost model's bounding box, turned by the piece's
+     heading) instead of posts;
+   * the pen's preview is the batch's answer: `World.place_batch_check` checks each piece with the pieces before it in the stroke standing and paid for (one too close to an
+     earlier piece is red, so are those the stores run out before). What it does not foresee: the ground an earlier piece of the stroke heaps up or levels (a later piece's slope
+     check sees the ground as it is now). The preview is rebuilt only when the stroke's pieces change.
+   * Still open for item 7: a tower cannot stand on the piece right beside a gate (the gate's footprint and the tower's overlap at the wall's spacing of 6), so a gatehouse with
+     two flanking towers needs a placement rule of its own (a tower beside a gate allowed closer, or a gatehouse option on the gate).
 
 1. **High ground matters in battle.** Today only the wall walk gives height (battle.rs: `elev`, `WALL_HEIGHT_RANGE`); the natural ground does not. Add: archers and crossbowmen
    shooting downhill reach further (+range per unit of height difference, capped), soldiers fighting uphill deal less damage, and marching uphill is slower (the march already reads
@@ -620,6 +630,11 @@ the noble's visit with a feast. Bergfried has nothing on economy, trade, multipl
 2. **Walls that follow the slope instead of flattening it.** Bergfried's players complained about flattening and long retaining walls. Our walls stand on pieces that are joined into
    runs (wallnet.rs); let a run **step** with the ground (each segment keeps its own base height, the wall walk steps up or down; soldiers on the walk follow the steps) instead of
    asking the player to level the hill first. Placement already rejects steep ground (`max_slope`, lib.rs); relax it for walls with stepping. **Phase A.**
+   **Checked (December 2026): this already holds, no rule change was needed.** The wall's `max_slope` is 2.4 (fence 2.6, gate 2.2: rise over the piece's width, about 67
+   degrees), so walls are not refused on moderate or even steep slopes. Each piece stands level on the highest of its five samples and heaps earth under its low side
+   (`placement_height`, the wall pad in `height_layers`), the drawn run (walls.ts `segment`) puts its top at the wall's height above the ground at every metre, and the wall walk
+   is measured from each piece's own ground (battle.rs `wall_walk_height`), so a run steps down a hill piece by piece. The pen's ghost steps the same way. A core test pins it
+   (wallsnap_tests.rs: a run laid across a hillside of 1.5 to 4 per 6 units is accepted, its pieces stand at their own heights and the run is unbroken).
 3. **The keep as the last refuge and the win condition of a siege.** We have a `KEEP` building. Make it the **Bergfried**: when the outer walls fall, defenders fall back to the
    keep; the raid is only won when the keep is taken (or the time runs out). Today a raid ends when the field is won. Gives the inner castle meaning and ties into the feudal plan
    (holding the keep = holding the fief). **Phase B.**
@@ -631,7 +646,8 @@ the noble's visit with a feast. Bergfried has nothing on economy, trade, multipl
    pattern: towers and walls in the inner ring get +range over an outer ring within N units (they shoot over it), and attackers between the two rings take a morale penalty.
    On a hillside the Zwinger wall doubles as a retaining wall (the stepping from item 2 makes this visible). **Phase B.**
 7. **Gatehouse with flanking towers.** A gate that snaps two towers on its sides (already on our ROADMAP "Wall editor improvements"). The towers protect the gate (attackers at the
-   gate are shot from both sides). **Phase B.**
+   gate are shot from both sides). **Phase B.** *Started (December 2026):* towers and gates dropped onto a wall run snap onto it and the wall closes up to them (item 0); a
+   tower in the line of a wall is part of the run in the core. Not yet: a tower right beside a gate (refused today, the footprints overlap) and the protection bonus.
 8. **Regions with a Manor House or a Tower House.** Exactly the fiefs in 3.7: take it as phase 5 of the feudal plan.
 9. **Tournaments and market day.** Events that fit the feudal plan: a **tournament** (a decision; costs coin, gives renown, knights gain experience, vassals' opinion rises if they are
    invited, a chance for the hero to be wounded) and a **market day** (a weekly decree: the market sells at better prices and draws newcomers, villeins lose a work day). **Phase C.**

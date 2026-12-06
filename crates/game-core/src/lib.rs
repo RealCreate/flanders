@@ -1575,7 +1575,39 @@ impl World {
         marks
     }
 
-    pub(crate) fn can_place_xy(&self, kind: u8, x: f32, y: f32) -> i32 {
+    pub(crate) fn can_place_xy(&self, kind: u8, x: f32, y: f32) -> i32 { self.can_place_skip(kind, x, y, None) }
+
+    /// `can_place` for a building that takes the place of building `idx` (a gate or a tower dropped onto a wall piece: the piece is pulled down, then the new one is
+    /// placed where it stood). Nothing changes: the answer is what `place` would say right after `demolish(idx)`, with the ground as it would be without the piece and its refund in the stores.
+    pub fn can_place_replacing(&self, kind: u8, dx: i32, dy: i32, idx: u32) -> i32 {
+        if DEFS.get(kind as usize).is_none() || matches!(kind, TOWN_HALL | BRIDGE) { return -1; }
+        match self.buildings.get(idx as usize) { Some(b) if b.kind != TOWN_HALL => {}, _ => return -1 }
+        if self.battle.is_some() { return -104; }   // (`demolish` refuses during a battle)
+        self.can_place_skip(kind, self.ox as f32 + dx as f32, self.oy as f32 + dy as f32, Some(idx as usize))
+    }
+
+    /// What a whole pen stroke would give (the same `[kind, dx, dy, rot]` list as `place_batch`), without building it: each piece is checked as `place` would check it with the
+    /// pieces before it in the stroke already standing (one too close to an earlier piece is -3) and paid for (once the stores run dry, -6). The ground the earlier pieces would
+    /// level is not foreseen. Raise and lower pieces are left to `earthwork_check`.
+    pub fn place_batch_check(&self, flat: &[i32]) -> Vec<i32> {
+        let mut stock = self.stock; let mut laid: Vec<(u8, f32, f32)> = vec![];
+        flat.chunks_exact(4).take(400).map(|c| {
+            let Ok(kind) = u8::try_from(c[0]) else { return -1 };
+            if kind == BRIDGE || matches!(kind, RAISE | LOWER) { return self.can_place(kind, c[1], c[2]); }
+            let Some(d) = DEFS.get(kind as usize) else { return -1 };
+            let (x, y) = (self.ox as f32 + c[1] as f32, self.oy as f32 + c[2] as f32);
+            let mut code = self.can_place_xy(kind, x, y);
+            if code == 0 || code == -6 {
+                if laid.iter().any(|&(k, lx, ly)| (lx - x).powi(2) + (ly - y).powi(2) < (footprint(k, 0) + d.r - 0.4).powi(2)) { code = -3; }
+                else if d.cost.iter().any(|&(r, n)| stock[r as usize] < n) { code = -6; }
+                else { code = 0; }
+            }
+            if code == 0 { for &(r, n) in d.cost { stock[r as usize] -= n; } laid.push((kind, x, y)); }
+            code
+        }).collect()
+    }
+
+    fn can_place_skip(&self, kind: u8, x: f32, y: f32, skip: Option<usize>) -> i32 {
         let Some(d) = DEFS.get(kind as usize) else { return -1 };
         if matches!(kind, PASTURE | PIGSTY | STABLE) && !self.estate.active { return -1; }
         if kind == TOWN_HALL { return -9; }
@@ -1594,13 +1626,19 @@ impl World {
             let radius = if kind == MOAT { MOAT_FLOOR * 1.91 + CHANNEL_BANK } else if is_edit(kind) { 5.0 } else { d.r };
             if self.dets.iter().any(|army| army.occupied(|px, py| (px - x).hypot(py - y) < radius + members::FOOT_MARGIN)) { return -3; }
         }
-        if kind == GATE && !self.buildings.iter().any(|b| b.kind == WALL && (b.x - x).hypot(b.y - y) <= 9.0) { return -20; }   // a gate only ever stands in a wall
-        if self.buildings.iter().any(|b| Self::building_blocks_placement(kind, x, y, b)) { return -3; }
+        let others = || self.buildings.iter().enumerate().filter(move |&(i, _)| Some(i) != skip).map(|(_, b)| b);
+        if kind == GATE && !others().any(|b| b.kind == WALL && (b.x - x).hypot(b.y - y) <= 9.0) { return -20; }   // a gate only ever stands in a wall
+        if others().any(|b| Self::building_blocks_placement(kind, x, y, b)) { return -3; }
         let fr = d.r * 0.9;
         let pts = [(0.0, 0.0), (fr, 0.0), (-fr, 0.0), (0.0, fr), (0.0, -fr)];
         let (mut lo, mut hi) = (f32::MAX, f32::MIN);
+        let rest: Vec<Building> = if skip.is_some() { others().cloned().collect() } else { vec![] };   // (the ground as it would be with the replaced piece gone)
         for (px, py) in pts {
-            let h = self.height_core(x + px, y + py, !is_edit(kind) && !matches!(kind, WALL | GATE | FENCE));
+            let moats = !is_edit(kind) && !matches!(kind, WALL | GATE | FENCE);
+            let h = if skip.is_some() {
+                let (qx, qy) = (x + px, y + py);
+                self.height_layers(&Layers { levels: &self.levels, flats: &self.flats, roads: &self.roads, pads: &rest, craters: &self.craters }, qx, qy, moats, true, self.base(qx, qy), &rest)
+            } else { self.height_core(x + px, y + py, moats) };
             if !matches!(kind, DRAWBRIDGE | RIVER | RAISE | LOWER)
                 && self.natural_water_covers(x + px, y + py, h, 0.4) { return -4; }
             lo = lo.min(h);
@@ -1614,7 +1652,9 @@ impl World {
         if d.req == 1 && self.nearest_deposit(x, y, d.req_arg, true).is_none() { return -7; }
         if d.req == 2 && self.forest_here(x, y, 12.0) < 0.12 { return -8; }
         if d.req == 3 && !self.water_near(x, y, d.r + 5.0) { return -16; }
-        for &(res, n) in d.cost { if self.stock[res as usize] < n { return -6; } }
+        let mut stock = self.stock;
+        if let Some(b) = skip.and_then(|i| self.buildings.get(i)) { let cap = self.storage_cap(); for (r, n) in demolition_refund_of(b) { stock[r as usize] = Self::add_capped(stock[r as usize], n, cap); } }
+        for &(res, n) in d.cost { if stock[res as usize] < n { return -6; } }
         0
     }
 
@@ -3897,7 +3937,7 @@ pub fn state_hash_part_names() -> String { HASH_PART_NAMES.to_string() }
 /// Two builds that would play the same log differently give different fingerprints, so players on different versions are told apart from players whose copies merely drifted.
 /// Cheap once the navigation grid of `seed` has been built (see `warm_navigation`).
 /// Moved by hand when a rule changes that the scripted village of `rules_fingerprint` never meets (a repair in a battle, the mint, a burning building pulled down...),
-/// so that builds which would replay a history differently still tell each other apart. 1: the fixes of the audit of 29 November 2026, second round; 2: the tier balance; 3: crossbow and gun batteries, ramparts; 4: the library and its studies, the armoury's among them (docs/AUDIT-FIXES.md); 5: crossbowmen on stone walls (their bolts, pace and armour, the walk's height, crossbows handed back), and the archers posted in towers and on walls eat; 10: opinion with reasons, honour and defiance (feudal.rs), and high ground in battle (bows reach farther downhill, blows up a slope are weaker, climbing in a fight is slower); 11: the Crown without the map (crown.rs): titles granted by the Crown, tribute, summons, aids, the royal progress, trade by cart, the licence to crenellate; 12: the Royal March (phase 2b): the map runs east to x = 3000, carts to the Crown travel the real way to the royal city, the navigation grid and the fog of war cover the March.
+/// so that builds which would replay a history differently still tell each other apart. 1: the fixes of the audit of 29 November 2026, second round; 2: the tier balance; 3: crossbow and gun batteries, ramparts; 4: the library and its studies, the armoury's among them (docs/AUDIT-FIXES.md); 5: crossbowmen on stone walls (their bolts, pace and armour, the walk's height, crossbows handed back), and the archers posted in towers and on walls eat; 10: opinion with reasons, honour and defiance (feudal.rs), and high ground in battle (bows reach farther downhill, blows up a slope are weaker, climbing in a fight is slower); 11: the Crown without the map (crown.rs): titles granted by the Crown, tribute, summons, aids, the royal progress, trade by cart, the licence to crenellate; 12: the Royal March (phase 2b): the map runs east to x = 3000, carts to the Crown travel the real way to the royal city, the navigation grid and the fog of war cover the March; 12 also: a tower standing in the line of a wall joins its run (wallnet.rs).
 const RULES_REVISION: u64 = 12;
 
 #[wasm_bindgen]
@@ -3939,6 +3979,8 @@ mod battery_tests;
 mod height_tests;
 #[cfg(test)]
 mod crossbow_tests;
+#[cfg(test)]
+mod wallsnap_tests;
 #[cfg(test)]
 mod library_tests;
 #[cfg(test)]

@@ -2,16 +2,20 @@
 export const REACH = 8.6;                 // wall pieces closer than this join up
 export const FENCE_REACH = 5.6;           // spiked-log pieces join up at a shorter distance
 export const GATE_HALF = 3.6;             // a gate's two pillars stand this far from its centre: a doorway about 4.5 wide between the pillars, room for soldiers marching two abreast
-const FENCE = 21;
+/** A tower joins a wall or gate piece at most this far away (wallnet.rs TOWER_REACH): one dropped onto a run, in the place of a piece, closes it up. */
+export const TOWER_REACH = 7.2;
+const FENCE = 21, TOWER = 3;
 export interface LinkNode { x: number; z: number; kind: number }
 
 export function linkWalls(nodes: LinkNode[]) {
     // Candidate links, shortest first. Walls and gates link with each other, fences with fences. A link is skipped when it would
     // close a triangle (both ends already share a neighbour) or run past a piece that sits on the way (that piece links up instead).
-    const group = (n: LinkNode) => (n.kind === FENCE ? 1 : 0), reach = (n: LinkNode) => (n.kind === FENCE ? FENCE_REACH : REACH);
+    // (a tower joins walls and gates close by, never another tower: wallnet.rs `pair_reach`)
+    const group = (n: LinkNode) => (n.kind === FENCE ? 1 : 0);
+    const reach = (a: LinkNode, b: LinkNode) => group(a) !== group(b) || (a.kind === TOWER && b.kind === TOWER) ? -1 : a.kind === TOWER || b.kind === TOWER ? TOWER_REACH : a.kind === FENCE ? FENCE_REACH : REACH;
     const cand = new Map<string, { i: number; j: number; d: number }>(), degree = new Array(nodes.length).fill(0), adj: Set<number>[] = nodes.map(() => new Set<number>());
     nodes.forEach((a, i) => {
-      const near = nodes.map((b, j) => ({ j, d: Math.hypot(a.x - b.x, a.z - b.z) })).filter(o => o.j !== i && group(nodes[o.j]) === group(a) && o.d <= reach(a)).sort((p, q) => p.d - q.d).slice(0, 2);
+      const near = nodes.map((b, j) => ({ j, d: Math.hypot(a.x - b.x, a.z - b.z) })).filter(o => o.j !== i && o.d <= reach(a, nodes[o.j])).sort((p, q) => p.d - q.d).slice(0, 2);
       for (const o of near) { const lo = Math.min(i, o.j), hi = Math.max(i, o.j); cand.set(`${lo}-${hi}`, { i: lo, j: hi, d: o.d }); }
     });
     const edges: [number, number][] = [];

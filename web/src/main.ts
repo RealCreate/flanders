@@ -26,7 +26,9 @@ import { CATS, DEPOSIT, EVENT_TEXT, PLACE_ERRORS, RES, resIcon, STATUS, defs, FO
 import { PaintTool } from './painttool';
 import { GrassTufts } from './render/grasstufts';
 import { BATTLE_STRIDE, parseBoss, bossLine, bossTitle, hpFraction, raidAnnouncement, lairAnnouncement, reportBoss, reportLine } from './bosses';
-import { PenPreview, type PenLook } from './render/pen';
+import { PenPreview, BoxGhost, type PenLook } from './render/pen';
+import { linkWalls, TOWER_REACH, GATE_HALF } from './render/wallgraph';
+import { WALL_THICK, TOWER_TRIM } from './render/walls';
 import { WALL_TOP } from './render/wallposts';
 import { AnchorGhost, anchorShape, doorInWorld } from './render/anchorghost';
 import { SelectionMark } from './render/selection';
@@ -210,6 +212,10 @@ let cloudLayer = true, wearLayer = true;
 let renderer!: THREE.WebGLRenderer, scene!: THREE.Scene, terrain!: Terrain, forest!: Forest, atmo!: Atmosphere, rig!: CameraRig;
 let bigMap!: Minimap;
 let penPreview!: PenPreview;
+/** The short spans of wall that close up to a tower or gate dropped onto a wall run (see `wallSnap`), and the wall designer's ghost of a stair flight. */
+let snapGhost!: PenPreview, stairGhost!: BoxGhost;
+/** The size of the building being placed (its model's bounding box, unturned): the pen draws houses, farms and gardens as footprints this big. */
+let ghostBox: { w: number; d: number; h: number; ox: number; oz: number } | null = null;
 /** The Paint Ground tool (painttool.ts). */
 const paintTool = new PaintTool({
   pick: e => terrain.pick(pointerRay(e).ray),
@@ -1947,6 +1953,7 @@ async function startGame(name: string, username: string, pve = false) {
   coCtl = new CompanyControl(scene, terrain, () => rig.cam, coBattle, sendCoOrders, k => unitIcon(k, 14), t => ui.toast(t, 'info'));
   rig.rightDraws = () => coCtl.wantsRight();
   penPreview = new PenPreview(terrain); scene.add(...penPreview.objects);
+  snapGhost = new PenPreview(terrain, 1); scene.add(...snapGhost.objects); stairGhost = new BoxGhost(); scene.add(...stairGhost.objects);
   worldShips = new WorldShips(terrain); scene.add(worldShips.group);
   // containers that never move: computed once instead of every frame (see render/static.ts)
   freeze(tunnels.group, wildlife.group, crowd.group, travellers.group, fx.group, effects.group, worldShips.group);
@@ -2964,6 +2971,7 @@ function selectKind(k: number | null) {
   showTouchTools();
   if (ghost) { scene.remove(ghost); ghost.traverse(o => { const m = o as THREE.Mesh; m.geometry?.dispose(); const mat = m.material as THREE.Material | undefined; if (mat && m.userData.ghostMat) mat.dispose(); }); ghost = null; }
   terrain.clearPreview(); previewKey = ''; if (ghostRing) ghostRing.visible = false; if (levelDisc) levelDisc.visible = false; anchorGhost?.hide(); anchorKey = ''; covGhost(null); if (builderRangeRing) builderRangeRing.visible = false;
+  snapGhost?.clear(); stairGhost?.clear(); ghostBox = null;
   paintTool.cancel(); paintTool.drawBar(k === PAINT_TOOL);
   if (k === PLANT_TOOL || k === PAINT_TOOL) { selectedIdx = null; updateSelection(); ui.hint(placeHint(k)); }
   else if (k === LEVEL_TOOL) { selectedIdx = null; updateSelection(); ui.setLevelCost(Array.from(World.level_cost_flat(levelR))); ui.hint(placeHint(k)); }
@@ -2973,6 +2981,7 @@ function selectKind(k: number | null) {
     ghost = buildModel(k, 0, 0x2f5fa8, 0); ghost.visible = false;
     ghost.traverse(o => { const m = o as THREE.Mesh; if (!m.isMesh) return; const c = (m.material as THREE.MeshStandardMaterial).clone(); m.userData.ghostMat = true; c.transparent = true; c.opacity = 0.86; c.emissive = new THREE.Color(0x22cc55); c.emissiveIntensity = 0.32; m.material = c; m.castShadow = false; m.receiveShadow = false; });
     scene.add(ghost); ghostCode = 99; previewKey = '';
+    { ghost.updateMatrixWorld(true); const bb = new THREE.Box3().setFromObject(ghost), sz = bb.getSize(new THREE.Vector3()), c = bb.getCenter(new THREE.Vector3()); ghostBox = bb.isEmpty() ? null : { w: Math.max(1, sz.x), d: Math.max(1, sz.z), h: Math.max(1, Math.min(sz.y, 9)), ox: c.x, oz: c.z }; }
     ui.hint(placeHint(k));
   } else ui.hint(null);
 }
@@ -3026,14 +3035,35 @@ function autoBridge(gx: number, gy: number) {
   if (w.place(23, bx, by, rot) >= 0) { commit({ op: 'place', kind: 23, x: bx, y: by, rot }); ui.toast('A drawbridge now spans the moat in front of the gate.', 'good'); }
 }
 
-/** The wall piece (building index and position) a gate would replace, if the pointer is on one. */
-function gateTarget(x: number, z: number): { idx: number; x: number; z: number; rot: number } | null {
-  const f = lv.world.buildings_flat(); let best: { idx: number; d: number } | null = null;
-  for (let i = 0; i < f.length; i += 10) if (f[i] === 2) { const d = Math.hypot(f[i + 2] - x, f[i + 3] - z); if (d < 3 && (!best || d < best.d)) best = { idx: i / 10, d }; }
-  if (!best) return null;
-  const o = best.idx * 10, px = f[o + 2], pz = f[o + 3]; let ang = 0, nd = 9;
-  for (let i = 0; i < f.length; i += 10) if ((f[i] === 2 || f[i] === 22) && i !== o) { const d = Math.hypot(f[i + 2] - px, f[i + 3] - pz); if (d < nd) { nd = d; ang = Math.atan2(-(f[i + 3] - pz), f[i + 2] - px); } }
-  return { idx: best.idx, x: px, z: pz, rot: ((Math.round(ang / (Math.PI / 4)) % 8) + 8) % 8 };
+/** A tower or gate dropped onto a wall run takes the place of the wall piece nearest the pointer (`demolish`, then `place` where it stood), turned along the run,
+ *  and the run closes up to it: the core joins the pieces either side to it (wallnet.rs: a gate's doorway lies square to them, a tower is joined from within
+ *  TOWER_REACH). The pieces it would be joined to come from the same linking the drawn wall uses (wallgraph.ts), with the spans of wall that would meet it
+ *  (from each neighbour's post to the tower's face or the gate's pillar) for the preview. Null when no wall piece is near enough. */
+interface WallSnap { idx: number; x: number; z: number; rot: number; spans: { ax: number; az: number; bx: number; bz: number; ok: boolean }[]; look: Extract<PenLook, { kind: 'wall' }> }
+let wallSnapCache: { key: string; snap: WallSnap | null } | null = null;
+function wallSnap(kind: number, x: number, z: number): WallSnap | null {
+  const w = lv.world, f = w.buildings_flat();
+  let best = -1, bd = kind === 3 ? 4 : 3;
+  for (let i = 0; i < f.length; i += 10) if (f[i] === 2) { const d = Math.hypot(f[i + 2] - x, f[i + 3] - z); if (d < bd) { bd = d; best = i / 10; } }
+  if (best < 0) return null;
+  const key = `${kind}:${best}:${w.building_count()}:${w.terrain_version()}`;
+  if (wallSnapCache?.key === key) return wallSnapCache.snap;
+  const o = best * 10, px = f[o + 2], pz = f[o + 3];
+  const nodes: { x: number; z: number; kind: number; tier: number }[] = []; let me = -1;
+  for (let i = 0; i < f.length; i += 10) if (f[i] === 2 || f[i] === 21 || f[i] === 22 || f[i] === 3) { if (i === o) me = nodes.length; nodes.push({ x: f[i + 2], z: f[i + 3], kind: f[i], tier: f[i + 1] }); }
+  const nb = [...linkWalls(nodes).adj[me]].map(j => nodes[j]).filter(n => (n.kind === 2 || (n.kind === 22 && kind === 3) || (n.kind === 3 && kind === 22)) && (kind !== 3 || Math.hypot(n.x - px, n.z - pz) <= TOWER_REACH));
+  let ang = f[o + 4] * Math.PI / 4;
+  if (nb.length >= 2) ang = Math.atan2(-(nb[1].z - nb[0].z), nb[1].x - nb[0].x); else if (nb.length === 1) ang = Math.atan2(-(nb[0].z - pz), nb[0].x - px);
+  const trim = kind === 3 ? TOWER_TRIM : GATE_HALF + 0.7, spans: WallSnap['spans'] = [];
+  for (const n of nb) {
+    if (n.kind !== 2) continue;
+    const d = Math.hypot(px - n.x, pz - n.z) || 1, ux = (px - n.x) / d, uz = (pz - n.z) / d;
+    if (d - trim > 0.3) spans.push({ ax: n.x, az: n.z, bx: px - ux * trim, bz: pz - uz * trim, ok: true });
+  }
+  const tier = Math.min(3, nb.find(n => n.kind === 2)?.tier ?? f[o + 1]);
+  const snap = { idx: best, x: px, z: pz, rot: ((Math.round(ang / (Math.PI / 4)) % 8) + 8) % 8, spans, look: { kind: 'wall' as const, h: WALL_TOP[tier], thick: WALL_THICK[tier] } };
+  wallSnapCache = { key, snap };
+  return snap;
 }
 
 /** The pieces a pen stroke lays along an outline (corners in order, closed or not): spaced for the kind, one on every corner, each turned along the way it runs. */
@@ -3066,13 +3096,23 @@ function penLook(kind: number): PenLook {
   if (kind === 21) return { kind: 'wall', h: 1.3, thick: 0.35 };
   if (kind === 24) return { kind: 'ditch', width: 2 * (3.0 * (1 + 0.13 * moatWidth) + 1.6) };
   if (kind === 32) return { kind: 'ditch', width: 2 * (2.0 + 1.6) };
+  if ((kind === 0 || kind === 1 || kind === 30) && ghostBox) return { kind: 'boxes', ...ghostBox };   // houses, farms, gardens: the footprint of the building, turned as it will stand
   return { kind: 'posts' };
 }
 
+let penPreviewKey = '';
 function penPreviewUpdate(kind: number, o: { pts: P[]; closed: boolean }) {
-  const pieces = penBuild(kind, o.pts, o.closed).slice(0, 400), w = lv.world, stocks = Array.from(w.stocks());
-  const afford = Math.min(...defs[kind].cost.map(([r, n]) => Math.floor(stocks[r] / Math.max(1, n))), 9999);
-  let good = 0; const view = pieces.map((p, i) => { const ok = i < afford && placementCheck(w, kind, p.dx, p.dy) === 0; if (ok) good++; return { x: p.x, z: p.z, ok }; });
+  const pieces = penBuild(kind, o.pts, o.closed).slice(0, 400), w = lv.world;
+  // rebuilt only when the stroke's pieces (or the village) change, not on every move of the pointer within a cell
+  const key = `${kind}:${o.closed}:${earthworkH}:${moatWidth}:${w.building_count()}:${w.tick()}:${pieces.map(p => `${p.dx},${p.dy},${p.rot}`).join(';')}`;
+  if (key === penPreviewKey) return; penPreviewKey = key;
+  // green means the stroke lays it: the check is the batch's own (each piece with the pieces before it standing and paid for, World.place_batch_check)
+  let codes: number[];
+  if (isEarthwork(kind) && earthworkH >= 0) {
+    const stocks = Array.from(w.stocks()), afford = Math.min(...defs[kind].cost.map(([r, n]) => Math.floor(stocks[r] / Math.max(1, n))), 9999);
+    codes = pieces.map((p, i) => i < afford ? placementCheck(w, kind, p.dx, p.dy) : -6);
+  } else codes = Array.from(w.place_batch_check(Int32Array.from(pieces.flatMap(p => [kind, p.dx, p.dy, p.rot]))));
+  let good = 0; const view = pieces.map((p, i) => { const ok = codes[i] === 0; if (ok) good++; return { x: p.x, z: p.z, ok, rot: p.rot }; });
   penPreview.set(view, o.closed ? [...o.pts, o.pts[0]] : o.pts, penLook(kind), o.closed);
   const cost = defs[kind].cost.map(([r, n]) => `${n * good} ${RES[r].name.toLowerCase()}`).join(', ');
   ui.hint(`${defs[kind].name}: ${good} of ${pieces.length} pieces can be laid${good ? ' · ' + cost : ''} · ${penShape === 'path' ? 'double-click or Enter to build' : 'release to build'} · Alt = any angle`, good === 0);
@@ -3091,7 +3131,7 @@ function penCommit(kind: number, o: { pts: P[]; closed: boolean }) {
 }
 
 /** Stop drawing: forget the corners and the preview. */
-function penReset() { penStart = null; penPath = []; penPreview?.clear(); }
+function penReset() { penStart = null; penPath = []; penPreview?.clear(); penPreviewKey = ''; }
 
 /** The row of drawing modes shown while a wall, fence, moat or earthwork is selected: line, path of corners, and ready-made figures. */
 function setPenShape(sh: Shape) { penShape = sh; penReset(); drawPenBar(); showTouchTools(); if (selectedKind !== null) ui.hint(placeHint(selectedKind)); }
@@ -3338,6 +3378,16 @@ const wallTools = new WallDesigner({
   nextFrame: f => requestAnimationFrame(() => f()),
 }, (n, size) => icon(n as IconName, size), () => keyNames('cancel'));
 const wallBrush = () => wallTools.brush;
+/** The wall designer's stairs brush shows the flight it would build on the piece under the pointer (render/walls.ts `stairGhost`, the same steps the wall draws),
+ *  green when a click builds it, red when it cannot (or, with Shift, when the click takes it away). Nothing over a piece that already has its stair. */
+function stairHover(idx: number | null, undo: boolean) {
+  const b = wallBrush();
+  if (idx === null || b?.id !== 'stairs') { stairGhost?.clear(); return; }
+  const st = wallTools.preview(idx, undo), boxes = lv.walls.stairGhost(idx);
+  if (!st || !boxes || (st.act === 'skip' && st.why.startsWith('already'))) { stairGhost.clear(); return; }
+  const ok = st.act === 'option' && st.on;
+  stairGhost.set(`${idx}:${st.act}:${ok}:${lv.world.building_count()}:${lv.world.terrain_version()}`, boxes, ok);
+}
 /** What one dab of the brush costs, for the tip under the pointer ('' when it costs nothing or does nothing). */
 function brushCostHtml(st: { act: string; bit?: number; on?: boolean; n?: number }, idx: number): string {
   const w = lv.world, stocks = Array.from(w.stocks()); let cost: [number, number][] = [];
@@ -4282,7 +4332,7 @@ function hidePlacementGhost() {
   if (ghost) ghost.visible = false;
   ghostRing.visible = false; builderRangeRing.visible = false;
   if (levelDisc) levelDisc.visible = false;
-  anchorGhost?.hide(); anchorKey = ''; covGhost(null);
+  anchorGhost?.hide(); anchorKey = ''; covGhost(null); snapGhost?.clear();
 }
 
 function updateGhost(e: { clientX: number; clientY: number }) {
@@ -4314,13 +4364,14 @@ function updateGhost(e: { clientX: number; clientY: number }) {
   if (ghost.scale.x !== 1) ghost.scale.set(1, 1, 1);
   let { code, dx: gx, dy: gy, rot: grot } = buildingTarget(selectedKind, dx, dy);
   const shore = SHORE_KINDS.has(selectedKind);
-  if (selectedKind === 22) {   // a gate takes the place of a wall piece and lines up with the wall
-    const t = gateTarget(hit.x, hit.z);
-    if (t) { gx = Math.round(t.x - lv.ox); gy = Math.round(t.z - lv.oz); grot = t.rot; const st = Array.from(w.stocks()); code = defs[22].cost.every(([r, n]) => st[r] >= n) ? 0 : -6; } else code = -3;
-  }
+  // a gate takes the place of a wall piece and lines up with the wall; a tower dropped near a wall run does the same (anywhere else it stands where it is put)
+  const snap = selectedKind === 22 || selectedKind === 3 ? wallSnap(selectedKind, hit.x, hit.z) : null;
+  if (snap) { gx = Math.round(snap.x - lv.ox); gy = Math.round(snap.z - lv.oz); grot = snap.rot; code = w.can_place_replacing(selectedKind, gx, gy, snap.idx); }
+  else if (selectedKind === 22) code = -3;
   const x = lv.ox + gx, z = lv.oz + gy, d = defs[selectedKind];
+  if (snap) snapGhost.setSpans(snap.spans.map(sp => ({ ...sp, ok: code === 0 })), snap.look); else snapGhost.clear();
   blockRings.forEach(r => (r.visible = false));
-  if (code === -3 || code === -17) {
+  if ((code === -3 || code === -17) && !snap) {
     const blockers = w.placement_obstructions(selectedKind, gx, gy);
     for (let i = 0; i < blockers.length && i / 3 < blockRings.length; i += 3) {
       const ring = blockRings[i / 3]; ring.set(blockers[i], blockers[i + 1], blockers[i + 2]); ring.visible = true;
@@ -4432,15 +4483,17 @@ function buildAtPointer(e: { clientX: number; clientY: number }) {
   if (selectedKind === null) return;
   const hit = terrain.pick(pointerRay(e).ray); if (!hit) return;
   const dx = Math.round(hit.x - lv.ox), dy = Math.round(hit.z - lv.oz), kind = selectedKind;
-  if (kind === 22) {   // gate: replaces the wall piece under the pointer
-    const t = gateTarget(hit.x, hit.z); if (!t) { ui.hint('Click a wall piece to put the gate in', true); sound.error(); return; }
-    const gx = Math.round(t.x - lv.ox), gy = Math.round(t.z - lv.oz), st = Array.from(lv.world.stocks());
-    if (!defs[22].cost.every(([r, n]) => st[r] >= n)) { ui.hint(PLACE_ERRORS[-6], true); sound.error(); return; }
+  const t = kind === 22 || kind === 3 ? wallSnap(kind, hit.x, hit.z) : null;
+  if (kind === 22 && !t) { ui.hint('Click a wall piece to put the gate in', true); sound.error(); return; }
+  if (t) {   // a gate, or a tower dropped onto a wall run: it replaces the wall piece there (checked first, as it would stand with the piece gone)
+    const gx = Math.round(t.x - lv.ox), gy = Math.round(t.z - lv.oz), wallRot = lv.world.buildings_flat()[t.idx * 10 + 4];
+    const check = lv.world.can_place_replacing(kind, gx, gy, t.idx);
+    if (check !== 0) { placedPointer = null; ghostCode = 99; updateGhost(e); ui.hint(placementError(kind, check), true); sound.error(); return; }
     if (!lv.world.demolish(t.idx)) { ui.hint(PLACE_ERRORS[-104], true); sound.error(); return; }   // (no demolishing during a battle)
     commit({ op: 'demolish', idx: t.idx });
-    const gres = lv.world.place(22, gx, gy, t.rot);
-    if (gres >= 0) { commit({ op: 'place', kind: 22, x: gx, y: gy, rot: t.rot }); autoBridge(gx, gy); } else if (lv.world.place(2, gx, gy, t.rot) >= 0) commit({ op: 'place', kind: 2, x: gx, y: gy, rot: t.rot });
-    ghostCode = 99; previewKey = ''; afterLocalChange(); if (gres >= 0) { touchPlacement = null; hidePlacementGhost(); placedFx(22, lv.ox + gx, lv.oz + gy); } else ui.hint(PLACE_ERRORS[gres] ?? 'Cannot build a gate here', true);
+    const gres = lv.world.place(kind, gx, gy, t.rot);
+    if (gres >= 0) { commit({ op: 'place', kind, x: gx, y: gy, rot: t.rot }); if (kind === 22) autoBridge(gx, gy); } else if (lv.world.place(2, gx, gy, wallRot) >= 0) commit({ op: 'place', kind: 2, x: gx, y: gy, rot: wallRot });
+    ghostCode = 99; previewKey = ''; wallSnapCache = null; afterLocalChange(); if (gres >= 0) { touchPlacement = null; placedPointer = { dx, dy }; hidePlacementGhost(); placedFx(kind, lv.ox + gx, lv.oz + gy); ui.hint(placeHint(kind)); } else ui.hint(placementError(kind, gres), true);
     return;
   }
   const { code, dx: px, dy: py, rot: prot } = buildingTarget(kind, dx, dy);
@@ -4553,6 +4606,7 @@ function bindInput() {
     if (wallTools.painting && (e.buttons & 1)) {   // dragging the wall brush (a mouse, or one finger: the camera leaves a one-finger drag to the brush): every piece passed over since the last move
       const h = terrain.pick(pointerRay(e).ray);
       if (h) wallTools.drag(h.x, h.z, (x0, z0, x1, z1) => piecesAlong(lv.world.buildings_flat(), x0, z0, x1, z1));
+      if (wallBrush()?.id === 'stairs') stairHover(pickBuilding(pointerRay(e)), e.shiftKey);   // (along a drag: the flight on the piece under the pointer, until the stroke builds it)
       return;
     }
     if (!fingerLike(e) && down && e.buttons === 1 && selectedKind === null && !e.shiftKey && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6) ui.selBox({ x0: down.x, y0: down.y, x1: e.clientX, y1: e.clientY });
@@ -4575,6 +4629,7 @@ function bindInput() {
       hoverT = performance.now();
       const r = pointerRay(e), armyId = pickArmy(e, r);
       const idx = armyId === null ? pickBuilding(r) : null; covHover(idx);
+      stairHover(wallBrush() ? idx : null, e.shiftKey);
       let hit: { r: Rival; i: number } | null = null;
       if (idx === null && armyId === null) for (const rival of rivals.values()) { const i = rival.village.pick(r); if (i !== null) { hit = { r: rival, i }; break; } }
       const campInfo = armyId !== null ? campText(armyId) : null;
