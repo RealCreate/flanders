@@ -53,6 +53,8 @@ let t = 0; const now = () => t;
   assert.match(g.check('declare_war', { key: 'abc', confirm_attack: true }).error, /switched off/, 'war is off unless the human allows attacks');
   const war = new Guard({ allowAttack: true, gapMs: 0 }, now);
   assert.match(war.check('declare_war', { key: 'abc' }).error, /confirm_attack/); assert.equal(war.check('declare_war', { key: 'abc', confirm_attack: true }), null);
+  assert.match(g.check('defy', { key: 'abc', confirm_attack: true }).error, /switched off/, 'a defiance is fenced like war');
+  assert.match(war.check('defy', { key: 'abc' }).error, /confirm_attack/); assert.equal(war.check('defy', { key: 'abc', confirm_attack: true }), null);
   const tiny = new Guard({ gapMs: 0, perMinute: 1000, maxActions: 1 }, now);
   assert.equal(tiny.check('envoy', { key: 'abc' }), null); assert.match(tiny.check('gift', { key: 'abc', amount: 5 }).error, /budget/, 'diplomacy counts against the action budget');
 }

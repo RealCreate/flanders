@@ -205,7 +205,7 @@ impl World {
         let t = Self::title_of(self.renown());
         if t > self.realm.title { self.realm.title = t; self.push_event(EV_REALM, R_TITLE, t as i32); }
         // a focus at work
-        if self.focus_on(F_DIPLOMACY) { for r in self.relations.iter_mut() { r.1 = (r.1 + 1).min(100); } }
+        if self.focus_on(F_DIPLOMACY) { for tag in self.opinion_tags() { self.opinion_add(tag, crate::OP_OLD, 1); } }   // (courtesy warms every village we know: old feelings and other dealings)
         if self.focus_on(F_FAITH) && self.sick > 0 { self.sick -= 1; }
         if self.realm.focus != 0 && self.tick >= self.realm.focus_until { self.realm.focus = 0; self.push_event(EV_REALM, R_FOCUS_END, 0); }
         // a focus proposed

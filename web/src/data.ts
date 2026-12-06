@@ -163,7 +163,14 @@ export const EVENT_TEXT = (k: number, a: number, b: number): { text: string; ton
       : { text: 'The village\'s focus has run its course.', tone: 'info' };
     case 22: return { text: `Bodies lie unburied and sickness spreads: ${a} dead have no grave.`, tone: 'bad' };
     case 23: return { text: `The church held a service. The tithe brought ${a} gold.`, tone: 'good' };
-    case 24: return { text: 'A foreign envoy was received with gifts.', tone: 'info' };
+    case 24: return a === 1 ? { text: 'War is declared: treaties and marriage with them are ended.', tone: 'bad' }   // diplomacy (the core's EV_DIPLO; 4..7 see feudal.rs)
+      : a === 2 ? { text: 'A royal marriage joins two houses.', tone: 'good' }
+      : a === 3 ? { text: 'A gift was received and will be remembered.', tone: 'good' }
+      : a === 4 ? { text: b ? `Your defiance was delivered. They had done you no wrong: your honour falls by ${b}.` : 'Your defiance was delivered. They had wronged you: it costs no honour.', tone: 'info' }
+      : a === 5 ? { text: `War without defiance: your honour falls by ${b}, and others will think less of you.`, tone: 'bad' }
+      : a === 6 ? { text: 'A neighbour has defied you: treaties and marriage with them are ended.', tone: 'bad' }
+      : a === 7 ? { text: b ? 'A neighbour has declared war on you without defiance!' : 'A neighbour who defied you has declared war.', tone: 'bad' }
+      : { text: 'A foreign envoy was received with gifts.', tone: 'info' };
     case 21: return b === -1 ? { text: `${HERO_NAME(a)} has fallen. You may take another lord into your service.`, tone: 'bad' } : b > 0 ? { text: `${HERO_NAME(a)} has grown into a level ${b} commander.`, tone: 'good' } : { text: `${HERO_NAME(a)} takes command of your defence.`, tone: 'good' };
     case 17: return { text: `Robbers waylaid a caravan: ${a} ${RES[b]?.name.toLowerCase() ?? 'goods'} lost.`, tone: 'bad' };
     case 15: return a >= 0 ? { text: `Merchants at your port bought ${RES[b]?.name.toLowerCase() ?? 'goods'} for ${a} gold.`, tone: 'good' } : { text: `Merchants sold you grain for ${-a} gold.`, tone: 'info' };

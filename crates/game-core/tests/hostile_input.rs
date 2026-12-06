@@ -67,7 +67,7 @@ fn no_command_panics_on_hostile_arguments() {
                 21 => { w.envoy(r.i()); }
                 43 => { w.buy(r.b(), r.i()); w.market_goods(); }
                 22 => { w.marriage(r.i()); }
-                23 => { w.declare_war(r.i()); }
+                23 => { w.declare_war(r.i()); let (k, t) = (r.b(), r.i()); w.hear(k, t, r.next() % 2 == 0); w.journey_start(k % 9, t, r.i(), r.f()); let _ = (w.opinion_flat(t), w.relation_with_honour(t, r.i()), w.treaty_acceptable_with(t, k, r.i()), w.war_lawful_now(t), w.war_lawful(t), w.defied_flat(), w.war_record_flat(), w.honour()); }
                 24 => { w.clear_deposit(r.u()); }
                 25 => { w.caravan_send(r.b(), r.i(), r.i(), r.f(), r.u()); }
                 26 => { w.rebuild(r.u()); }

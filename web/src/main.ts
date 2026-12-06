@@ -15,7 +15,7 @@ import { initDevice, deviceClass, touchDefaults, touchLimits, isTouchDevice } fr
 import { seedMobilePrefs, initMobileUi } from './ui/mobile';
 { const c = initDevice(); if (c !== 'desktop') seedMobilePrefs(c === 'phone'); initViewport(); }   // marks <body> as mobile/phone/tablet before the interface is built (the stylesheet follows those classes)
 import * as THREE from 'three';
-import init, { World, Ai, natural_river_level, effect_radii, tier_pace_of, beds_of, amenities_flat, station_of, forester_zone_of, flammability_of, upgrade_cost_flat, road_resurface_cost_flat, village_sites, tunnels_flat, footprint_of, door_info, warm_navigation_step, world_restore, terrain_land_rows, trees_in_rows, trees_in_row_count, state_hash_part_names, rules_fingerprint, ledger_extra_names, military_upgrades } from './wasm/game_core.js';
+import init, { World, Ai, natural_river_level, effect_radii, tier_pace_of, beds_of, amenities_flat, station_of, forester_zone_of, flammability_of, upgrade_cost_flat, road_resurface_cost_flat, village_sites, tunnels_flat, footprint_of, door_info, warm_navigation_step, world_restore, terrain_land_rows, trees_in_rows, trees_in_row_count, state_hash_part_names, rules_fingerprint, ledger_extra_names, military_upgrades, honour_opinion } from './wasm/game_core.js';
 import { icon, unitIcon, type IconName } from './ui/icons';
 import { CommandScreen } from './ui/commandscreen';
 import { CompanyControl, type CoBattle, type CoOrder } from './companyui';
@@ -529,7 +529,7 @@ function advanceReplica(r: Rival, tick: number): boolean {
 /** Bring the scenes of other villages up to date after their commands: at most every 400 ms per village, and their ground at most once a second. */
 /** Rival commands that change nothing syncFull rebuilds (trade, diplomacy, armies on the move, training, research): the per-tick afterTick() covers what they
  *  do show. Any op not listed here (including new ones) still gets the full rebuild. */
-const LIGHT_OPS: ReadonlySet<string> = new Set(['accept', 'arrive', 'ask', 'attack', 'battleorder', 'coorder', 'bribe', 'buy', 'caravan', 'carhome', 'choose', 'envoy', 'form', 'goods', 'halt', 'journey', 'march', 'marriage', 'merge', 'raid', 'rally', 'recall', 'recallaid', 'reinforce', 'research', 'reserve', 'retreat', 'return', 'sendaid', 'sendatk', 'split', 'train', 'treaty', 'turnback', 'untrain', 'visit', 'war', 'wild', 'realm', 'workers']);
+const LIGHT_OPS: ReadonlySet<string> = new Set(['accept', 'arrive', 'ask', 'attack', 'battleorder', 'coorder', 'bribe', 'buy', 'caravan', 'carhome', 'choose', 'envoy', 'form', 'goods', 'halt', 'journey', 'march', 'marriage', 'merge', 'raid', 'rally', 'recall', 'recallaid', 'reinforce', 'research', 'reserve', 'retreat', 'return', 'sendaid', 'sendatk', 'split', 'train', 'treaty', 'turnback', 'untrain', 'visit', 'war', 'wild', 'realm', 'workers', 'heard']);
 function flushRivals(now: number) {
   for (const r of rivals.values()) {
     if (!r.dirty || r.loading || r.broken || replay?.target === r.village || now - (r.flushedAt ?? -1e9) < 400) continue;
@@ -971,9 +971,14 @@ function onTrade(r: Rival, c: Cmd, res?: number[]): number | undefined {
     else { commit({ op: 'treaty', idx: their, kind: c.kind, y: 0, to: r.key }); ui.toast(`${r.name} offers ${what}, but we do not trust them enough. Refused.`, 'info'); }
   } else if (c.op === 'treaty' && c.y === 0) {   // they turned our offer down: it is void on our side too
     w.treaty_end(their, c.kind ?? 0); commit({ op: 'treaty', idx: their, kind: c.kind, y: 0 }); ui.toast(`${r.name} refused your offer.`, 'info'); afterLocalChange();
-  } else if (c.op === 'arrive') {   // their errand reached us: an offer is answered, the rest is only news
+  } else if (c.op === 'arrive') {   // their errand reached us: an offer is answered, a defiance or a war is taken into our village by our own command, the rest is only news
     const kind = c.kind ?? 0;
-    if (kind <= 2) answerOffer(r, kind, c.x ?? 10); else ui.toast(arrivedText(kind, r.name, 'you', false), kind === JK.WAR ? 'bad' : 'good');
+    if (kind <= 2) answerOffer(r, kind, c.x ?? 10);
+    else if (kind === JK.WAR || kind === JK_DEFY) {
+      const lawful = kind === JK.WAR && r.village.world.war_lawful(myTag()) !== 0;   // (read off our copy of their village: their word is not needed)
+      if (w.hear(kind, their, lawful) === 0) { commit({ op: 'heard', kind, idx: their, x: lawful ? 1 : 0 }); afterLocalChange(); }
+      ui.toast(heardText(kind, r.name, lawful), 'bad');
+    } else ui.toast(arrivedText(kind, r.name, 'you', false), 'good');
   } else if (c.op === 'war') {
     ui.toast(`${r.name} has declared war on you!`, 'bad');
   }
@@ -988,7 +993,7 @@ function roadTo(r: Rival): number {
 /** A neighbour answers an offer that has reached it: it agrees when it trusts us enough (and tells us with its own signed copy), otherwise the offer is void. */
 function answerOffer(r: Rival, kind: number, days: number) {
   const w = lv.world, their = tagOf(r.key), what = kind === 2 ? 'an alliance' : kind === 1 ? 'peace' : 'a trade pact';
-  if (w.treaty_acceptable(their, kind) && w.treaty_set(their, kind, days)) { commit({ op: 'treaty', idx: their, kind, x: days }); ui.toast(`${r.name} offers ${what} for ${days} days. Agreed.`, 'good'); }
+  if (w.treaty_acceptable_with(their, kind, r.village.world.honour()) && w.treaty_set(their, kind, days)) { commit({ op: 'treaty', idx: their, kind, x: days }); ui.toast(`${r.name} offers ${what} for ${days} days. Agreed.`, 'good'); }
   else { commit({ op: 'treaty', idx: their, kind, y: 0, to: r.key }); ui.toast(`${r.name} offers ${what}, but we do not trust them enough. Refused.`, 'info'); }
 }
 
@@ -1003,13 +1008,14 @@ function doTrade(key: string, action: string, res: number, amount: number, escor
     if (code !== 0) { ui.toast(code === -2 ? 'You do not have that much to send.' : code === -3 ? 'Not enough spearmen for the escort.' : code === -4 ? 'The embassy has all its caravans out: upgrade it to send more at once.' : code === -5 ? 'They loathe you too much to take a gift.' : 'Cannot send that.', 'bad'); return false; }
     commit({ op: 'caravan', kind: res, x: amount, idx: their, y: dist, ax: escort }); sound.click(); ui.toast(`A ${gift ? 'gift caravan' : 'caravan'} of ${amount} ${RES[res & ~GIFT].name.toLowerCase()} sets out for ${r.name}.`, 'good'); updateHud(); return true;
   }
-  const kind = action === 'alliance' ? JK.ALLIANCE : action === 'peace' ? JK.PEACE : action === 'envoy' ? JK.ENVOY : action === 'marriage' ? JK.MARRIAGE : action === 'war' ? JK.WAR : JK.TRADE, days = kind <= 2 ? 30 : 0;
+  const kind = action === 'alliance' ? JK.ALLIANCE : action === 'peace' ? JK.PEACE : action === 'envoy' ? JK.ENVOY : action === 'marriage' ? JK.MARRIAGE : action === 'war' ? JK.WAR : action === 'defy' ? JK_DEFY : JK.TRADE, days = kind <= 2 ? 30 : 0;
+  const unlawful = kind === JK.WAR && !w.war_lawful_now(their);   // (judged again when the herald arrives: a defiance that comes in force before then still counts)
   const code = w.journey_start(kind, their, days, dist);
   if (code !== 0) {
-    ui.toast(code === -8 ? 'The embassy has all its parties out: wait for one to arrive, or upgrade the embassy.' : code === -7 ? 'One of those is already on its way.' : code === -20 ? 'An envoy went recently: wait a few days.' : code === -21 ? 'They do not like you enough yet. Send envoys first.' : code === -6 ? (kind === JK.ENVOY ? 'An envoy costs 20 gold.' : 'A wedding costs 150 gold.') : code === -1 && kind === JK.MARRIAGE ? 'You are already married into that house.' : code === -22 ? (kind === 2 ? 'They will not ally with you yet: you need a trade pact and warm relations.' : kind === 0 ? 'They do not like you enough for a trade pact yet. Send an envoy.' : 'They will not make peace with you.') : 'Cannot send that now.', 'bad'); return false;
+    ui.toast(code === -7 && kind === JK_DEFY ? 'A herald with your defiance is already on his way.' : code === -8 ? 'The embassy has all its parties out: wait for one to arrive, or upgrade the embassy.' : code === -7 ? 'One of those is already on its way.' : code === -20 ? 'An envoy went recently: wait a few days.' : code === -21 ? 'They do not like you enough yet. Send envoys first.' : code === -6 ? (kind === JK.ENVOY ? 'An envoy costs 20 gold.' : 'A wedding costs 150 gold.') : code === -1 && kind === JK.MARRIAGE ? 'You are already married into that house.' : code === -22 ? (kind === 2 ? 'They will not ally with you yet: you need a trade pact and warm relations.' : kind === 0 ? 'They do not like you enough for a trade pact yet. Send an envoy.' : 'They will not make peace with you.') : 'Cannot send that now.', 'bad'); return false;
   }
   commit({ op: 'journey', kind, idx: their, x: days, y: dist }); sound.click(); updateHud();
-  ui.toast(kind === JK.ENVOY ? `An envoy with gifts sets out for ${r.name}.` : kind === JK.MARRIAGE ? `A wedding party sets out for ${r.name}.` : kind === JK.WAR ? `A herald with your declaration of war rides for ${r.name}.` : `Envoys set out for ${r.name} to offer ${kind === 2 ? 'an alliance' : kind === 1 ? 'peace' : 'a trade pact'} for ${days} days.`, kind === JK.WAR ? 'bad' : 'info');
+  ui.toast(kind === JK.ENVOY ? `An envoy with gifts sets out for ${r.name}.` : kind === JK.MARRIAGE ? `A wedding party sets out for ${r.name}.` : kind === JK.WAR ? `A herald with your declaration of war rides for ${r.name}.${unlawful ? ` You have not defied them: unless a defiance is in force when he arrives, this is war without defiance (honour -${HONOUR_WAR_COST}).` : ''}` : kind === JK_DEFY ? `A herald rides to ${r.name} with your defiance. When he arrives your treaties and marriage with them end, and a war a day later is lawful.` : `Envoys set out for ${r.name} to offer ${kind === 2 ? 'an alliance' : kind === 1 ? 'peace' : 'a trade pact'} for ${days} days.`, kind === JK.WAR ? 'bad' : 'info');
   return true;
 }
 
@@ -1023,7 +1029,9 @@ function pollTrade() {
     const kind = a[i], tag = a[i + 1], days = a[i + 2];
     if (now - a[i + 3] > 40) continue;   // (an old arrival from a history that was just replayed)
     const r = [...rivals.values()].find(x => tagOf(x.key) === tag); if (!r) continue;
-    ui.toast(arrivedText(kind, 'you', r.name, true), kind === JK.WAR ? 'bad' : 'good'); updateHud();
+    const treachery = kind === JK.WAR && lv.world.war_lawful(tag) === 0;
+    ui.toast(kind === JK_DEFY ? `Your herald reached ${r.name} with your defiance: your treaties and marriage with them are ended.` : arrivedText(kind, 'you', r.name, true) + (treachery ? ` It was war without defiance: your honour falls to ${lv.world.honour()}.` : ''), kind === JK.WAR || kind === JK_DEFY ? 'bad' : 'good'); updateHud();
+    if (treachery) for (const o of rivals.values()) if (o.ai && o !== r) o.village.world.hear(HEAR_TREACHERY, myTag(), false);   // the computer's villages hear of it and hold it against us (players see it in our honour)
     if (r.ai) aiAnswers(r, kind, days);
     else if (r.online) commit({ op: 'arrive', kind, x: days, to: r.key });
     else if (kind <= 2 && !r.village.world.treaty_acceptable(myTag(), kind)) { lv.world.treaty_end(tag, kind); commit({ op: 'treaty', idx: tag, kind, y: 0 }); ui.toast(`${r.name} turned the offer down.`, 'info'); }
@@ -1786,7 +1794,7 @@ function updatePeers() {
   const compass = (dx: number, dz: number) => ['E', 'SE', 'S', 'SW', 'W', 'NW', 'N', 'NE'][((Math.round(Math.atan2(dz, dx) / (Math.PI / 4)) % 8) + 8) % 8];
   const rows = [...rivals.values()].map(r => {
     const dx = r.village.ox - lv.ox, dz = r.village.oz - lv.oz, dist = Math.hypot(dx, dz);
-    return { dist, row: { key: r.key, name: r.name + (r.online ? '' : r.ai ? ' (computer)' : ' (away)'), where: `${compass(dx, dz)} ${Math.round(dist / 10) * 10}`, pop: r.village.world.population(), buildings: r.village.world.building_count(), sync: r.sync + (r.online && r.link && r.link !== 'good' ? ' · connection unstable' : r.online && r.ping != null ? ` · ${r.ping} ms` : ''), busy: r.village.world.battle_active(), online: r.online, ...relOf(r.key) } };
+    return { dist, row: { key: r.key, name: r.name + (r.online ? '' : r.ai ? ' (computer)' : ' (away)'), where: `${compass(dx, dz)} ${Math.round(dist / 10) * 10}`, pop: r.village.world.population(), buildings: r.village.world.building_count(), sync: r.sync + (r.online && r.link && r.link !== 'good' ? ' · connection unstable' : r.online && r.ping != null ? ` · ${r.ping} ms` : ''), busy: r.village.world.battle_active(), online: r.online, ...relOf(r.key), ...standing(r) } };
   });
   rows.sort((a, b) => Number(b.row.online) - Number(a.row.online) || a.dist - b.dist);   // villages with somebody at home first, then by distance
   ui.setPeers(rows.map(x => x.row), worldName);
@@ -2031,7 +2039,7 @@ async function startGame(name: string, username: string, pve = false) {
     attack: (key, u) => { const r = rivals.get(key); if (!r || !r.online) return false; doAttack(key, u); return true; },
     relations: () => {
       const f = Array.from(lv.world.relations_flat()), rel = new Map<number, number[]>(); for (let i = 0; i + 3 < f.length; i += 4) rel.set(f[i], [f[i + 1], f[i + 2], f[i + 3]]);
-      return [...rivals.entries()].map(([key, r]) => { const [v, m, bits] = rel.get(tagOf(key)) ?? [0, 0, 0]; return { key, name: r.name, relation: v, married: m === 1, trade: (bits & 1) !== 0, peace: (bits & 2) !== 0, alliance: (bits & 4) !== 0 }; });
+      return [...rivals.entries()].map(([key, r]) => { const [, m, bits] = rel.get(tagOf(key)) ?? [0, 0, 0], s = standing(r); return { key, name: r.name, relation: s.rel, married: m === 1, trade: (bits & 1) !== 0, peace: (bits & 2) !== 0, alliance: (bits & 4) !== 0, honour: s.honour, my_honour: lv.world.honour(), why: s.why, war_lawful: s.lawful }; });
     },
     diplomacy: (key, action, res, amount) => doTrade(key, action, res, amount, 0),
   }, agentPort, agentToken);
@@ -2180,6 +2188,20 @@ function isAlly(key: string) { return (relOf(key).treaties & 4) !== 0; }
 /** Field armies that are guests of an ally (not ours to order). */
 function guestIds(): Set<number> { const f = lv.world.det_flat(), al = lv.world.det_ally_flat(), out = new Set<number>(); for (let i = 0; i < al.length; i++) if (al[i] !== 0) out.add(f[i * 17]); return out; }
 const NOT_AT_WAR = (name: string) => `You are not at war with ${name}. Declare war on them in the Embassy first.`;
+/** Opinion, honour and defiance (the core's feudal.rs): the herald of defiance's journey kind, the news of a war without defiance made on somebody else, what such a war costs. */
+const JK_DEFY = JK.DEFY, HEAR_TREACHERY = 8, HONOUR_WAR_COST = 25;
+/** The reasons of World.opinion_flat, in the core's order (OP_*), as the player reads them. */
+const OPINION_NAMES = ['Old feelings and other dealings', 'Gifts and envoys', 'Honest trade', 'Married into your house', 'Attacked you', 'Defied you', 'You defied them', 'Made war on you without defiance', 'Made war on others without defiance', 'At war', 'Their honour'];
+/** How a village and ours stand, as our village sees it: the relation with what their honour adds (read off our copy of their village), why, and whether a war on them now would be lawful. */
+function standing(r: Rival) {
+  const tag = tagOf(r.key), w = lv.world, honour = r.village.world.honour(), f = w.opinion_flat(tag), why: { reason: string; value: number; days: number }[] = [];
+  for (let i = 0; i + 2 < f.length; i += 3) why.push({ reason: OPINION_NAMES[f[i]] ?? 'Other dealings', value: f[i + 1], days: f[i + 2] });
+  const h = honour_opinion(honour); if (h) why.push({ reason: OPINION_NAMES[10], value: h, days: 0 });
+  return { rel: w.relation_with_honour(tag, honour), honour, myHonour: w.honour(), why, lawful: w.war_lawful_now(tag) };
+}
+/** What we are told when another village's defiance or declaration of war reaches us. */
+const heardText = (kind: number, name: string, lawful: boolean) => kind === JK_DEFY ? `${name} has defied you: your treaties and marriage with them are ended. War may follow.`
+  : lawful ? `${name} has declared war on you, after defying you.` : `${name} has declared war on you without defiance! Everyone will hear of their treachery.`;
 function relOf(key: string) {
   const tag = tagOf(key), f = lv.world.relations_flat();
   for (let i = 0; i + 3 < f.length; i += 4) if (f[i] === tag) return { rel: f[i + 1], married: f[i + 2] === 1, treaties: f[i + 3] };
@@ -2803,11 +2825,10 @@ function aiTakesGoods(r: Rival, res: number, amount: number) {
 function aiAnswers(r: Rival, kind: number, days: number) {
   const w = r.village.world, mine = myTag(), tag = tagOf(r.key);
   if (kind <= 2) {
-    if (w.treaty_acceptable(mine, kind) && w.treaty_set(mine, kind, days)) ui.toast(`${r.name} accepts.`, 'good');
+    if (w.treaty_acceptable_with(mine, kind, lv.world.honour()) && w.treaty_set(mine, kind, days)) ui.toast(`${r.name} accepts.`, 'good');
     else { lv.world.treaty_end(tag, kind); void commit({ op: 'treaty', idx: tag, kind, y: 0 }); ui.toast(`${r.name} turned the offer down.`, 'info'); }
-  } else if (kind === JK.ENVOY) w.rel_add(mine, 8);
-  else if (kind === JK.MARRIAGE) { w.rel_add(mine, 30); }
-  else if (kind === JK.WAR) w.declare_war(mine);
+  } else if (kind === JK.ENVOY || kind === JK.MARRIAGE || kind === JK_DEFY) w.hear(kind, mine, false);
+  else if (kind === JK.WAR) w.hear(kind, mine, lv.world.war_lawful(tag) !== 0);
 }
 
 function stepAwayFights() {

@@ -4,7 +4,7 @@
 /** The kinds of journey, as the core numbers them (0..2 are treaty kinds). */
 /** Added to a resource number to make a caravan a gift (the core's `GIFT_FLAG`). */
 export const GIFT = 64;
-export const JK = { TRADE: 0, PEACE: 1, ALLIANCE: 2, ENVOY: 3, MARRIAGE: 4, WAR: 5, CARAVAN: 6 } as const;
+export const JK = { TRADE: 0, PEACE: 1, ALLIANCE: 2, ENVOY: 3, MARRIAGE: 4, WAR: 5, CARAVAN: 6, DEFY: 7 } as const;
 export const JOURNEY_STRIDE = 7;
 
 export interface Journey { kind: number; to: number; a: number; b: number; escort: number; start: number; arrive: number }
@@ -133,6 +133,7 @@ export function describe(j: Journey, from: string, to: string, resName = 'goods'
     case JK.ALLIANCE: return `Alliance offered by ${from} to ${to}`;
     case JK.ENVOY: return `Envoy with gifts from ${from} to ${to}`;
     case JK.MARRIAGE: return `Wedding party from ${from} to ${to}`;
+    case JK.DEFY: return `Herald of defiance from ${from} to ${to}`;
     default: return `Herald of war from ${from} to ${to}`;
   }
 }
@@ -145,6 +146,7 @@ export function arrivedText(kind: number, from: string, to: string, sent: boolea
     case JK.ALLIANCE: return sent ? `Your offer of an alliance reached ${who}.` : `${who} offers an alliance.`;
     case JK.ENVOY: return sent ? `Your envoy and his gifts reached ${who}.` : `An envoy from ${who} brings gifts.`;
     case JK.MARRIAGE: return sent ? `The wedding party reached ${who}: your houses are joined.` : `A royal marriage joins your house to ${who}'s.`;
+    case JK.DEFY: return sent ? `Your herald reached ${who}: you have renounced your bonds with them.` : `${who} has formally defied you: your bonds are ended.`;
     default: return sent ? `Your herald reached ${who}: war is declared.` : `${who} has declared war on you!`;
   }
 }

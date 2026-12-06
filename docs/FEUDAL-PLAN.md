@@ -1,6 +1,6 @@
 # A feudal realm: diplomacy, relationships and the manor (plan)
 
-Status: **plan, nothing built yet** (December 2026). Revised the same day: the Crown is now a giant kingdom on its own land far to the east (3.4). It replaces the flat "relation number plus three treaties" with the web of personal bonds that held medieval society together, and adds
+Status: **plan; phase 1 (opinion and honour, defiance) built** (December 2026, see "Phase 1 as built" under 3.2). Revised the same day: the Crown is now a giant kingdom on its own land far to the east (3.4). It replaces the flat "relation number plus three treaties" with the web of personal bonds that held medieval society together, and adds
 the people inside the village to it (lords and villeins, custom and the manor court). The last part looks at *Bergfried* (Quid Pro Games, announced June 2026) and lists what in its
 castle building and terrain is worth taking over.
 
@@ -134,6 +134,32 @@ The village list and the diplomacy panel show the breakdown ("why do they feel t
 
 **Honour** (0..100, starts at 50) is a field of `World`: oath kept +2, aid paid on time +3, summons answered +3, defence of a vassal +5; oath broken -15, war without defiance -25,
 felony -30. It recovers 1 per 10 days towards 50 from below. It is hashed, in the snapshot, and sent in the hello so others see it.
+
+**Phase 1 as built (December 2026).** The rules are in `crates/game-core/src/feudal.rs` (tests in `feudal_tests.rs`); `RULES_REVISION` 10, `SYNC_PROTOCOL` 6.
+
+* `World::opinions: Vec<Opinion {tag, reason, value, until}>`, at most one per village and reason, at most 256 (when full the weakest goes, first of equals, so every peer
+  drops the same). Reasons built: old feelings and other dealings (`rel_add`, the diplomacy focus; fades), gifts and envoys (+8 an envoy, gift caravans by worth, cap +30, fades),
+  honest trade (+2 a settled caravan, cap +20, fades; not in the table above, it was the old `rel_add(2)`), married (+25, worked out from `married`, floor 20 kept),
+  attacked us (-40, 60 days, renewed not stacked), defied us / we defied them (-20, 60 days), war without defiance against us (-50, 120 days), heard of a war without defiance
+  (-15, 120 days), at war (the old `-80 - max(r, 0)` of a declaration, fades). Fading is the old drift: positive 1 per 3 days, negative 1 per 2, not with allies.
+* Not built: kin, liege/vassal, oaths, neighbours, rival claims (later phases), and **shared enemy**: a world does not know whom the other village is at war with.
+* **Honour difference** is never stored: one world must not depend on another's data. The page reads the other village's honour off its copy of that world and passes it in
+  (`relation_with_honour`, `treaty_acceptable_with`, `honour_opinion`); it is used for the breakdown on screen, the agent's `relations`, and for answering offers (our own
+  answers and the computer villages'), where low honour makes agreement harder but high honour cannot override what the treaty itself requires. The hello does not carry
+  honour: every peer already holds a replayed copy of every village.
+* `World::honour` (start 50): war without defiance -25, a defiance of a village that did not wrong us (no attack, defiance or treacherous war from them in force) -10; +1 every
+  10 days up to 50.
+* Defiance is journey kind 7 (`JK_DEFY`, rides like the war herald, free). On arrival in the sender's world: honour cost, treaties and marriage with that village end, and
+  `defied` remembers (tag, tick). A declaration (the `JK_WAR` herald's arrival or the instant `declare_war`) is lawful when a defiance against that village arrived at least
+  `DEFY_DAYS` = **1** day (not 3: a day is 240 ticks and the two heralds already take a day or two on the road) and less than 30 days before, or when that village wronged
+  us. Every war is recorded in `wars` (tag, tick, lawful; `war_record_flat`, `war_lawful`).
+* The other side hears of it with its own command: the herald's `arrive` notice makes the target's page call `hear(kind, tag, lawful)` and sign a `heard` op (kind 5 or 7,
+  `lawful` read off its copy of the declarer's village). Its treaties and marriage with the sender end, and it gets the defied-us or the war (and treachery) modifiers. The
+  computer's villages are told directly by the page (as their envoys and weddings were), and **third parties** among them get "heard of a war without defiance" (-15); players
+  who are third parties see it through the declarer's lower honour (the honour term), not a stored modifier.
+* The computer's villages never declare war (they raid, which is an attack: -40 in the defender's world), so they have nothing to defy before.
+* Old snapshots (layout I and before) load with honour 50; each old relation becomes one "old feelings" modifier (less the marriage's +25 for married villages, so the number
+  reads the same). The new state is snapshot layout J, hashed in the "trade and diplomacy" part.
 
 ### 3.3 Ranks and the ladder
 

@@ -133,7 +133,13 @@ const BATTLE_TARGET_HINTS: Record<number, string> = {
   4: 'Click or tap a point around the enemy to flank',
 };
 
-export interface PeerRow { key: string; name: string; where?: string; online?: boolean; pop: number; buildings: number; sync: string; busy: boolean; rel?: number; married?: boolean; treaties?: number }
+export interface PeerRow { key: string; name: string; where?: string; online?: boolean; pop: number; buildings: number; sync: string; busy: boolean; rel?: number; married?: boolean; treaties?: number;
+  /** Their honour (read off our copy of their village), ours, why they feel the way they do (days 0: no end date), and whether a war on them now would be lawful (feudal.rs). */
+  honour?: number; myHonour?: number; why?: { reason: string; value: number; days: number }[]; lawful?: boolean }
+/** A one-line account of why a village feels the way it does, strongest reason first. */
+export const whyText = (why: { reason: string; value: number; days: number }[] | undefined) => !why?.length ? 'No dealings yet.'
+  : [...why].sort((a, b) => Math.abs(b.value) - Math.abs(a.value)).map(m => `${m.reason} ${m.value > 0 ? '+' : ''}${m.value}${m.days ? ` (${m.days} d)` : ''}`).join(' · ');
+const honourWord = (h: number) => h >= 75 ? 'renowned' : h >= 55 ? 'honourable' : h >= 45 ? 'of fair name' : h >= 25 ? 'doubted' : 'faithless';
 const relWord = (r: number) => r >= 80 ? 'devoted' : r >= 50 ? 'friendly' : r >= 20 ? 'warm' : r > -20 ? 'neutral' : r > -50 ? 'cool' : r > -80 ? 'hostile' : 'sworn enemies';
 
 import { parseWinter, winterTip, winterWarning, winterLines } from '../winter';
@@ -1322,7 +1328,7 @@ export class UI {
     this.peers = rows;
     $('mp-count').textContent = rows.length ? `${rows.length + 1} players` : 'Online';
     $('mp-world').textContent = world;
-    const list = rows.length ? rows.map(r => `<li><b>${esc(r.name)}</b> — ${r.pop} villagers, ${r.buildings} buildings · ${r.sync} <button class="chip" data-peer="${esc(r.key)}">Visit</button> <button class="chip" data-watch="${esc(r.key)}" title="Replay this player's history">Watch history</button>${(r.treaties ?? 0) & 4 ? ` <button class="chip" data-ally="ask" data-key="${esc(r.key)}" title="Ask your ally for help">Ask for help</button> <button class="chip" data-ally="recall" data-key="${esc(r.key)}" title="Ask your ally to send your soldiers, who are guests in their village, home">Recall my soldiers</button> <button class="chip" data-ally="guests" data-key="${esc(r.key)}" title="Send your ally's soldiers, who are guests in your village, home">Send their soldiers home</button>` : ''}</li>`).join('') : '<li class="muted">Nobody else is here yet.</li>';
+    const list = rows.length ? rows.map(r => `<li><b>${esc(r.name)}</b> — ${r.pop} villagers, ${r.buildings} buildings${r.honour !== undefined ? ` · honour ${r.honour}` : ''} · ${r.sync} <button class="chip" data-peer="${esc(r.key)}">Visit</button> <button class="chip" data-watch="${esc(r.key)}" title="Replay this player's history">Watch history</button>${(r.treaties ?? 0) & 4 ? ` <button class="chip" data-ally="ask" data-key="${esc(r.key)}" title="Ask your ally for help">Ask for help</button> <button class="chip" data-ally="recall" data-key="${esc(r.key)}" title="Ask your ally to send your soldiers, who are guests in their village, home">Recall my soldiers</button> <button class="chip" data-ally="guests" data-key="${esc(r.key)}" title="Send your ally's soldiers, who are guests in your village, home">Send their soldiers home</button>` : ''}</li>`).join('') : '<li class="muted">Nobody else is here yet.</li>';
     $('peer-list').innerHTML = list; $('mp-peers').innerHTML = list;
     const form = $('attack-form');
     const sig = rows.map(r => r.key + r.busy + r.name + r.where).join(',');
@@ -1337,10 +1343,11 @@ export class UI {
            <div class="trade-row"><select id="trd-res" aria-label="Goods">${RES.map((r, i) => `<option value="${i}">${r.name}</option>`).join('')}</select><label class="tfield" title="Amount"><span>#</span><input type="number" inputmode="numeric" enterkeyhint="done" min="1" max="500" value="50" id="trd-amt"></label><label class="tfield" title="Spearmen as escort"><span>${bi('shield', 14)}</span><input type="number" inputmode="numeric" enterkeyhint="done" min="0" value="0" id="trd-esc"></label></div>
            <div class="btnrow"><button class="pbtn" id="trd-send">${bi('caravan')} Send caravan</button><button class="pbtn" id="trd-gift" title="Send the goods as a gift: nothing is paid, but relations improve. A village that loathes you turns it back">${bi('caravan')} Send as gift</button><button class="pbtn" id="trd-pact">${bi('pact')} Trade pact</button><button class="pbtn" id="trd-peace">${bi('peace')} Peace</button></div>
            <h4>Diplomacy</h4><p class="muted" id="dip-rel"></p>
-           <div class="btnrow"><button class="pbtn" id="dip-envoy" title="Send an envoy with gifts (20 gold, once every 3 days): relations improve when he arrives">${bi('envoy')} Envoy</button><button class="pbtn" id="dip-ally" title="An alliance needs a trade pact and warm relations">${bi('alliance')} Alliance</button><button class="pbtn" id="dip-marry" title="Marry into their house: 150 gold, needs good relations. The wedding party takes the road and the marriage binds on arrival">${bi('marriage')} Marriage</button><button class="pbtn danger" id="dip-war" title="A herald rides to them; when he arrives treaties end and relations collapse">${bi('war')} Declare war</button></div>`
+           <div class="btnrow"><button class="pbtn" id="dip-envoy" title="Send an envoy with gifts (20 gold, once every 3 days): relations improve when he arrives">${bi('envoy')} Envoy</button><button class="pbtn" id="dip-ally" title="An alliance needs a trade pact and warm relations">${bi('alliance')} Alliance</button><button class="pbtn" id="dip-marry" title="Marry into their house: 150 gold, needs good relations. The wedding party takes the road and the marriage binds on arrival">${bi('marriage')} Marriage</button><button class="pbtn" id="dip-defy" title="Formally renounce your bond with them: when the herald arrives your treaties and marriage end, and a war a day or more later is lawful. Costs 10 honour unless they wronged you first">${bi('war')} Defy</button><button class="pbtn danger" id="dip-war" title="A herald rides to them; when he arrives treaties end and relations collapse. Without a defiance in force it is war without defiance: honour -25, and everyone thinks less of you">${bi('war')} Declare war</button></div>
+           <p class="muted" id="dip-why"></p><p class="muted" id="dip-warn" hidden></p>`
         : '<p class="muted">No other villages to attack yet — invite someone, or wait for neighbours to arrive.</p>';
       const trade = (action: string) => { const key = ($('atk-target') as HTMLSelectElement).value; this.h.trade(key, action, Number(($('trd-res') as HTMLSelectElement).value), Number(($('trd-amt') as HTMLInputElement).value) || 0, Number(($('trd-esc') as HTMLInputElement).value) || 0); };
-      for (const [id, a] of [['trd-send', 'caravan'], ['trd-gift', 'gift'], ['trd-pact', 'pact'], ['trd-peace', 'peace'], ['dip-envoy', 'envoy'], ['dip-ally', 'alliance'], ['dip-marry', 'marriage'], ['dip-war', 'war']] as const) { const b = document.getElementById(id); if (b) b.onclick = () => trade(a); }
+      for (const [id, a] of [['trd-send', 'caravan'], ['trd-gift', 'gift'], ['trd-pact', 'pact'], ['trd-peace', 'peace'], ['dip-envoy', 'envoy'], ['dip-ally', 'alliance'], ['dip-marry', 'marriage'], ['dip-defy', 'defy'], ['dip-war', 'war']] as const) { const b = document.getElementById(id); if (b) b.onclick = () => trade(a); }
       const goSel = document.getElementById('atk-sel');
       if (goSel) goSel.onclick = () => this.h.attackSelected(($('atk-target') as HTMLSelectElement).value);
       const goAid = document.getElementById('aid-sel');
@@ -1349,7 +1356,12 @@ export class UI {
     this.showAttackMode();
     const sel = document.getElementById('atk-target') as HTMLSelectElement | null, rel = document.getElementById('dip-rel');
     if (sel && rel) {
-      const show = () => { const r = rows.find(x => x.key === sel.value); rel.textContent = r ? `${r.name}: ${relWord(r.rel ?? 0)} (${r.rel ?? 0})${r.married ? ' · married into our house' : ''}${(r.treaties ?? 0) & 4 ? ' · allies' : ''}${(r.treaties ?? 0) & 2 ? ' · at peace' : ''}${(r.treaties ?? 0) & 1 ? ' · trade pact' : ''}` : ''; };
+      const show = () => {
+        const r = rows.find(x => x.key === sel.value), why = document.getElementById('dip-why'), warn = document.getElementById('dip-warn');
+        rel.textContent = r ? `${r.name}: ${relWord(r.rel ?? 0)} (${r.rel ?? 0})${r.married ? ' · married into our house' : ''}${(r.treaties ?? 0) & 4 ? ' · allies' : ''}${(r.treaties ?? 0) & 2 ? ' · at peace' : ''}${(r.treaties ?? 0) & 1 ? ' · trade pact' : ''}${r.honour !== undefined ? ` · honour ${r.honour} (${honourWord(r.honour)})` : ''}${r.myHonour !== undefined ? ` · your honour ${r.myHonour}` : ''}` : '';
+        if (why) why.textContent = r ? `Why: ${whyText(r.why)}` : '';
+        if (warn) { warn.hidden = !r || r.lawful !== false; warn.textContent = r && r.lawful === false ? `No defiance in force: declaring war on ${r.name} now is war without defiance (honour -25, and others think less of you). Defy them first and wait a day.` : ''; }
+      };
       sel.onchange = () => { show(); this.showAttackMode(); }; show();
     }
   }

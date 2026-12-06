@@ -60,6 +60,8 @@ mod siege;
 mod terrain;
 mod wilds;
 mod realm;
+mod feudal;
+pub use feudal::{Opinion, OP_OLD, OP_GIFT, OP_TRADE, OP_MARRIED, OP_ATTACKED, OP_DEFIED, OP_WE_DEFIED, OP_TREACHERY, OP_HEARD, OP_WAR, OP_HONOUR, HEAR_TREACHERY};
 use catalog::*;
 use military::*;
 use terrain::{lerp, smoothstep, Deposit};
@@ -318,7 +320,7 @@ pub const HOSTILE_REL: i32 = -40;
 /// Goods on their way to another village (`to` is that village's tag), arriving at tick `eta`.
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Caravan { res: u8, amount: i32, to: i32, start: u64, eta: u64, escort: u32 }
-/// A diplomatic errand on the road to another village (`tag`): `kind` is a treaty kind (0 trade pact, 1 peace, 2 alliance) or one of JK_ENVOY, JK_MARRIAGE, JK_WAR; `arg` is the treaty's length in days.
+/// A diplomatic errand on the road to another village (`tag`): `kind` is a treaty kind (0 trade pact, 1 peace, 2 alliance) or one of JK_ENVOY, JK_MARRIAGE, JK_WAR, JK_DEFY; `arg` is the treaty's length in days.
 /// It sets out at `start` and its effect happens when it arrives at `arrive`. Everyone's copy of the village holds the same list, so the procession can be shown on all of them.
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Journey { kind: u8, tag: i32, arg: i32, start: u64, arrive: u64 }
@@ -327,8 +329,10 @@ pub const JK_MARRIAGE: u8 = 4;
 pub const JK_WAR: u8 = 5;
 /// The kind a caravan has in `journeys_flat`.
 pub const JK_CARAVAN: u8 = 6;
-/// Ticks per unit of road for each journey kind (a rider is quicker than a procession).
-const JOURNEY_SPEED: [f32; 6] = [2.2, 1.6, 1.5, 1.8, 1.0, 3.0];
+/// A herald with our defiance (see feudal.rs): it ends treaties and marriage with that village when it arrives, and makes a war after it lawful.
+pub const JK_DEFY: u8 = 7;
+/// Ticks per unit of road for each journey kind (a rider is quicker than a procession); the caravan's (6) is `CARAVAN_SPEED`, the defiance rides like a war herald.
+const JOURNEY_SPEED: [f32; 8] = [2.2, 1.6, 1.5, 1.8, 1.0, 3.0, 1.0, 3.0];
 /// An agreement with another village: `kind` 0 trade pact (better prices), 1 non-aggression (neither side may start a battle against the other), 2 alliance (the same, and the best prices), until tick `until`.
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Treaty { tag: i32, kind: u8, until: u64 }
@@ -364,7 +368,7 @@ pub struct World {
     buried: u32,                  // laid to rest in consecrated ground
     graves_used: u32,             // plots in use
     devotion: i32,                // how devout the village is (0..100), raised by services
-    relations: Vec<(i32, i32)>,   // how another village (tag) feels about this one, -100..100
+    old_relations: Vec<(i32, i32)>,   // how another village (tag) felt about this one before opinions had reasons: always empty now (a snapshot of before is converted, see feudal.rs)
     married: Vec<i32>,            // villages joined by a royal marriage
     last_envoy: Vec<(i32, u64)>,
     /// How much of each market good has been sold since it was last full (see market.rs).
@@ -461,10 +465,15 @@ pub struct World {
     #[serde(skip)] train_acc: [u32; NK],  // drill progress of each kind in the queue (the barracks train every queued kind at once)
     #[serde(skip)] last_battle_frame: Vec<f32>,
     #[serde(skip)] wilds: wilds::Wilds,
+    #[serde(skip)] opinions: Vec<feudal::Opinion>,   // how other villages feel about this one, with reasons (feudal.rs): saved in snapshot layout J, part of the state hash
+    #[serde(skip)] honour: i32,                      // 0..100, 50 at the start (feudal.rs; layout J, hashed)
+    #[serde(skip)] defied: Vec<(i32, u64)>,          // our defiances: (tag, tick it arrived) (feudal.rs; layout J, hashed)
+    #[serde(skip)] wars: Vec<(i32, u64, bool)>,      // our wars: (tag, tick, lawful) (feudal.rs; layout J, hashed)
     #[serde(skip)] realm: realm::Realm,   // decrees, charters, titles, focus (see realm.rs): saved in snapshot layout F, part of the state hash   // camps that come back, abbeys, mineshafts (see wilds.rs): saved in snapshot layout E, part of the state hash
 }
 
 /// Start of every world snapshot: a name and the layout version. Bump the version when a field of the world is added, removed or changes type (a snapshot of another layout is refused).
+const FEUDAL_SNAP_MAGIC: &[u8; 8] = b"FLWORLDJ";   // + opinions with reasons, honour, defiances and wars (feudal.rs)
 const PAINT_SNAP_MAGIC: &[u8; 8] = b"FLWORLDI";   // + the ground the player painted (paint.rs)
 const COMPANY_SNAP_MAGIC: &[u8; 8] = b"FLWORLDH";   // + the battle's companies and which soldier stands in which (company.rs)
 const AUDIT_SNAP_MAGIC: &[u8; 8] = b"FLWORLDG";   // + the armies away per target village (audit A1.4) and what each ruin was (A1.6)
@@ -491,6 +500,7 @@ pub fn world_restore(bytes: &[u8]) -> Option<World> {
     let (magic, payload) = bytes.split_at_checked(8)?;
     if magic == LEGACY_SNAP_MAGIC {
         let mut w: World = bincode::deserialize(payload).ok()?;
+        w.honour = feudal::HONOUR_START; w.convert_old_relations();
         w.ruin_extra = vec![RUIN_PLAIN; w.ruins.len()];
         w.wilds = wilds::Wilds::new(w.seed);
         w.ledger.ensure_kinds(DEFS.len());
@@ -513,6 +523,17 @@ pub fn world_restore(bytes: &[u8]) -> Option<World> {
     let mut companies: CompanyState = None;
     // layout I: a layout H body, then a block with the painted ground, then that block's length
     let mut paints: Vec<[f32; 6]> = vec![];
+    // layout J: a layout I body, then a block with the opinions, honour, defiances and wars (feudal.rs), then that block's length
+    type FeudalState = (Vec<Opinion>, i32, Vec<(i32, u64)>, Vec<(i32, u64, bool)>);
+    let mut feudal_state: Option<FeudalState> = None;
+    let (magic, payload) = if magic == FEUDAL_SNAP_MAGIC {
+        let (rest, len) = payload.split_at_checked(payload.len().checked_sub(4)?)?;
+        let (body, j) = rest.split_at_checked(rest.len().checked_sub(u32::from_le_bytes(len.try_into().ok()?) as usize)?)?;
+        let f: FeudalState = bincode::deserialize(j).ok()?;
+        if !World::feudal_valid(&f.0, f.1, &f.2, &f.3) { return None; }
+        feudal_state = Some(f);
+        (PAINT_SNAP_MAGIC as &[u8], body)
+    } else { (magic, payload) };
     let (magic, payload) = if magic == PAINT_SNAP_MAGIC {
         let (rest, len) = payload.split_at_checked(payload.len().checked_sub(4)?)?;
         let (body, i) = rest.split_at_checked(rest.len().checked_sub(u32::from_le_bytes(len.try_into().ok()?) as usize)?)?;
@@ -600,6 +621,11 @@ pub fn world_restore(bytes: &[u8]) -> Option<World> {
         for (u, k) in b.units.iter_mut().zip(of) { u.co = k; }
         b.tactics.companies = cos;
     }
+    match feudal_state {
+        Some((opinions, honour, defied, wars)) => { w.opinions = opinions; w.honour = honour; w.defied = defied; w.wars = wars; }
+        None => { w.opinions = vec![]; w.honour = feudal::HONOUR_START; w.defied = vec![]; w.wars = vec![]; }   // (saved before: honour at its start, the old relations converted below)
+    }
+    w.convert_old_relations();
     if !w.restorable() { return None; }
     w.ledger.ensure_kinds(DEFS.len());
     Some(w)
@@ -772,7 +798,7 @@ fn demolition_refund_of(b: &Building) -> Vec<Amount> {
 impl World {
     /// The whole state of the village as bytes (the caches are not in it: they are rebuilt on demand). `world_restore` turns it back into the same world, to the last bit.
     pub fn snapshot(&self) -> Vec<u8> {
-        let mut v = PAINT_SNAP_MAGIC.to_vec();
+        let mut v = FEUDAL_SNAP_MAGIC.to_vec();
         let marches: Vec<_> = self.dets.iter().map(march::Det::save_march).collect();
         let battle = self.battle.as_ref();
         let tactical_state = (self, marches, self.military_tech, self.auto_bridge, battle.map(|b| &b.tactics));
@@ -789,6 +815,9 @@ impl World {
         // layout I: then the painted ground, then that block's length
         let i = bincode::serialize(&self.paints).expect("a world can be written");
         v.extend(&i); v.extend((i.len() as u32).to_le_bytes());
+        // layout J: then the opinions, honour, defiances and wars (feudal.rs), then that block's length
+        let j = bincode::serialize(&(&self.opinions, self.honour, &self.defied, &self.wars)).expect("a world can be written");
+        v.extend(&j); v.extend((j.len() as u32).to_le_bytes());
         v
     }
 
@@ -796,7 +825,7 @@ impl World {
     pub fn new(seed: u64, ox: i32, oy: i32) -> World {
         let mut w = World {
             seed, ox, oy, tick: 0, rng: Rng(seed ^ 0x9E3779B97F4A7C15 ^ ((ox as i64 as u64) << 20) ^ (oy as i64 as u64)),
-            buildings: vec![], deposits: terrain::deposits(seed), stock: [0; N_RES], population: 10, sick: 0, children: 3, elders: 0, born: 0, arrived: 0, enlisted: 0, left: 0, died: [0; 5], unburied: 0, buried: 0, graves_used: 0, devotion: 0, relations: vec![], married: vec![], last_envoy: vec![], market_sold: [0; market::MARKET_GOODS.len()], style: 0, hero: None, defer_roads: false, neutral_done: vec![], explored: vec![0; (FOG_N * FOG_N) as usize], choice: None, mood: 0, mood_until: 0, quarantine_until: 0, plague_start: 0, plague_end: 0, plague_camp: None, share_until: 0, caravans: vec![], journeys: vec![], arrivals: vec![], awaiting: vec![], delivered: vec![], treaties: vec![], warm: true, cold_days: 0, eff: 100, eff_first: 100, eff_rest: 100, jobs: 0,
+            buildings: vec![], deposits: terrain::deposits(seed), stock: [0; N_RES], population: 10, sick: 0, children: 3, elders: 0, born: 0, arrived: 0, enlisted: 0, left: 0, died: [0; 5], unburied: 0, buried: 0, graves_used: 0, devotion: 0, old_relations: vec![], opinions: vec![], honour: feudal::HONOUR_START, defied: vec![], wars: vec![], married: vec![], last_envoy: vec![], market_sold: [0; market::MARKET_GOODS.len()], style: 0, hero: None, defer_roads: false, neutral_done: vec![], explored: vec![0; (FOG_N * FOG_N) as usize], choice: None, mood: 0, mood_until: 0, quarantine_until: 0, plague_start: 0, plague_end: 0, plague_camp: None, share_until: 0, caravans: vec![], journeys: vec![], arrivals: vec![], awaiting: vec![], delivered: vec![], treaties: vec![], warm: true, cold_days: 0, eff: 100, eff_first: 100, eff_rest: 100, jobs: 0,
             events: vec![], sites: terrain::sites(seed), flow: [0; N_RES], meal_credit: 0, emergency_tools: [0; 2], estate: estate::Estate { active: true, ..Default::default() }, ledger: ledger::Ledger::new(DEFS.len()), levels: vec![], flats: vec![], roads: vec![], road_links: vec![], road_tier: vec![], road_conn: vec![], military_tech: 0, auto_bridge: false, rally: [None; 2], vets: [0; NK], train_acc: [0; NK], last_battle_frame: vec![], wilds: wilds::Wilds::default(), realm: realm::Realm::default(),
             army: [0; NK], queue: [0; NK], train_prog: 0, away: [0; NK], away_to: vec![], battle: None, raid_warning_ticks: 0, raid_warning_angle: 0.0, raid_warning_rf: 0.0, raid_warning_boss: false, raid_warning_name: 0, wildfires: vec![], craters: vec![], scorch: vec![], ruins: vec![], ruin_extra: vec![], shots: vec![], terrain_ver: 0, report: vec![], report_seq: 0, report_bought: false, greed: 0, dets: vec![], next_det: 0, felled: vec![], paints: vec![], paint_ver: 0, planted: vec![], groves: vec![], ov_cache: Default::default(), march_heights: Default::default(), march_routes: Default::default(), mem_cache: Default::default(), deposit_layout: Default::default(), links: vec![], moat_water: vec![], bridges: vec![], db_want: vec![], map_ver: 0, road_sig: 0, net_base: Default::default(), link_stamp: Default::default(), ground_cache: Default::default(), tree_memo: Default::default(), terrain_box: no_box(), terrain_box_n: 0, height_cache: Default::default(),
         };
@@ -2454,21 +2483,18 @@ impl World {
     /// How many sit in the care of the church: devotion 0..100.
     pub fn devotion(&self) -> i32 { self.devotion }
 
-    // ---------- relations ----------
-    /// How the village with this tag feels about us, -100 (hostile) to 100 (devoted).
-    pub fn relation(&self, tag: i32) -> i32 { self.relations.iter().find(|r| r.0 == tag).map_or(0, |r| r.1) }
-    pub fn rel_add(&mut self, tag: i32, delta: i32) {
-        if tag == 0 { return; }
-        let floor = if self.married.contains(&tag) { 20 } else { -100 };
-        match self.relations.iter_mut().find(|r| r.0 == tag) { Some(r) => r.1 = (r.1 + delta).clamp(floor, 100), None => { if self.relations.len() < 64 { self.relations.push((tag, delta.clamp(floor, 100))); } } }
-    }
-    /// All relations: [tag, value, marriage 0/1, treaty bits] each; treaty bits: 1 trade pact, 2 peace, 4 alliance.
+    // ---------- relations (with reasons, honour and defiance: see feudal.rs) ----------
+    /// All relations: [tag, value, marriage 0/1, treaty bits] each, for every village we hold an opinion of or are married to; treaty bits: 1 trade pact, 2 peace, 4 alliance.
     pub fn relations_flat(&self) -> Vec<i32> {
-        self.relations.iter().flat_map(|r| [r.0, r.1, self.married.contains(&r.0) as i32, self.has_treaty(r.0, TREATY_TRADE) as i32 | (self.has_treaty(r.0, TREATY_PEACE) as i32) << 1 | (self.has_treaty(r.0, TREATY_ALLIANCE) as i32) << 2]).collect()
+        let mut tags = self.opinion_tags(); for &m in &self.married { if !tags.contains(&m) { tags.push(m); } }
+        tags.into_iter().flat_map(|t| [t, self.relation(t), self.married.contains(&t) as i32, self.has_treaty(t, TREATY_TRADE) as i32 | (self.has_treaty(t, TREATY_PEACE) as i32) << 1 | (self.has_treaty(t, TREATY_ALLIANCE) as i32) << 2]).collect()
     }
     /// Would we sign this treaty with that village? Peace needs we do not loathe them (relation above -30), a trade pact that we like them (10), an alliance that we trust them (60) and already trade.
-    pub fn treaty_acceptable(&self, tag: i32, kind: u8) -> bool {
-        let r = self.relation(tag);
+    pub fn treaty_acceptable(&self, tag: i32, kind: u8) -> bool { self.treaty_acceptable_at(tag, kind, self.relation(tag)) }
+    /// The same, when their honour is known (the page reads it off its copy of their village): the relation must pass with what their honour adds too, so low honour
+    /// makes every agreement harder (and high honour cannot make up for a relation the treaty itself refuses).
+    pub fn treaty_acceptable_with(&self, tag: i32, kind: u8, their_honour: i32) -> bool { self.treaty_acceptable(tag, kind) && self.treaty_acceptable_at(tag, kind, self.relation_with_honour(tag, their_honour)) }
+    fn treaty_acceptable_at(&self, tag: i32, kind: u8, r: i32) -> bool {
         match kind { TREATY_PEACE => r > -30, TREATY_TRADE => r >= 10, TREATY_ALLIANCE => r >= 60 && self.has_treaty(tag, TREATY_TRADE), _ => false }
     }
     /// Send an envoy with gifts to improve relations (20 coins, once every three days with each village). Returns 0 ok, -6 poor, -20 too soon.
@@ -2477,20 +2503,22 @@ impl World {
         if self.last_envoy.iter().any(|e| e.0 == tag && self.tick < e.1 + 3 * DAY) { return -20; }
         if self.stock[GD as usize] < 20 { return -6; }
         self.stock[GD as usize] -= 20; self.last_envoy.retain(|e| e.0 != tag); self.last_envoy.push((tag, self.tick));
-        self.rel_add(tag, 8); self.push_event(EV_DIPLO, 0, 0); 0
+        self.opinion_add(tag, OP_GIFT, 8); self.push_event(EV_DIPLO, 0, 0); 0
     }
-    /// A royal marriage with another village (150 coins; relations must be at least 30): a lasting bond, relations never fall below 20 while it holds.
+    /// A royal marriage with another village (150 coins; relations must be at least 30): a lasting bond (+25 while it holds), relations never fall below 20 while it holds.
     pub fn marriage(&mut self, tag: i32) -> i32 {
         if tag == 0 || self.married.contains(&tag) { return -1; }
         if self.relation(tag) < 30 { return -21; }
         if self.stock[GD as usize] < 150 { return -6; }
-        self.stock[GD as usize] -= 150; self.married.push(tag); self.rel_add(tag, 30); self.push_event(EV_DIPLO, 2, 0); 0
+        self.stock[GD as usize] -= 150; self.married.push(tag); self.push_event(EV_DIPLO, 2, 0); 0
     }
-    /// Declare war: relations plunge, treaties and marriage with them end.
+    /// Declare war: relations plunge, treaties and marriage with them end. Without a defiance in force (and against a village that did us no wrong) it is war without
+    /// defiance and costs honour (see feudal.rs).
     pub fn declare_war(&mut self, tag: i32) {
         if tag == 0 { return; }
+        self.war_begins(tag);
         self.treaties.retain(|t| t.tag != tag); self.married.retain(|&m| m != tag);
-        let r = self.relation(tag); self.rel_add(tag, -80 - r.max(0)); self.push_event(EV_DIPLO, 1, 0);
+        let r = self.relation(tag); self.opinion_add(tag, OP_WAR, -80 - r.max(0)); self.push_event(EV_DIPLO, 1, 0);
     }
     pub fn married_to(&self, tag: i32) -> bool { self.married.contains(&tag) }
 
@@ -2527,9 +2555,8 @@ impl World {
             let cap = self.storage_cap(); self.gain(ledger::EX_TITHE, GD, tithe as i32, cap);
             self.devotion = (self.devotion + 12 + 4 * churches.iter().sum::<u32>() as i32).min(100); self.push_event(EV_SERVICE, tithe as i32, 0);
         } else if self.devotion > 0 && (now / DAY) % 2 == 0 { self.devotion -= 1; }
-        // feelings cool towards indifference (allies and married partners keep them)
-        let allies: Vec<i32> = self.treaties.iter().filter(|t| t.kind == TREATY_ALLIANCE).map(|t| t.tag).collect();
-        for r in self.relations.iter_mut() { if allies.contains(&r.0) { continue; } if r.1 > 0 && now / DAY % 3 == 0 { r.1 -= 1; } else if r.1 < 0 && now / DAY % 2 == 0 { r.1 += 1; } }
+        // feelings cool towards indifference (allies keep them), grudges run out, honour comes back
+        self.opinion_day();
         // a decision falls due: the player took too long, so the cautious default is taken
         if let Some((_, due)) = self.choice { if now >= due { let last = (self.choice_options() - 1) as u8; self.choose(last); } }
         // visitors and hard times
@@ -2603,9 +2630,11 @@ impl World {
         for j in done {
             match j.kind {
                 TREATY_TRADE | TREATY_PEACE | TREATY_ALLIANCE => { self.treaty_set(j.tag, j.kind, j.arg.max(1) as u32); }
-                JK_ENVOY => { self.rel_add(j.tag, 8); self.push_event(EV_DIPLO, 0, 0); }
-                JK_MARRIAGE => { if !self.married.contains(&j.tag) { self.married.push(j.tag); self.rel_add(j.tag, 30); self.push_event(EV_DIPLO, 2, 0); } }
-                _ => { self.declare_war(j.tag); }
+                JK_ENVOY => { self.opinion_add(j.tag, OP_GIFT, 8); self.push_event(EV_DIPLO, 0, 0); }
+                JK_MARRIAGE => { if !self.married.contains(&j.tag) { self.married.push(j.tag); self.push_event(EV_DIPLO, 2, 0); } }
+                JK_DEFY => { self.defiance_arrived(j.tag); }
+                JK_WAR => { self.declare_war(j.tag); }
+                _ => {}
             }
             if self.arrivals.len() < 64 { self.arrivals.push([j.kind as i32, j.tag, j.arg, now as i32]); }
         }
@@ -3028,7 +3057,7 @@ impl World {
     pub fn start_raid_equipped(&mut self, angle: f32, atk: &[u32], tag: i32, tech: u16) -> bool {
         if !angle.is_finite() || angle.abs() > 7.0 { return false; }   // an angle comes from atan2 (-pi..pi); anything else is a forged command
         if atk.len() < 5 || self.has_treaty(tag, TREATY_PEACE) || self.has_treaty(tag, TREATY_ALLIANCE) { return false; }
-        if tag != 0 { self.rel_add(tag, -40); }   // whoever marches on us is not our friend
+        if tag != 0 { self.opinion_add(tag, OP_ATTACKED, 0); }   // whoever marches on us is not our friend (-40 for 60 days)
         let c = |n: u32| n.min(300);
         let Some(atk) = kinds(atk) else { return false };
         if !self.begin_battle(atk.map(c), angle, tag) { return false; }
@@ -3071,13 +3100,13 @@ impl World {
     /// Pace of the village's knights in percent: the swift horses, plus the stables' warhorses.
     pub fn cavalry_speed_percent(&self) -> u32 { 100 + self.horse_bonus() + if self.supplied(STABLE, 3) { 40 } else { 0 } }
 
-    /// Travel speed of a party of the given kind (0..2 treaty riders, 3 envoy, 4 wedding party, 5 war herald, 6 caravan) dispatched now, in percent of its usual pace.
+    /// Travel speed of a party of the given kind (0..2 treaty riders, 3 envoy, 4 wedding party, 5 war herald, 6 caravan, 7 herald of defiance) dispatched now, in percent of its usual pace.
     /// Stables speed up all the horses; the embassy's upgrades speed up each kind of party on its own.
     pub fn journey_speed_percent(&self, kind: u8) -> u32 {
         let courier = if self.supplied(STABLE, 2) { 100 } else { 0 };
         match kind {
             TREATY_TRADE | TREATY_PEACE | TREATY_ALLIANCE => 100 + self.horse_bonus() + courier + if self.supplied(EMBASSY, 2) { 100 } else { 0 },
-            JK_ENVOY | JK_WAR => 100 + self.horse_bonus() + courier + if self.supplied(EMBASSY, 1) { 100 } else { 0 },
+            JK_ENVOY | JK_WAR | JK_DEFY => 100 + self.horse_bonus() + courier + if self.supplied(EMBASSY, 1) { 100 } else { 0 },
             JK_MARRIAGE => 100 + self.horse_bonus() + if self.supplied(EMBASSY, 3) { 100 } else { 0 },
             _ => self.caravan_speed_percent(),
         }
@@ -3097,10 +3126,11 @@ impl World {
         self.caravans.push(Caravan { res, amount, to, start: self.tick, eta: self.tick + 60 * 100 / self.caravan_speed_percent() as u64 + (distance / speed) as u64, escort });
         0
     }
-    /// Send an errand to another village (tag) over `distance` units of road: kind 0..2 a treaty offer (arg = days), 3 an envoy with gifts (20 coins), 4 a royal marriage (150 coins), 5 a declaration of war.
+    /// Send an errand to another village (tag) over `distance` units of road: kind 0..2 a treaty offer (arg = days), 3 an envoy with gifts (20 coins), 4 a royal marriage (150 coins), 5 a declaration of war,
+    /// 7 a defiance (free; see feudal.rs).
     /// It costs what the instant version cost, now; the effect comes when the party arrives. 0 ok, -1 nonsense, -6 poor, -7 one of that kind is already on the road, -20 too soon, -21 not liked enough, -22 will not agree, -8 the embassy has all its parties out.
     pub fn journey_start(&mut self, kind: u8, tag: i32, arg: i32, distance: f32) -> i32 {
-        if kind > JK_WAR || tag == 0 || !(0.0..=3000.0).contains(&distance) { return -1; }
+        if kind > JK_DEFY || kind == JK_CARAVAN || tag == 0 || !(0.0..=3000.0).contains(&distance) { return -1; }
         if self.journeys.iter().any(|j| j.tag == tag && j.kind == kind) { return -7; }
         if self.journeys.len() as u32 >= self.journey_capacity() { return -8; }
         match kind {
@@ -3122,7 +3152,7 @@ impl World {
         self.journeys.push(Journey { kind, tag, arg, start: self.tick, arrive: self.tick + dur });
         0
     }
-    /// Everything on the road to another village: [kind, to (tag), a, b, escort, start tick, arrival tick] each, stride 7. Kinds 0..5 as in `journey_start` (a = days), 6 a caravan (a = resource, b = amount).
+    /// Everything on the road to another village: [kind, to (tag), a, b, escort, start tick, arrival tick] each, stride 7. Kinds 0..5 and 7 as in `journey_start` (a = days), 6 a caravan (a = resource, b = amount).
     pub fn journeys_flat(&self) -> Vec<i32> {
         let mut v: Vec<i32> = self.journeys.iter().flat_map(|j| [j.kind as i32, j.tag, j.arg, 0, 0, j.start as i32, j.arrive as i32]).collect();
         for c in &self.caravans { v.extend([JK_CARAVAN as i32, c.to, c.res as i32, c.amount, c.escort as i32, c.start as i32, c.eta as i32]); }
@@ -3148,9 +3178,9 @@ impl World {
     pub fn settle(&mut self, res: u8, amount: i32, from: i32, paid: i32) -> i32 {
         let Some(i) = self.awaiting.iter().position(|a| a[0] == res as i32 && a[1] == amount && a[2] == from) else { return 0 };
         self.awaiting.remove(i);
-        if res & GIFT_FLAG != 0 { self.rel_add(from, Self::gift_warmth(res & !GIFT_FLAG, amount)); self.push_event(EV_DIPLO, 3, 0); return 0; }   // a gift is not paid for: it is remembered
+        if res & GIFT_FLAG != 0 { self.opinion_add(from, OP_GIFT, Self::gift_warmth(res & !GIFT_FLAG, amount)); self.push_event(EV_DIPLO, 3, 0); return 0; }   // a gift is not paid for: it is remembered
         if res as usize >= N_RES { return 0; }
-        self.rel_add(from, 2);   // honest trade builds trust
+        self.opinion_add(from, OP_TRADE, 2);   // honest trade builds trust
         let gold = paid.clamp(0, Self::most_paid(res, amount));
         let cap = self.storage_cap(); let before = self.stock[GD as usize];
         self.stock[GD as usize] = Self::add_capped(before, gold, cap); self.stock[GD as usize] - before
@@ -3169,7 +3199,7 @@ impl World {
         let base = res & !GIFT_FLAG;
         if res >= 2 * GIFT_FLAG || base as usize >= N_RES || amount <= 0 || amount > 500 { return 0; }
         let room = (self.storage_cap() - self.stock[base as usize]).max(0); let take = amount.min(room);
-        self.stock[base as usize] += take; self.rel_add(from, Self::gift_warmth(base, take)); self.push_event(EV_DIPLO, 3, 0); 0
+        self.stock[base as usize] += take; self.opinion_add(from, OP_GIFT, Self::gift_warmth(base, take)); self.push_event(EV_DIPLO, 3, 0); 0
     }
     /// A village turned our caravan back: the goods come home (as far as the stores take them) and the account is closed. Only for a caravan that really arrived and has not been
     /// settled. Returns whether it did. A gift that was refused is not remembered as one.
@@ -3747,7 +3777,8 @@ impl World {
             part(&|mix| { for k in 0..NK { mix(self.army[k] as u64); mix(self.queue[k] as u64); mix(self.away[k] as u64); } mix(self.away_to.len() as u64); for (t, c) in &self.away_to { mix(*t as u64); for &n in c { mix(n as u64); } } mix(self.military_tech as u64); mix(self.auto_bridge as u64); for r in &self.rally { match r { Some((x, y)) => { mix(1); mix(x.to_bits() as u64); mix(y.to_bits() as u64); } None => mix(0) } } for k in 0..NK { mix(self.vets[k] as u64); mix(self.train_acc[k] as u64); } }),
             part(&|mix| { for d in &self.dets { mix(d.id as u64); mix(d.x.to_bits() as u64); mix(d.y.to_bits() as u64); mix(d.state as u64); mix(d.wi as u64); mix(d.defend as u64); mix(d.ally as i64 as u64); mix(d.file.dispatch.to_bits() as u64); for k in 0..NK { mix(d.units[k] as u64); } for g in &d.grp { mix(g.x.to_bits() as u64); mix(g.y.to_bits() as u64); mix(g.wi as u64); mix(g.file.dispatch.to_bits() as u64); } } }),
             part(&|mix| {   // trade and diplomacy
-                for r in &self.relations { mix(r.0 as i64 as u64); mix(r.1 as i64 as u64); } for m in &self.married { mix(*m as i64 as u64); }
+                for o in &self.opinions { mix(o.tag as i64 as u64); mix(o.reason as u64); mix(o.value as i64 as u64); mix(o.until); } for m in &self.married { mix(*m as i64 as u64); }
+                mix(self.honour as u64); for d in &self.defied { mix(d.0 as i64 as u64); mix(d.1); } for w in &self.wars { mix(w.0 as i64 as u64); mix(w.1); mix(w.2 as u64); }
                 for c in &self.caravans { mix(c.start); mix(c.eta); mix(c.amount as u64); mix(c.res as u64); mix(c.to as i64 as u64); mix(c.escort as u64); } for j in &self.journeys { mix(j.kind as u64); mix(j.tag as i64 as u64); mix(j.arg as i64 as u64); mix(j.start); mix(j.arrive); } for a in &self.awaiting { mix(a[1] as u64); mix(a[2] as i64 as u64); } for t in &self.treaties { mix(t.until); mix(t.tag as u64); }
             }),
             part(&|mix| {   // the land the soldiers and the builders changed
@@ -3799,8 +3830,8 @@ pub fn state_hash_part_names() -> String { HASH_PART_NAMES.to_string() }
 /// Two builds that would play the same log differently give different fingerprints, so players on different versions are told apart from players whose copies merely drifted.
 /// Cheap once the navigation grid of `seed` has been built (see `warm_navigation`).
 /// Moved by hand when a rule changes that the scripted village of `rules_fingerprint` never meets (a repair in a battle, the mint, a burning building pulled down...),
-/// so that builds which would replay a history differently still tell each other apart. 1: the fixes of the audit of 29 November 2026, second round; 2: the tier balance; 3: crossbow and gun batteries, ramparts; 4: the library and its studies, the armoury's among them (docs/AUDIT-FIXES.md); 5: crossbowmen on stone walls (their bolts, pace and armour, the walk's height, crossbows handed back), and the archers posted in towers and on walls eat.
-const RULES_REVISION: u64 = 9;
+/// so that builds which would replay a history differently still tell each other apart. 1: the fixes of the audit of 29 November 2026, second round; 2: the tier balance; 3: crossbow and gun batteries, ramparts; 4: the library and its studies, the armoury's among them (docs/AUDIT-FIXES.md); 5: crossbowmen on stone walls (their bolts, pace and armour, the walk's height, crossbows handed back), and the archers posted in towers and on walls eat; 10: opinion with reasons, honour and defiance (feudal.rs).
+const RULES_REVISION: u64 = 10;
 
 #[wasm_bindgen]
 pub fn rules_fingerprint(seed: u64) -> String {
@@ -3864,6 +3895,8 @@ mod market_tests;
 mod fish_tests;
 #[cfg(test)]
 mod workers_tests;
+#[cfg(test)]
+mod feudal_tests;
 
 #[cfg(test)]
 mod tests {

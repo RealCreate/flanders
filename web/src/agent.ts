@@ -27,17 +27,18 @@ export interface AgentHost {
   /** Start an attack on a rival with these soldiers [spear, archer, sword, knight, catapult] (the same as the Army tab's attack button). */
   attack(key: string, units: number[]): boolean;
   /** How the other villages feel about us and what we have agreed with them. */
-  relations(): { key: string; name: string; relation: number; married: boolean; trade: boolean; peace: boolean; alliance: boolean }[];
-  /** The same as the trade form in the peers pane: action 'gift' | 'envoy' | 'alliance' | 'marriage' | 'war'. True when the party or caravan set out (the game shows the reason on screen when not). */
+  /** `relation` includes what their honour adds; `why` is the breakdown ([reason, value, days left (0: no end date)]); `war_lawful`: a war arriving now would not be war without defiance. */
+  relations(): { key: string; name: string; relation: number; married: boolean; trade: boolean; peace: boolean; alliance: boolean; honour: number; my_honour: number; why: { reason: string; value: number; days: number }[]; war_lawful: boolean }[];
+  /** The same as the trade form in the peers pane: action 'gift' | 'envoy' | 'alliance' | 'marriage' | 'defy' | 'war'. True when the party or caravan set out (the game shows the reason on screen when not). */
   diplomacy(key: string, action: string, res: number, amount: number): boolean;
 }
 
 /** Tools the agent may call. Anything else is refused. */
-export const AGENT_TOOLS = ['observe', 'catalog', 'buildings', 'probe', 'can_place', 'place', 'upgrade', 'option', 'demolish', 'repair', 'train', 'garrison', 'drawbridge', 'form_army', 'march_army', 'recall_army', 'defend_army', 'rivals', 'attack', 'prices', 'choice', 'decide', 'bribe', 'relations', 'envoy', 'gift', 'alliance', 'marriage', 'declare_war'] as const;
+export const AGENT_TOOLS = ['observe', 'catalog', 'buildings', 'probe', 'can_place', 'place', 'upgrade', 'option', 'demolish', 'repair', 'train', 'garrison', 'drawbridge', 'form_army', 'march_army', 'recall_army', 'defend_army', 'rivals', 'attack', 'prices', 'choice', 'decide', 'bribe', 'relations', 'envoy', 'gift', 'alliance', 'marriage', 'defy', 'declare_war'] as const;
 /** The most goods one gift may carry (the game itself allows 500). */
 export const MAX_GIFT = 100;
 
-const MUTATING = new Set(['place', 'upgrade', 'option', 'demolish', 'repair', 'train', 'garrison', 'drawbridge', 'form_army', 'march_army', 'recall_army', 'defend_army', 'attack', 'decide', 'bribe', 'envoy', 'gift', 'alliance', 'marriage', 'declare_war']);
+const MUTATING = new Set(['place', 'upgrade', 'option', 'demolish', 'repair', 'train', 'garrison', 'drawbridge', 'form_army', 'march_army', 'recall_army', 'defend_army', 'attack', 'decide', 'bribe', 'envoy', 'gift', 'alliance', 'marriage', 'defy', 'declare_war']);
 const NEVER_BUILD = new Set([15]);   // the town hall cannot be built (the game refuses it too)
 
 /** A token-bucket-ish limiter: a minimum gap between calls plus a budget per minute. */
@@ -188,9 +189,14 @@ export function startAgentBridge(host: AgentHost, port: number, token: string) {
       if (a.confirm !== true) throw new Error('marriage needs confirm: true. It costs 150 gold and binds for good.');
       return { ok: host.diplomacy(rivalKey(a), 'marriage', 0, 0) };
     },
+    defy(a) {
+      if (!allowAttack) throw new Error('defying other players is switched off. The human must open the game with allow_attack=1 to allow it.');
+      if (a.confirm_attack !== true) throw new Error('defy needs confirm_attack: true. Treaties and marriage with them end, and it costs 10 honour unless they wronged you first.');
+      return { ok: host.diplomacy(rivalKey(a), 'defy', 0, 0) };
+    },
     declare_war(a) {
       if (!allowAttack) throw new Error('declaring war on other players is switched off. The human must open the game with allow_attack=1 to allow it.');
-      if (a.confirm_attack !== true) throw new Error('declare_war needs confirm_attack: true. Treaties end and relations collapse.');
+      if (a.confirm_attack !== true) throw new Error('declare_war needs confirm_attack: true. Treaties end and relations collapse; without a defiance in force (see relations: war_lawful) it costs 25 honour.');
       return { ok: host.diplomacy(rivalKey(a), 'war', 0, 0) };
     },
     attack(a) {
