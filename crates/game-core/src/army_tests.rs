@@ -117,3 +117,32 @@ fn riders_with_engines_and_no_foot_soldiers_ride_beside_the_engines() {
     for t in 0..80 { w.step(); let d = det(&w, id); if t > 5 && d.wi < d.path.len() { if let Some(g) = group(d, true) { ahead = ahead.max((g.x - d.x).hypot(g.y - d.y)); } } }
     assert!(ahead < 30.0, "they keep to the engines' pace: {ahead}");
 }
+
+/// The least distance between a soldier's place in one army's camp and one in another's.
+fn closest_camps(w: &World, a: u32, b: u32) -> f32 {
+    let (sa, sb) = (det(w, a).file.slots(), det(w, b).file.slots());
+    assert!(!sa.is_empty() && !sb.is_empty(), "both armies made camp");
+    sa.iter().flat_map(|p| sb.iter().map(move |q| (p.0 - q.0).hypot(p.1 - q.1))).fold(f32::MAX, f32::min)
+}
+
+#[test]
+fn two_armies_formed_at_the_barracks_camp_side_by_side() {
+    let mut w = world();
+    w.army = [24, 0, 0, 0, 0, 0];
+    let a = w.det_form(&[12, 0, 0, 0, 0, 0]);
+    let b = w.det_form(&[12, 0, 0, 0, 0, 0]);
+    assert!(a > 0 && b > 0);
+    for _ in 0..30 { w.step(); }
+    let gap = closest_camps(&w, a, b);
+    assert!(gap > 1.0, "nobody stands in another army's place: {gap}");
+}
+
+#[test]
+fn armies_sent_to_the_same_place_camp_side_by_side() {
+    let (mut w, id, _) = marching([10, 6, 4, 4, 0, 0]);
+    let knights = w.det_split(id, &[0, 0, 0, 4, 0, 0]);
+    assert!(knights > 0);
+    for _ in 0..300 { w.step(); if [id, knights].iter().all(|&i| det(&w, i).state == S_IDLE) { break; } }
+    let gap = closest_camps(&w, id, knights);
+    assert!(gap > 1.0, "the knights do not camp in the soldiers' places: {gap}");
+}

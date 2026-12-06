@@ -6,7 +6,8 @@ export const RELEASES: Release[] = [
   {
     version: '0.10.0', date: '2026-12-03', title: 'Paint the ground, tall grass and a camera at eye height',
     added: [
-      'Split by pace (Split, By pace, or the army\'s right-click menu): one press makes an army of the foot soldiers, one of the knights and one of the siege engines. Each goes on with the orders it had, at its own speed, so the knights can ride ahead when you want them to.',
+      'Split by pace (Split, By pace, the army\'s right-click menu, or T): one press makes an army of the foot soldiers, one of the knights and one of the siege engines. Each goes on with the orders it had, at its own speed, so the knights can ride ahead when you want them to.',
+      'J merges the selected armies into one (a single army: with the nearest). Both keys can be changed in Settings, under Controls and keys.',
       'Crossbowmen: post archers from the barracks on stone wall pieces (two on a stone wall, three on a battlement, two more on a rampart). Each takes a crossbow (1 iron, 1 tools), handed back to the stores when he is taken down. They stand on the walk, wear the armour your armoury has researched, and in a raid their bolts go straight through mail and plate, so they are the answer to knights and armoured bosses.',
       'Wall designer (a stone or timber wall piece, Wall designer): paint stairs, ramparts, crossbowmen, hoardings, banners, braziers or stone straight onto the wall. Click a piece or drag along the wall (one finger on a touch screen); Shift takes it away again, and Undo (Ctrl+Z) takes the last stroke back; the keys 1 to 7 pick a brush, and the tip under the pointer shows what a dab costs. The Stone brush only raises a piece it can afford to finish, so no piece is left half raised.',
       'Raise the whole wall to stone: one button on any wall piece upgrades every timber piece of that wall to stone, round by round, so a short stock leaves the ring evenly built. Your selection stays as it was.',
@@ -56,6 +57,7 @@ export const RELEASES: Release[] = [
       'Lit windows glow candle-orange at night, with a soft halo when Glow is on.',
     ],
     fixed: [
+      'Two armies sent to the same place, or formed one after the other at the barracks, no longer camp on top of each other: the second leaves the first one\'s places free and camps beside it. Their name plates stack instead of one hiding the other, so both can be clicked.',
       'A halted army no longer leaves its knights and siege engines strewn along the road: they come to where the soldiers stopped and the army makes camp there together.',
       'Splitting or merging an army on the march no longer makes its knights or engines jump to the soldiers: each part stays where it is, and the new army goes on from there to where the old one was going. A merged army\'s riders and engines ride over to it.',
       'Part of an army that has reached a fight joins it by itself: knights who are already there go in while the soldiers are still on the road, and the soldiers join when they get there (the rest marches on as an army of its own). Armies on their way home or to attack another village keep going.',

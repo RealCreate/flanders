@@ -1013,12 +1013,16 @@ impl World {
     fn det_index(&self, id: u32) -> Option<usize> { self.dets.iter().position(|d| d.id == id) }
 
     /// A single reverse search from the path entry gives each muster position its own shortest local approach.
-    fn muster_approaches(&self, ns: &NavStatic, anchor: (f32, f32), units: &[u32; NK], heading: f32, occupied: &[(f32, f32)]) -> Vec<Vec<FilePoint>> {
+    /// `taken`: places held by other armies' soldiers, left free (and the square searched is widened by as many places as they hold within it).
+    fn muster_approaches(&self, ns: &NavStatic, anchor: (f32, f32), units: &[u32; NK], heading: f32, occupied: &[(f32, f32)], taken: &[(f32, f32)]) -> Vec<Vec<FilePoint>> {
         let count = units.iter().sum::<u32>() as usize;
         let engine_start = count - (units[4] + units[5]) as usize;
         let step = MarchFile::formation_spacing(units);
         let room = if units[4] + units[5] > 0 { 0.95 } else { members::FOOT_MARGIN };
-        let radius = ((count as f32).sqrt().ceil() as i32 + 2).clamp(3, 24);
+        let reach = ((count as f32).sqrt().ceil() + 2.0) * step;
+        let nearby = taken.iter().filter(|&&(x, y)| (x - anchor.0).abs() <= reach && (y - anchor.1).abs() <= reach).count();
+        let radius = (((count + nearby) as f32).sqrt().ceil() as i32 + 2).clamp(3, 24);
+        let free = |p: (f32, f32)| taken.iter().all(|&(x, y)| (p.0 - x).hypot(p.1 - y) >= step.max(1.25) * 0.94);
         let side = 2 * radius + 1;
         let center = (radius * side + radius) as usize;
         let (sin, cos) = heading.sin_cos();
@@ -1049,7 +1053,7 @@ impl World {
             let room_between_engines = rank < engine_start || occupied.iter().copied()
                 .chain(approaches.iter().map(|p| (p[0].wp.x, p[0].wp.y))).skip(engine_start)
                 .all(|(x, y)| (start.0 - x).hypot(start.1 - y) >= SIEGE_SPACING * 0.94);
-            if room_between_engines && occupied.iter().all(|&(x, y)| (start.0 - x).hypot(start.1 - y) >= step * 0.94) {
+            if room_between_engines && free(start) && occupied.iter().all(|&(x, y)| (start.0 - x).hypot(start.1 - y) >= step * 0.94) {
                 let direct = (start.0 - anchor.0).hypot(start.1 - anchor.1);
                 let base_length = if walk(start, anchor) { direct } else { f };
                 let entry = if i == center { None } else {
@@ -1134,7 +1138,8 @@ impl World {
         let (x, y) = if self.member_blocked_inner(x, y, siege) { spawn } else { (x, y) };
         let mut file = MarchFile::default();
         file.record(x, y, 0);
-        file.assign_approaches(self.muster_approaches(&ns, (x, y), &units, 0.0, &[]), &units);
+        let taken = Self::camp_places(&self.dets, 0);
+        file.assign_approaches(self.muster_approaches(&ns, (x, y), &units, 0.0, &[], &taken), &units);
         if ally == 0 {
             if !self.battle_release_army(units) { return 0; }
             for k in 0..NK { self.army[k] -= units[k]; }
@@ -1341,7 +1346,10 @@ impl World {
             && w.walk_surface_with(&ns, &obst, a, b, 1.6, lend, |x, y| terrain.height(w, x, y));
         let leg = |w: &World, a, b| if walk(w, a, b, false) { Leg::Clear } else if walk(w, a, b, true) { Leg::WaitingForDeck } else { Leg::Blocked };
         let mut dets = std::mem::take(&mut self.dets);
+        // the places where armies stand in camp, so that an army making camp leaves them free (with those that make camp during this tick added as they do)
+        let mut camps: Vec<(u32, (f32, f32))> = dets.iter().flat_map(|d| Self::camp_places(std::slice::from_ref(d), 0).into_iter().map(move |p| (d.id, p))).collect();
         dets.retain_mut(|mut d| {
+            let taken_by_others = |camps: &[(u32, (f32, f32))], id: u32| -> Vec<(f32, f32)> { camps.iter().filter(|c| c.0 != id).map(|c| c.1).collect() };
             let mut remove = false;
             // An army (or some of its riders and engines) standing where nobody can stand, because a castle, a wall or a house was raised over it, can never walk out: every step it tries is blocked.
             // It is set down on the nearest free ground and finds its way again from there.
@@ -1352,7 +1360,7 @@ impl World {
             if matches!(d.state, S_IDLE | S_ARRIVED | S_FORMATION) && d.file.mustered()
                 && !d.file.check_formation(stamp, |a, b| walk(self, (a.x, a.y), (b.x, b.y), false))
             {
-                d.file = self.arrival_formation(&ns, (d.x, d.y), d.heading, &d.units);
+                d.file = self.arrival_formation(&ns, (d.x, d.y), d.heading, &d.units, &taken_by_others(&camps, d.id));
                 if d.state != S_FORMATION {
                     let approaches = std::mem::take(&mut d.file.approaches);
                     d.file.assign_approaches(approaches, &d.units);
@@ -1477,14 +1485,20 @@ impl World {
                 d.path.clear(); d.phase = 0; d.grp.clear(); d.file = Default::default(); d.destination = None;
                 if d.home { for k in 0..NK { self.army[k] += d.units[k]; } remove = true; }
                 else {
-                    d.file = self.arrival_formation(&ns, (d.x, d.y), d.heading, &d.units);
+                    d.file = self.arrival_formation(&ns, (d.x, d.y), d.heading, &d.units, &taken_by_others(&camps, d.id));
                     d.state = if d.file.mustered() { S_FORMATION } else if d.atk.is_some() { S_ARRIVED } else { S_IDLE };
+                    camps.extend(d.file.slots().into_iter().map(|p| (d.id, p)));
                 }
             }
             if !remove { let (rx, ry) = (d.x, d.y); let scouts = d.units.iter().sum::<u32>() <= 4; self.reveal(rx, ry, if scouts { 120.0 } else { 70.0 }); }   // a small party travels light and sees further   // an army on the march lifts the fog round it
             !remove
         });
         self.dets = dets;
+    }
+
+    /// The places the soldiers of the armies in `dets` hold in their camps (armies that stand, not those on the march or in a fight), except army `except`'s.
+    pub(crate) fn camp_places(dets: &[Det], except: u32) -> Vec<(f32, f32)> {
+        dets.iter().filter(|d| d.id != except && d.file.mustered() && matches!(d.state, S_IDLE | S_ARRIVED | S_FORMATION)).flat_map(|d| d.file.slots()).collect()
     }
 
     /// Speed limits that keep the parts of a marching army together (the foot soldiers, the riders, the engines): a part that has got ahead of the hindmost part slows to its
@@ -1539,7 +1553,7 @@ impl World {
         for g in d.grp.iter_mut() { if self.member_blocked_inner(g.x, g.y, 0) { g.x = hx; g.y = hy; g.speed = 0.0; g.file = Default::default(); g.file.record(hx, hy, 0); } }
         d.retry_at = 0; d.retry_n = 0; d.blocked_stamp = 0;
         if matches!(d.state, S_IDLE | S_ARRIVED | S_FORMATION) {
-            d.file = self.arrival_formation(ns, (hx, hy), d.heading, &d.units);
+            d.file = self.arrival_formation(ns, (hx, hy), d.heading, &d.units, &[]);
             if d.state != S_FORMATION { let approaches = std::mem::take(&mut d.file.approaches); d.file.assign_approaches(approaches, &d.units); }
         } else if let Some((tx, ty)) = d.destination {
             if self.set_march_route(d, tx, ty, false).is_ok() { d.state = if d.home { S_HOME } else { S_MARCH }; }

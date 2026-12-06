@@ -2529,8 +2529,9 @@ function updateBossBar() {
 }
 
 /** A parchment plate over each of our armies on the map (its banner's colour, its name and how many soldiers it has), the way a map labels a town; a click selects the army. The nearer
- *  plate wins where two would overlap; far off, the banner and the minimap say enough. In a fight the companies have their own plates (companyui.ts). */
+ *  plate keeps its place where two would overlap and the other is stacked above or below it; far off, the banner and the minimap say enough. In a fight the companies have their own plates (companyui.ts). */
 const armyPlateEls: HTMLDivElement[] = [];
+let plateHeight = 22;   // (measured off the first plate shown: with a flag it is two lines tall)
 function updateArmyPlates() {
   const f = detsNow(lv.world), cam = rig.cam.position, placed: { x: number; y: number }[] = [];
   const list: { id: number; x: number; z: number; n: number; d: number }[] = [];
@@ -2545,8 +2546,10 @@ function updateArmyPlates() {
   for (const a of list) {
     vtmp.set(a.x, terrain.walkAt(a.x, a.z) + 4.4, a.z).project(rig.cam);
     if (vtmp.z >= 1 || Math.abs(vtmp.x) > 1.05 || Math.abs(vtmp.y) > 1.05) continue;
-    const sx = (vtmp.x * 0.5 + 0.5) * viewW(), sy = (-vtmp.y * 0.5 + 0.5) * viewH();
-    if (placed.some(p => Math.abs(p.x - sx) < 80 && Math.abs(p.y - sy) < 22)) continue;
+    const sx = (vtmp.x * 0.5 + 0.5) * viewW(), sy0 = (-vtmp.y * 0.5 + 0.5) * viewH();
+    // two armies side by side (one just split off, or both camped at the barracks) get their plates stacked, each clickable, instead of one hiding the other
+    const h = plateHeight + 4, sy = [0, -h, h, -2 * h, 2 * h].map(dy => sy0 + dy).find(y => !placed.some(p => Math.abs(p.x - sx) < 80 && Math.abs(p.y - y) < h));
+    if (sy === undefined) continue;
     placed.push({ x: sx, y: sy });
     let el = armyPlateEls[n];
     if (!el) { el = document.createElement('div'); el.className = 'co-plate army'; el.onclick = e => { const id = Number((e.currentTarget as HTMLElement).dataset.id); if (e.shiftKey || e.ctrlKey) selectDets(multiDets.includes(id) ? multiDets.filter(i => i !== id) : [...multiDets, id]); else selectDet(id); }; document.body.appendChild(el); armyPlateEls[n] = el; }
@@ -2557,6 +2560,7 @@ function updateArmyPlates() {
       el.innerHTML = `${flag ? `<img class="co-flag" src="${flag}" alt="">` : icon('army', 14, { mono: true })}<span>Army ${a.id}</span><b>${a.n}</b>`;
     }
     if (el.hidden) el.hidden = false;
+    if (n === 0 && el.offsetHeight) plateHeight = el.offsetHeight;
     el.style.transform = `translate(${Math.round(sx)}px, ${Math.round(sy)}px) translate(-50%, -100%)`;
     n++;
   }
@@ -3890,7 +3894,7 @@ function openContext(e: PointerEvent) {
   let title = 'The land';
   if (det !== null) {
     selectDet(det); title = `Army ${det}`;
-    items.push({ label: 'Halt', sub: 'G', run: () => detAction('halt', det) }, { label: 'Send home', sub: 'B', run: () => detAction('recall', det) }, '-', { label: 'Split in two', run: () => detAction('split', det) }, ...(paceParts(detUnits(det) ?? []).length > 1 ? [{ label: 'Split by pace', run: () => detAction('pace', det) }] : []), { label: 'Merge with nearest', run: () => detAction('merge', det) }, '-', { label: 'Enter the place here', run: () => visitPlace(det) });
+    items.push({ label: 'Halt', sub: 'G', run: () => detAction('halt', det) }, { label: 'Send home', sub: 'B', run: () => detAction('recall', det) }, '-', { label: 'Split in two', run: () => detAction('split', det) }, ...(paceParts(detUnits(det) ?? []).length > 1 ? [{ label: 'Split by pace', sub: 'T', run: () => detAction('pace', det) }] : []), { label: 'Merge with nearest', sub: 'J', run: () => detAction('merge', det) }, '-', { label: 'Enter the place here', run: () => visitPlace(det) });
   } else if (idx !== null) {
     selectBuilding(idx);
     const f = lv.world.buildings_flat(), o = idx * 10, kind = f[o], tier = f[o + 1], hp = lv.world.building_health(), hurt = hp[idx * 3 + 1] > 0 && hp[idx * 3] / hp[idx * 3 + 1] < 0.995 && hp[idx * 3 + 2] <= 0;
@@ -4606,6 +4610,8 @@ function bindInput() {
       case 'coHoldFire': coCtl.act('holdfire'); break;
       case 'coDoubleRank': coCtl.act('double'); break;
       case 'recallArmy': void orderArmies(multiDets.slice(), orderRecall); break;
+      case 'mergeArmies': if (multiDets.length > 1) mergeSelected(multiDets.slice()); else if (selectedDet !== null) detAction('merge', selectedDet); break;
+      case 'splitPace': multiDets.slice().forEach(id => detAction('pace', id)); break;
       case 'commandScreen': if (!e.repeat) toggleBattleView(); break;
       case 'fullMap': ui.toggleMap(); break;
       case 'fullscreen': e.preventDefault(); toggleFullscreen(); break;
