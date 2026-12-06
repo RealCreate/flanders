@@ -27,7 +27,7 @@ import { PaintTool } from './painttool';
 import { GrassTufts } from './render/grasstufts';
 import { BATTLE_STRIDE, parseBoss, bossLine, bossTitle, hpFraction, raidAnnouncement, lairAnnouncement, reportBoss, reportLine } from './bosses';
 import { PenPreview, BoxGhost, type PenLook, type OBox } from './render/pen';
-import { linkWalls, TOWER_REACH, GATE_HALF, towerBaseHalf } from './render/wallgraph';
+import { linkWalls, TOWER_REACH, GATE_HALF, towerBaseHalf, TOWER_FLOOR } from './render/wallgraph';
 import { WALL_THICK, towerTrim } from './render/walls';
 import { WALL_TOP } from './render/wallposts';
 import { AnchorGhost, anchorShape, doorInWorld } from './render/anchorghost';
@@ -2978,12 +2978,19 @@ function selectKind(k: number | null) {
   else if (k !== null) {
     selectedIdx = null; updateSelection();
     // the ghost is the real building (same textures and shape), tinted green or red, so what you see is what you get
-    ghost = buildModel(k, 0, 0x2f5fa8, 0); ghost.visible = false;
-    ghost.traverse(o => { const m = o as THREE.Mesh; if (!m.isMesh) return; const c = (m.material as THREE.MeshStandardMaterial).clone(); m.userData.ghostMat = true; c.transparent = true; c.opacity = 0.86; c.emissive = new THREE.Color(0x22cc55); c.emissiveIntensity = 0.32; m.material = c; m.castShadow = false; m.receiveShadow = false; });
-    scene.add(ghost); ghostCode = 99; previewKey = '';
-    { ghost.updateMatrixWorld(true); const bb = new THREE.Box3().setFromObject(ghost), sz = bb.getSize(new THREE.Vector3()), c = bb.getCenter(new THREE.Vector3()); ghostBox = bb.isEmpty() ? null : { w: Math.max(1, sz.x), d: Math.max(1, sz.z), h: Math.max(1, Math.min(sz.y, 9)), ox: c.x, oz: c.z }; }
+    makeGhost(k, false);
+    { const g0 = ghost!; g0.updateMatrixWorld(true); const bb = new THREE.Box3().setFromObject(g0), sz = bb.getSize(new THREE.Vector3()), c = bb.getCenter(new THREE.Vector3()); ghostBox = bb.isEmpty() ? null : { w: Math.max(1, sz.x), d: Math.max(1, sz.z), h: Math.max(1, Math.min(sz.y, 9)), ox: c.x, oz: c.z }; }
     ui.hint(placeHint(k));
   } else ui.hint(null);
+}
+
+/** The ghost of building `k`: the real model, tinted (green or red later). `inWall`: a tower standing in a wall, its top alone (render/buildings.ts `tower`). */
+let ghostInWall = false;
+function makeGhost(k: number, inWall: boolean) {
+  if (ghost) { scene.remove(ghost); ghost.traverse(o => { const m = o as THREE.Mesh; m.geometry?.dispose(); const mat = m.material as THREE.Material | undefined; if (mat && m.userData.ghostMat) mat.dispose(); }); }
+  ghost = buildModel(k, 0, 0x2f5fa8, 0, 0, undefined, true, [], 0, inWall); ghost.visible = false; ghostInWall = inWall;
+  ghost.traverse(o => { const m = o as THREE.Mesh; if (!m.isMesh) return; const c = (m.material as THREE.MeshStandardMaterial).clone(); m.userData.ghostMat = true; c.transparent = true; c.opacity = 0.86; c.emissive = new THREE.Color(0x22cc55); c.emissiveIntensity = 0.32; m.material = c; m.castShadow = false; m.receiveShadow = false; });
+  scene.add(ghost); ghostCode = 99; previewKey = '';
 }
 
 /** An amenity (park, well, garden, chapel, market, courthouse): how many villagers each tier step serves and the most happiness it gives (`amenities_flat`, from the core). */
@@ -3039,7 +3046,7 @@ function autoBridge(gx: number, gy: number) {
  *  and the run closes up to it: the core joins the pieces either side to it (wallnet.rs: a gate's doorway lies square to them, a tower is joined from within
  *  TOWER_REACH). The pieces it would be joined to come from the same linking the drawn wall uses (wallgraph.ts), with the spans of wall that would meet it
  *  (from each neighbour's post to the tower's face or the gate's pillar) for the preview. Null when no wall piece is near enough. */
-interface WallSnap { idx: number; x: number; z: number; rot: number; spans: { ax: number; az: number; bx: number; bz: number; ok: boolean }[]; look: Extract<PenLook, { kind: 'wall' }>; lift: number; base: OBox[] }
+interface WallSnap { idx: number; x: number; z: number; rot: number; spans: { ax: number; az: number; bx: number; bz: number; ok: boolean }[]; look: Extract<PenLook, { kind: 'wall' }>; base: OBox[] }
 let wallSnapCache: { key: string; snap: WallSnap | null } | null = null;
 function wallSnap(kind: number, x: number, z: number): WallSnap | null {
   const w = lv.world, f = w.buildings_flat();
@@ -3061,10 +3068,10 @@ function wallSnap(kind: number, x: number, z: number): WallSnap | null {
     if (d - trim > 0.3) spans.push({ ax: n.x, az: n.z, bx: px - ux * trim, bz: pz - uz * trim, ok: true });
   }
   const tier = Math.min(3, nb.length ? Math.max(...nb.map(n => n.tier)) : f[o + 1]);
-  // a tower in a wall stands on a block of that wall (render/walls.ts) with its own top raised onto it: the preview shows both
-  const base: OBox[] = [], lift = kind === 3 && nb.length ? WALL_TOP[tier] : 0;
-  if (lift) { const g = terrain.heightAt(px, pz), d = nb.length ? Math.hypot(nb[0].x - px, nb[0].z - pz) || 1 : 1, half = towerBaseHalf(0); base.push({ cx: px, cz: pz, ux: nb.length ? (nb[0].x - px) / d : 1, uz: nb.length ? (nb[0].z - pz) / d : 0, hl: half, hw: half, y0: g - 0.3, y1: g + lift }); }
-  const snap = { idx: best, x: px, z: pz, rot: ((Math.round(ang / (Math.PI / 4)) % 8) + 8) % 8, spans, look: { kind: 'wall' as const, h: WALL_TOP[tier], thick: WALL_THICK[tier] }, lift, base };
+  // a tower in a wall is its top alone on a block of that wall's masonry up to its platform (render/walls.ts): the preview shows the block, and the ghost is the top alone
+  const base: OBox[] = [];
+  if (kind === 3 && nb.length) { const g = terrain.heightAt(px, pz), d = Math.hypot(nb[0].x - px, nb[0].z - pz) || 1, half = towerBaseHalf(0); base.push({ cx: px, cz: pz, ux: (nb[0].x - px) / d, uz: (nb[0].z - pz) / d, hl: half, hw: half, y0: g - 0.3, y1: g + TOWER_FLOOR[0] }); }
+  const snap = { idx: best, x: px, z: pz, rot: ((Math.round(ang / (Math.PI / 4)) % 8) + 8) % 8, spans, look: { kind: 'wall' as const, h: WALL_TOP[tier], thick: WALL_THICK[tier] }, base };
   wallSnapCache = { key, snap };
   return snap;
 }
@@ -4369,6 +4376,8 @@ function updateGhost(e: { clientX: number; clientY: number }) {
   const shore = SHORE_KINDS.has(selectedKind);
   // a gate takes the place of a wall piece and lines up with the wall; a tower dropped near a wall run does the same (anywhere else it stands where it is put)
   const snap = selectedKind === 22 || selectedKind === 3 ? wallSnap(selectedKind, hit.x, hit.z) : null;
+  if (selectedKind === 3 && !!snap?.base.length !== ghostInWall) makeGhost(3, !!snap?.base.length);   // (a tower in a wall is its top alone: switch the ghost's look)
+  const gh = ghost!;
   if (snap) { gx = Math.round(snap.x - lv.ox); gy = Math.round(snap.z - lv.oz); grot = snap.rot; code = w.can_place_replacing(selectedKind, gx, gy, snap.idx); }
   else if (selectedKind === 22) code = -3;
   const x = lv.ox + gx, z = lv.oz + gy, d = defs[selectedKind];
@@ -4398,7 +4407,7 @@ function updateGhost(e: { clientX: number; clientY: number }) {
       (levelDisc.material as THREE.MeshBasicMaterial).color.setHex(selectedKind === 33 ? 0x5fb3ff : 0xffa940);
     }
   }
-  ghost.visible = true; ghost.position.set(x, h + (snap?.lift ?? 0), z); ghost.rotation.y = grot * Math.PI / 4; covGhost({ x, z });
+  gh.visible = true; gh.position.set(x, h, z); gh.rotation.y = grot * Math.PI / 4; covGhost({ x, z });
   { const di = selectedKind !== 23 ? door_info(selectedKind, 0) : null; showAnchors(`${selectedKind}:${x}:${z}:${grot}:${code}`, Array.from(w.node_preview(selectedKind, 0, x, z, grot & 7)), di ? doorInWorld(di, x, z, grot) : null, code === 0); }
   ghostRing.visible = true; ghostRing.position.set(x, h + 0.14, z); if (selectedKind === 23) { ghostRing.scale.set(2.4, 1, 7.4); ghostRing.rotation.y = grot * Math.PI / 4; } else { ghostRing.scale.setScalar(d.r * 1.05); ghostRing.rotation.y = 0; }   // (a drawbridge's outline is long: it covers the whole deck)
   builderRangeRing.visible = selectedKind === 20; builderRangeRing.position.set(x, h + 0.12, z); builderRangeRing.scale.setScalar(70);

@@ -4,7 +4,7 @@ import { wallMats, metalMat, ivyMat, stairMat } from './buildings';
 import { growIvy } from './ivy';
 import { batteryParts } from './battery';
 import { addSnow } from './snow';
-import { linkWalls, towerPosts, insideSide, GATE_HALF, towerBaseHalf } from './wallgraph';
+import { linkWalls, towerPosts, insideSide, GATE_HALF, towerBaseHalf, TOWER_FLOOR } from './wallgraph';
 import { WALL_TOP } from './wallposts';
 import type { OBox } from './pen';
 
@@ -161,11 +161,11 @@ export class Walls {
     }
     nodes.forEach((n, i) => {
       const th = n.tier;
-      if (n.kind === TOWER) {   // a tower in a wall stands on a solid block of that wall (the highest tier it joins), as wide as its footing; its own top is raised onto it (buildings.ts, wallTowers)
+      if (n.kind === TOWER) {   // a tower in a wall stands on a solid block of that wall's masonry (the highest tier it joins) up to its platform; the tower model is its top alone (buildings.ts, wallTowers)
         if (!adj[i].size) return;   // (one standing alone is the building as it always was)
         const nb = [...adj[i]].map(j => nodes[j]), t = Math.min(3, Math.max(...nb.map(m => m.tier))), d = Math.hypot(nb[0].x - n.x, nb[0].z - n.z) || 1;
         const start = b[t].pos.length / 9;
-        this.pillar(b[t], n.x, n.z, towerBaseHalf(n.tier), HEIGHT[t], t, false, undefined, [(nb[0].x - n.x) / d, (nb[0].z - n.z) / d]);
+        this.pillar(b[t], n.x, n.z, towerBaseHalf(n.tier), TOWER_FLOOR[Math.min(3, n.tier)], t, false, undefined, [(nb[0].x - n.x) / d, (nb[0].z - n.z) / d]);
         b[t].ranges.push({ start, end: b[t].pos.length / 9, idx: n.idx });
         return;
       }

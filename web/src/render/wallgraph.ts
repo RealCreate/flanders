@@ -102,11 +102,14 @@ export function insideSide(px: number, pz: number, nx: number, nz: number, segs:
 }
 
 /** Half the width of the square wall base a tower in a wall stands on, by the tower's tier: as wide as the tower's own footing, so the wall reads as one piece through it. */
-export const towerBaseHalf = (tier: number) => [2.0, 2.3, 2.4, 2.7][Math.max(0, Math.min(3, tier))];
+export const towerBaseHalf = (tier: number) => [1.6, 1.95, 2.05, 2.45][Math.max(0, Math.min(3, tier))];
+/** How high that base rises, by the tower's tier: to just under the floor of the tower's own platform or walkway (render/buildings.ts `tower`: the timber platform at 4.9,
+ *  the timber ring at 4.2, the corbels at 6.8 and 8.6), so a tower in a wall keeps its height and its top sits on the base, rising above the wall like a wall tower. */
+export const TOWER_FLOOR = [4.95, 4.25, 6.85, 8.65];
 
 /** The towers that stand in a wall (joined to a wall or gate piece by `linkWalls`, the core's rule in wallnet.rs), by building index: the tier of the wall base they stand on
- *  (the highest of the pieces they join) and the way the first run comes in. A tower in a wall stands on a base of that wall, its own top raised by the wall's height
- *  (WALL_TOP); a tower standing alone is not in the map. `flat` is buildings_flat (kind, tier, x, z, ...). */
+ *  (the highest of the pieces they join) and the way the first run comes in. A tower in a wall is its top alone on a base of that wall's masonry (TOWER_FLOOR high);
+ *  a tower standing alone is not in the map. `flat` is buildings_flat (kind, tier, x, z, ...). */
 export function wallTowers(flat: ArrayLike<number>): Map<number, { tier: number; ux: number; uz: number }> {
   const out = new Map<number, { tier: number; ux: number; uz: number }>();
   let any = false; for (let i = 0; i < flat.length; i += 10) if (flat[i] === TOWER) { any = true; break; }
