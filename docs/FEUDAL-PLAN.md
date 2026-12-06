@@ -1,6 +1,6 @@
 # A feudal realm: diplomacy, relationships and the manor (plan)
 
-Status: **plan; phase 1 (opinion and honour, defiance) built** (December 2026, see "Phase 1 as built" under 3.2). Revised the same day: the Crown is now a giant kingdom on its own land far to the east (3.4). It replaces the flat "relation number plus three treaties" with the web of personal bonds that held medieval society together, and adds
+Status: **plan; phase 1 (opinion and honour, defiance) and phase 2a (the Crown without the map) built** (December 2026, see "Phase 1 as built" under 3.2 and "Phase 2a as built" under 3.4). Revised the same day: the Crown is now a giant kingdom on its own land far to the east (3.4). It replaces the flat "relation number plus three treaties" with the web of personal bonds that held medieval society together, and adds
 the people inside the village to it (lords and villeins, custom and the manor court). The last part looks at *Bergfried* (Quid Pro Games, announced June 2026) and lists what in its
 castle building and terrain is worth taking over.
 
@@ -180,6 +180,57 @@ Charters stay (one per title above Lord) but the liege grants them with the titl
 The Crown is a **real place on the map**: a huge royal city and castle, far from every player, already fully built when the world starts. **It never grows**: no new buildings,
 no new walls and no research. It **demands things of every village**, it **trades by cart**, it keeps a **relationship** with each village like any other village, and it **can be
 defeated, but only with great effort**. When nobody is attacking it, it **repairs quickly**. Every village starts as a **tenant-in-chief of the Crown** (tag `-1`).
+
+**Phase 2a as built (December 2026).** The rules are in `crates/game-core/src/crown.rs` (tests in `crown_tests.rs`); `RULES_REVISION` 11, `SYNC_PROTOCOL` 7. The Crown is
+not yet a place: it is tag `CROWN` = -1, off the east edge of the map, and everything it does to a village lives in that village's own `World` (`World::crown`, hashed in the
+"diplomacy" part, snapshot layout K, checked on load). No rolls come from the village's random stream: the Crown's days are hashes (splitmix64) of the seed, the village's site
+and the day.
+
+* **Opinion**: the phase-1 opinion with tag -1 (`relation(CROWN)`, `opinion_flat(-1)`). New reasons (feudal.rs `OP_FEALTY` .. `OP_SUSPICION`): fealty as a tenant-in-chief
+  (+15, worked out, never stored; the table's "our liege"), the village's own honour ((honour - 50) / 5, worked out here because it is this world's own number), tribute paid
+  on time (+10, 30 days), tribute overdue (1, 2, ... 5 more a day, down to -60, fades once paid), summons answered (+10 serving, +5 scutage, 30 days), summons refused (-30,
+  90 days), aid paid (+8, 30 days), aid refused (-20, 60 days), the feast (+20 good, -10 poor, 30 days), the king turned away (-40, 120 days), a licence bought (+5, 30 days),
+  Crown suspicion (-2 a day while unlicensed works stand, to -40, easing 1 a day after). Gifts (a gift cart to -1) and envoys work as with any village. The Crown is left out of
+  `relations_flat` (it has its own card).
+* **Titles**: renown makes the village eligible (`TITLES`); `crown_titles` (the realm's day) grants the next title on a day the Crown's opinion is at least 20, one step a day,
+  with a licence to crenellate. A new village stands at 15 (fealty), so its first tribute paid on time (+10) is what opens the way. Titles once granted are kept; old saves keep
+  theirs. Charters stay with titles as before.
+* **Tribute** (`CH_TRIBUTE`): on days 10, 20, ... by title, `TRIBUTE` = Lord 40 grain; Baron 100 grain, 15 iron, 25 coin; Count 200, 35, 60; Duke 300, 60, 100 (a quarter more
+  while the opinion is below 0); due 6 days later; owed amounts add up (capped at four seasons) and the oldest due date stands. "Send the carts" loads carts for what is owed less
+  what is already on the road; any cart to the Crown carrying grain, iron or coin pays tribute first. Carts take `crown_distance` = (1200 - x) x 0.4 + 240 units at caravan
+  speed (about 1.5 to 4 days, a minute more for loading), can be robbed like any caravan, and count as paid on arrival. "Not now" is the default when the choice runs out.
+* **Summons** (`CH_SUMMONS`, Baron up, a roll of 1 in 10 a day at least 20 days after the last, never while soldiers are still away): `SUMMONS` = 10 / 20 / 40 soldiers taken
+  from the barracks (cheapest first) into `away` as the Crown's contingent (`away_to` tag -1), paid field wages, back after 40 days with half of them veterans and 4 coins of
+  plunder each (no losses in 2a); or scutage, 2 coins a soldier-day at once; or refuse (-30, honour -15; the default when the choice runs out). An untargeted `return_army`
+  leaves the Crown's contingent away.
+* **Aids** (`CH_AID`, 1 in 20 a day at least 25 days apart): 30 / 80 / 150 / 250 coins, or refuse (-20, honour -5).
+* **Royal progress** (`CH_PROGRESS`, population 25+, 1 in 30 a day at least 40 days apart): costs 120 grain, 20 meat, 40 coin for a Lord, half again per title; the court is
+  lodged with what the stores have; a good feast (paid in full and a plaza or a keep stands) is +20, 15 renown (`FEAST_RENOWN`, counted in `renown`) and a lift in mood,
+  anything less a poor one (-10); turning the king away is -40 and honour -10.
+* **Honour**: tribute on time +1, a summons served +3 (scutage +1), an aid paid +3; refusals as above.
+* **One decision at a time**: a Crown demand waits in `crown.demand` while another decision is open, and a village event (plague, preacher, noble, winter, focus) put while a
+  Crown demand is shown takes its place; the demand is put again afterwards. The steward stops for Crown demands like any decision.
+* **Trade** (`crown_trade(res, amount, want, ask, escort)`, the `crown` op kind 1): goods for coin (`want` GD), coin for a good (`res` GD), or goods for the licence (`want` 200);
+  `ask` a price a unit in hundredths (0: the Crown's price). Goods: wood, planks, stone, iron, grain, tools, meat, bread, charcoal, each with a target stock; the Crown's stock
+  today is target x 50..150% (a hash of the day) plus what this village sold it today less what it bought; the quota is a quarter of the target a day (half again with a market
+  charter). It pays 80% of the base price at the target up to 130% the further below, asks 130% down to 80% the further above (x (1 - opinion/400), x 0.9 from opinion 60).
+  A cart is decided on arrival, in order: tribute part; opinion at or below -50 (embargo); at war with the Crown (a declaration on tag -1); tribute more than 10 days overdue
+  (judged before the cart's tribute part is counted); a good it buys (or sells) today; within the quota; the asked price at most its price x (1 + opinion/200) (opinion 60+
+  pays its price x 1.1 when no price is asked). Refused goods, the coin paid and goods bought come back on a return cart (`crown.returns`) after as long as the way out took.
+* **Licence to crenellate**: stone walls of tier 2 and 3, towers of tier 1 and up, and any keep. `buy_licence` (the `crown` op kind 2): 300 coins x (200 - opinion) / 200, not
+  under embargo; or a cart of a good the Crown buys today worth the price at its buying price; or free with a title grant. Building without it is allowed (nothing is blocked:
+  no existing test or village changes), and the suspicion modifier runs while such works stand unlicensed. **Departure**: a new village starts without a licence; a snapshot
+  from before the Crown (layout J and older) loads with one exactly when it already has such works, so a save's walls stay lawful and its state hash is unchanged otherwise;
+  the testing tool `cheat(15, 1)` grants it (`cheat(15, 0)` takes it away).
+* **Punishment hook**: a summons, aid or progress refused while the Crown's opinion is below -50 records a warning (`crown.warnings`, event `CR_WARNING`).
+  **TODO (2c)**: after the first warning the next refusal sends the punitive army; paying the overdue tribute turns it back.
+* **Computer villages** (ai.rs `answer_crown`): send tribute whenever the stores hold it, serve a summons while twice the soldiers asked are at home, else pay scutage when the
+  chest holds it and 80 more, else refuse; pay an aid with 50 coins to spare; always lodge the progress.
+* **Interface**: the Crown card in the town hall (opinion and reasons, title eligibility, tribute and "Send the tribute", the waiting demand, the licence with Buy, soldiers on
+  service, the market with Sell / Buy / Trade for the licence buttons); the demands in the decision box with their prices; Crown events in the log. Agent tools `crown`,
+  `crown_trade`, `buy_licence` (needs `confirm`), demands through `decide`; MCP mirrors in `mcp/` (browser bridge, guardrails, the headless engine's `crown` / `licence` actions).
+* **Not built in 2a**: carts to the Crown are not drawn on the map (they have no village to walk to; 2b gives them the Royal March); the opinion thresholds for "better prices
+  and the royal company" (60+) beyond the treaty price, royal marriage, grants of charters by the Crown, arbitration, and the punitive army.
 
 #### 3.4.1 What it is
 
@@ -471,7 +522,7 @@ Each phase is playable on its own and ends with tests (core unit tests in a new 
 | Phase | What | Why first | Size |
 |---|---|---|---|
 | **1. Opinion and honour** | 3.2: modifiers with reasons, honour, the breakdown in the UI; defiance (`JK_DEFY`) before war, "war without defiance" penalty; third parties react | Everything else writes into opinion and honour | M |
-| **2a. The Crown, without the map** | 3.3, 3.4.2–3.4.4: titles granted by the Crown, tribute, summons with service or scutage, aids, the royal progress, Crown opinion, trade by cart with rule-based answers (the Crown is off the map edge at first) | Gives a single player the whole loop of obligation | M |
+| **2a. The Crown, without the map** (built, see "Phase 2a as built") | 3.3, 3.4.2–3.4.4: titles granted by the Crown, tribute, summons with service or scutage, aids, the royal progress, Crown opinion, trade by cart with rule-based answers (the Crown is off the map edge at first) | Gives a single player the whole loop of obligation | M |
 | **2b. The Royal March** | 3.4.6–3.4.7: the map extended to the east, the land bridge, the royal city and castle laid out ring by ring; the Crown becomes a place carts and armies travel to | The overlord must be a place you can see | L |
 | **2c. Siege of the Crown** | 3.4.5: fast repairs, the siege camp rule, the royal reserve, ring-by-ring assault and waves above the battle cap, ransom or take the crown; the punitive army | The hardest fight in the game; needs battle work and perf checks | L |
 | **3. The manor** | 3.8: villeins and free tenants, demesne, dues, custom, grievances, manor court, flight, post-plague commutation, peasants' revolt | Deepens the city builder; independent of multiplayer | L |

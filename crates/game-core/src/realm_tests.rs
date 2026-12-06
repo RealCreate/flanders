@@ -64,7 +64,9 @@ fn renown_raises_titles_that_grant_charters_and_harder_raids() {
     let mut w = village();
     assert_eq!(w.realm_act(5, CH_MINING as i32), -2, "a mere lord grants no charter");
     w.population = 200; next_day(&mut w);
-    assert!(w.realm.title >= 1, "renown {} makes a baron", w.renown());
+    assert_eq!(w.realm.title, 0, "renown {} makes the village eligible, but the Crown grants titles (crown.rs)", w.renown());
+    w.opinion_add(crate::CROWN, crate::OP_TRIBUTE_PAID, 0); next_day(&mut w);
+    assert!(w.realm.title >= 1, "renown {} makes a baron once the Crown thinks well enough of the village", w.renown());
     assert_eq!(w.realm_act(5, CH_MINING as i32), 0); assert_eq!(w.realm_act(5, CH_MINING as i32), -1, "a charter once");
     w.population = 10; next_day(&mut w); assert!(w.realm.title >= 1, "a title is kept");
     assert_eq!(w.realm_pace(6, 50), 115, "the mining charter");

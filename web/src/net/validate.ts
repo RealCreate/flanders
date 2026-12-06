@@ -3,7 +3,7 @@
 // This file has no imports so it can be tested under plain node (tests/validate.test.mjs).
 
 /** Commands a peer may send. `cheat`, `flatten` and `demo` are testing tools: they exist in your own game on localhost but are never accepted from the network (nor is the legacy `attack`, see LEGACY). */
-export const PEER_OPS = ['place', 'upgrade', 'demolish', 'train', 'untrain', 'raid', 'refuse', 'return', 'form', 'march', 'recall', 'split', 'merge', 'halt', 'sendatk', 'repair', 'rebuild', 'garrison', 'bridge', 'option', 'treaty', 'caravan', 'choose', 'visit', 'batch', 'road', 'goods', 'accept', 'settle', 'turnback', 'carhome', 'hero', 'style', 'gate', 'field', 'envoy', 'marriage', 'war', 'clear', 'link', 'journey', 'arrive', 'defend', 'retreat', 'reinforce', 'buy', 'level', 'restart', 'workers', 'bribe', 'research', 'armybridge', 'battleorder', 'coorder', 'reserve', 'plant', 'zone', 'rally', 'sendaid', 'host', 'unhost', 'recallaid', 'ask', 'wild', 'realm', 'paint', 'heard'] as const;
+export const PEER_OPS = ['place', 'upgrade', 'demolish', 'train', 'untrain', 'raid', 'refuse', 'return', 'form', 'march', 'recall', 'split', 'merge', 'halt', 'sendatk', 'repair', 'rebuild', 'garrison', 'bridge', 'option', 'treaty', 'caravan', 'choose', 'visit', 'batch', 'road', 'goods', 'accept', 'settle', 'turnback', 'carhome', 'hero', 'style', 'gate', 'field', 'envoy', 'marriage', 'war', 'clear', 'link', 'journey', 'arrive', 'defend', 'retreat', 'reinforce', 'buy', 'level', 'restart', 'workers', 'bribe', 'research', 'armybridge', 'battleorder', 'coorder', 'reserve', 'plant', 'zone', 'rally', 'sendaid', 'host', 'unhost', 'recallaid', 'ask', 'wild', 'realm', 'paint', 'heard', 'crown'] as const;
 export type PeerOp = typeof PEER_OPS[number];
 
 export interface WireCmd {
@@ -134,6 +134,13 @@ export function sanitizeCmd(raw: unknown, allowTesting = false): WireCmd | null 
     if (r.op === 'unhost' && !(out.to && isInt(out.tag))) return null;
   }
   if (r.op === 'heard' && !(isInt(out.kind) && (out.kind === 5 || out.kind === 7) && isInt(out.idx) && out.idx !== 0 && (out.x === undefined || out.x === 0 || out.x === 1))) return null;   // another village's declaration of war (5) or defiance (7) reached us: idx their tag, x 1 when the war was lawful (feudal.rs)
+  if (r.op === 'crown') {   // the Crown (crown.rs): kind 1 a cart to it (idx the goods, gift flag 64 allowed; x the amount; y what we want: a good 0-16 or 200 the licence; rot the price asked a unit in hundredths, 0 its price; ax the escort), kind 2 buy the licence to crenellate
+    if (out.kind === 1) {
+      if (!(isInt(out.idx) && out.idx >= 0 && out.idx < 128 && (out.idx & 63) < 17 && isInt(out.x) && out.x >= 1 && out.x <= 500 && isInt(out.y) && ((out.y >= 0 && out.y < 17) || out.y === 200))) return null;
+      if (out.rot !== undefined && !(out.rot >= 0 && out.rot <= 100_000)) return null;
+      if (out.ax !== undefined && !(isInt(out.ax) && out.ax >= 0 && out.ax <= 100_000)) return null;
+    } else if (out.kind !== 2) return null;
+  }
   if (r.op === 'recallaid' && !out.to) return null;   // ask an ally to send our soldiers home
   if (r.op === 'ask' && !(out.to && isInt(out.kind) && out.kind >= 1 && out.kind <= 3)) return null;   // a request for help: 1 defence, 2 a raid, 3 work
   if (out.op === 'return' && out.kind === 1 && (out.loot !== undefined || !out.units || out.units.length > 6 || out.units.some(n => n < 0))) return null;

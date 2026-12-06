@@ -22,7 +22,7 @@ import { CompanyControl, type CoBattle, type CoOrder } from './companyui';
 import { parseLedger, steadyRate, EXTRA_INFO, fmtRate } from './flowrate';
 import { parseRows, parseTotals, stepWant, parseProductionProblems, productionProblemText } from './workview';
 import { HighlightState, addCatalogKinds, stockSources, mergeSources, summarize, kindLine, tierText, STRIDE, ST_WAIT, ST_EXHAUSTED, ST_FULL, ST_RESERVE } from './stockhighlight';
-import { CATS, DEPOSIT, EVENT_TEXT, PLACE_ERRORS, RES, resIcon, STATUS, defs, FOCI, CHARTERS, TITLES, tierName, KIND_ICON, units, NOPAD, PEN_SPACING, bosses, LEVEL_TOOL, PLANT_TOOL, PAINT_TOOL } from './data';
+import { CATS, DEPOSIT, EVENT_TEXT, PLACE_ERRORS, RES, resIcon, STATUS, defs, FOCI, CHARTERS, TITLES, tierName, KIND_ICON, units, NOPAD, PEN_SPACING, bosses, LEVEL_TOOL, PLANT_TOOL, PAINT_TOOL, CHOICES, CROWN_REASONS, WANT_LICENCE } from './data';
 import { PaintTool } from './painttool';
 import { GrassTufts } from './render/grasstufts';
 import { BATTLE_STRIDE, parseBoss, bossLine, bossTitle, hpFraction, raidAnnouncement, lairAnnouncement, reportBoss, reportLine } from './bosses';
@@ -529,7 +529,7 @@ function advanceReplica(r: Rival, tick: number): boolean {
 /** Bring the scenes of other villages up to date after their commands: at most every 400 ms per village, and their ground at most once a second. */
 /** Rival commands that change nothing syncFull rebuilds (trade, diplomacy, armies on the move, training, research): the per-tick afterTick() covers what they
  *  do show. Any op not listed here (including new ones) still gets the full rebuild. */
-const LIGHT_OPS: ReadonlySet<string> = new Set(['accept', 'arrive', 'ask', 'attack', 'battleorder', 'coorder', 'bribe', 'buy', 'caravan', 'carhome', 'choose', 'envoy', 'form', 'goods', 'halt', 'journey', 'march', 'marriage', 'merge', 'raid', 'rally', 'recall', 'recallaid', 'reinforce', 'research', 'reserve', 'retreat', 'return', 'sendaid', 'sendatk', 'split', 'train', 'treaty', 'turnback', 'untrain', 'visit', 'war', 'wild', 'realm', 'workers', 'heard']);
+const LIGHT_OPS: ReadonlySet<string> = new Set(['accept', 'arrive', 'ask', 'attack', 'battleorder', 'coorder', 'bribe', 'buy', 'caravan', 'carhome', 'choose', 'envoy', 'form', 'goods', 'halt', 'journey', 'march', 'marriage', 'merge', 'raid', 'rally', 'recall', 'recallaid', 'reinforce', 'research', 'reserve', 'retreat', 'return', 'sendaid', 'sendatk', 'split', 'train', 'treaty', 'turnback', 'untrain', 'visit', 'war', 'wild', 'realm', 'workers', 'heard', 'crown']);
 function flushRivals(now: number) {
   for (const r of rivals.values()) {
     if (!r.dirty || r.loading || r.broken || replay?.target === r.village || now - (r.flushedAt ?? -1e9) < 400) continue;
@@ -3424,7 +3424,42 @@ function realmHtml(): string {
   if (left > 0) h += `<p>You may grant ${left} charter${left > 1 ? 's' : ''}:</p><div class="btnrow wrap">${CHARTERS.map((c, i) => granted.includes(i) ? '' : `<button class="pbtn" data-act="realm:5:${i}" title="${c.effect}">${c.name}</button>`).join('')}</div>`;
   h += `</div><div class="act-sec"><h3>Focus</h3><p>${focus ? `<b>${FOCI[focus].name}</b> for ${focusDays} more day${focusDays === 1 ? '' : 's'}: ${FOCI[focus].effect}.` : 'None now. Every twelve days your reeve proposes a few.'}</p></div>`;
   h += `<div class="act-sec"><h3>Soldiers' pay</h3><p>${resIcon(GOLD)} <b>${pay}</b> a day for ${home} at home and ${field} out (a coin a day for each soldier at home, two for each one out). When the chest cannot pay, a soldier deserts for every two coins owed (at most a tenth of the army a day).</p></div>`;
+  return h + crownHtml();
+}
+/** The Crown's card (crown.rs): how the king sees the village and why, the tribute and the demand waiting, the licence to crenellate, soldiers on his campaign, and his market. */
+const CROWN = -1;
+const CROWN_TRIBUTE_GOODS = [10, 6, GOLD];   // grain, iron, coin
+function crownHtml(): string {
+  const w = lv.world, c = Array.from(w.crown_flat());
+  const [op, , , , state, days, demand, , licence, price, unlicensed, eligible, title, serving, back, warnings, travel, next] = c;
+  const owed = c.slice(1, 4), nextT = c.slice(18, 21), out = c[21], home = c[22];
+  const goods = (v: number[]) => v.map((n, i) => n > 0 ? `${resIcon(CROWN_TRIBUTE_GOODS[i])}${n}` : '').filter(Boolean).join(' ') || 'nothing';
+  const f = Array.from(w.opinion_flat(CROWN)), why: string[] = [];
+  for (let i = 0; i + 2 < f.length; i += 3) why.push(`${CROWN_REASONS[f[i]] ?? 'Other'} <b class="${f[i + 1] < 0 ? 'bad' : ''}">${f[i + 1] > 0 ? '+' : ''}${f[i + 1]}</b>${f[i + 2] ? ` <span class="muted">(${f[i + 2]} d)</span>` : ''}`);
+  let h = `<div class="act-sec" id="crown-card"><h3>The Crown</h3><p>The king's opinion of you: <b class="${op < 0 ? 'bad' : ''}">${op}</b>${op <= -50 ? ' <b class="bad">(he deals with you in nothing but tribute)</b>' : ''}. ${why.join(' · ')}</p>`;
+  h += `<p>${eligible > title ? `Your renown is enough for ${TITLES[title + 1]}: the Crown grants it when its opinion is 20 or more.` : 'Titles are granted by the Crown when your renown is enough and it thinks well of you (20).'}${warnings ? ` <b class="bad">Warned ${warnings}×.</b>` : ''}</p>`;
+  h += `<p>Tribute: ${state === 0 ? `nothing owed. Next season (in ${next} day${next === 1 ? '' : 's'}): ${goods(nextT)}.` : `${goods(owed)} owed, ${state === 2 ? `<b class="bad">${days} day${days === 1 ? '' : 's'} overdue</b>` : `due in ${days} day${days === 1 ? '' : 's'}`}.`} Carts take about ${travel} day${travel === 1 ? '' : 's'} to the king.${out ? ` ${out} on the road.` : ''}${home ? ` ${home} coming back.` : ''}</p>`;
+  if (state !== 0) h += `<div class="btnrow"><button class="pbtn primary" data-act="crown:tribute">Send the tribute</button></div>`;
+  if (demand >= 0) h += `<p>Waiting: <b>${CHOICES[demand]?.title ?? 'a demand'}</b> (answer it in the decision box).</p>`;
+  if (serving) h += `<p>${serving} soldier${serving === 1 ? '' : 's'} on the king's campaign, back in ${back} day${back === 1 ? '' : 's'}.</p>`;
+  h += `<p>Licence to crenellate: ${licence ? '<b>held</b>.' : `none.${unlicensed ? ' <b class="bad">Your stone works stand without it: the Crown\'s suspicion grows 2 a day.</b>' : ' Stone walls above tier 1, stone towers and a keep want one (building without it angers the Crown).'}`}</p>`;
+  if (!licence) h += `<div class="btnrow"><button class="pbtn" data-act="crown:licence" title="Cheaper the better the Crown thinks of you">Buy it (${resIcon(GOLD)}${price})</button></div>`;
+  // the market: what the Crown buys and sells today
+  const m = Array.from(w.crown_market_flat()), rows: string[] = [];
+  for (let i = 0; i + 7 < m.length; i += 8) {
+    const [res, , , deals, pays, , asks, quota] = m.slice(i, i + 8), name = RES[res]?.name ?? '';
+    if (deals === 1) rows.push(`<p>${resIcon(res)} ${name}: buys at ${(pays / 100).toFixed(2)} (${quota} more today) <button class="pbtn" data-act="crown:sell:${res}:${Math.min(quota, 50)}" ${quota > 0 ? '' : 'disabled'}>Sell ${Math.min(quota, 50)}</button>${!licence && quota > 0 ? ` <button class="pbtn" data-act="crown:lic:${res}:${Math.min(500, Math.ceil(price * 100 / Math.max(1, pays)))}" title="A cart of goods the Crown wants, worth the licence">Trade ${Math.min(500, Math.ceil(price * 100 / Math.max(1, pays)))} for the licence</button>` : ''}</p>`);
+    else if (deals === 2) rows.push(`<p>${resIcon(res)} ${name}: sells at ${(asks / 100).toFixed(2)} (${quota} more today) <button class="pbtn" data-act="crown:buy:${res}:100" ${quota > 0 ? '' : 'disabled'}>Buy with ${resIcon(GOLD)}100</button></p>`);
+  }
+  h += `<h3>Trade with the Crown</h3><p class="muted">Carts are decided when they reach the king: he buys what he lacks and sells what he has to spare, a quota a day, and pays by return cart.</p>${rows.join('') || '<p class="muted">The king neither buys nor sells today.</p>'}</div>`;
   return h;
+}
+/** A cart to the Crown (`crown` op, kind 1): what crown_trade returned, told to the player. */
+function crownCart(res: number, amount: number, want: number): boolean {
+  const code = lv.world.crown_trade(res, amount, want, 0, 0);
+  if (code === 0) { commit({ op: 'crown', kind: 1, idx: res, x: amount, y: want, rot: 0, ax: 0 }); afterLocalChange(); return true; }
+  ui.toast(code === -2 ? `Not enough ${RES[res & 63]?.name.toLowerCase() ?? 'goods'} in store.` : code === -4 ? 'Every cart is on the road: wait for one to come back, or upgrade the embassy.' : code === -7 ? 'Such a cart has just set out.' : 'That cart cannot go to the Crown.', 'bad');
+  return false;
 }
 /** What a house needs to be content and to grow (see realm.rs). */
 function houseNeedsHtml(tier: number): string {
@@ -3796,6 +3831,22 @@ function onAct(a: string) {
   if (a === 'wk:overview') { ui.openWork(); return; }
   if (a === 'people:work' && selectedIdx !== null) { ui.openVillagers(selectedIdx); return; }
   if (a.startsWith('place:')) { placeAct(a); return; }
+  if (a.startsWith('crown:')) {   // the Crown's card (crown.rs)
+    const [, what, r, n] = a.split(':'), res = Number(r), amount = Number(n);
+    if (what === 'licence') {
+      const code = lv.world.buy_licence();
+      if (code === 0) { commit({ op: 'crown', kind: 2 }); afterLocalChange(); ui.toast('You hold the licence to crenellate.', 'good'); }
+      else ui.toast(code === -6 ? 'Not enough gold for the licence.' : code === -22 ? 'The Crown will not deal with you while it thinks this ill of you.' : 'You hold it already.', 'bad');
+    } else if (what === 'tribute') {
+      const c = Array.from(lv.world.crown_flat()), road = Array.from(lv.world.crown_orders_flat()); let sent = 0;
+      CROWN_TRIBUTE_GOODS.forEach((g, i) => { let on = 0; for (let k = 0; k + 4 < road.length; k += 5) if (road[k] === g) on += road[k + 1]; const n = Math.min(500, c[1 + i] - on); if (n > 0 && crownCart(g, n, GOLD)) sent++; });
+      if (sent) ui.toast('Carts with the tribute set out for the Crown.', 'good');
+      else ui.toast('The tribute owed is already on the road, or the stores cannot pay it yet.', 'info');
+    } else if (what === 'sell' && crownCart(res, amount, GOLD)) ui.toast(`A cart of ${amount} ${RES[res]?.name.toLowerCase()} sets out for the Crown.`, 'info');
+    else if (what === 'buy' && crownCart(GOLD, amount, res)) ui.toast(`A cart of ${amount} gold sets out to buy ${RES[res]?.name.toLowerCase()} from the Crown.`, 'info');
+    else if (what === 'lic' && crownCart(res, amount, WANT_LICENCE)) ui.toast(`A cart of ${amount} ${RES[res]?.name.toLowerCase()} sets out to trade for the licence.`, 'info');
+    updateHud(); updateSelection(); return;
+  }
   if (a.startsWith('realm:')) {   // a decree or a charter (see realm.rs)
     const [, act, val] = a.split(':').map(Number), code = lv.world.realm_act(act, val);
     if (code === 0) { commit({ op: 'realm', kind: act, idx: val }); afterLocalChange(); updateHud(); if (act === 5) ui.toast(`${CHARTERS[val].name} granted: ${CHARTERS[val].effect}.`, 'good'); }

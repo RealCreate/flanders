@@ -42,7 +42,30 @@ pub const OP_HEARD: u8 = 8;
 pub const OP_WAR: u8 = 9;
 /// Their honour: (honour - 50) / 5 (worked out from what the page knows of them, never stored).
 pub const OP_HONOUR: u8 = 10;
-pub const N_REASONS: u8 = 11;
+// The Crown's reasons (tag `crown::CROWN`, see crown.rs):
+/// A tenant-in-chief of the Crown: +15 while the bond holds (worked out, not stored).
+pub const OP_FEALTY: u8 = 11;
+/// Tribute paid on time: +10 for 30 days.
+pub const OP_TRIBUTE_PAID: u8 = 12;
+/// Tribute overdue: a loss that grows with each day it is late (1, 2, ... 5 a day, down to -60); fades once paid.
+pub const OP_TRIBUTE_LATE: u8 = 13;
+/// A summons answered: +10 for 30 days with soldiers, +5 with scutage.
+pub const OP_SUMMONS_ANSWERED: u8 = 14;
+/// A summons refused: -30 for 90 days (a broken oath).
+pub const OP_SUMMONS_REFUSED: u8 = 15;
+/// An aid paid: +8 for 30 days.
+pub const OP_AID_PAID: u8 = 16;
+/// An aid refused: -20 for 60 days.
+pub const OP_AID_REFUSED: u8 = 17;
+/// The royal progress was feasted: +20 for 30 days (a good feast) or -10 (a poor one).
+pub const OP_FEAST: u8 = 18;
+/// The king was turned away: -40 for 120 days.
+pub const OP_TURNED_AWAY: u8 = 19;
+/// A licence to crenellate bought or traded for: +5 for 30 days.
+pub const OP_LICENCE: u8 = 20;
+/// Crown suspicion: -2 a day while stone walls, stone towers or a keep stand without a licence (down to -40); it eases 1 a day once they are licensed or gone.
+pub const OP_SUSPICION: u8 = 21;
+pub const N_REASONS: u8 = 22;
 
 pub const GIFT_CAP: i32 = 30;
 pub const TRADE_CAP: i32 = 20;
@@ -73,13 +96,19 @@ pub const HEAR_TREACHERY: u8 = 8;
 
 /// The value and the length in days of the modifiers that last a fixed time.
 fn timed(reason: u8) -> Option<(i32, u64)> {
-    match reason { OP_ATTACKED => Some((-40, 60)), OP_DEFIED | OP_WE_DEFIED => Some((-20, 60)), OP_TREACHERY => Some((-50, 120)), OP_HEARD => Some((-15, 120)), _ => None }
+    match reason {
+        OP_ATTACKED => Some((-40, 60)), OP_DEFIED | OP_WE_DEFIED => Some((-20, 60)), OP_TREACHERY => Some((-50, 120)), OP_HEARD => Some((-15, 120)),
+        OP_TRIBUTE_PAID => Some((10, 30)), OP_SUMMONS_REFUSED => Some((-30, 90)), OP_AID_PAID => Some((8, 30)), OP_AID_REFUSED => Some((-20, 60)), OP_TURNED_AWAY => Some((-40, 120)), OP_LICENCE => Some((5, 30)),
+        _ => None,
+    }
 }
 /// Modifiers that fade towards nothing day by day.
-fn fades(reason: u8) -> bool { matches!(reason, OP_OLD | OP_GIFT | OP_TRADE | OP_WAR) }
+fn fades(reason: u8) -> bool { matches!(reason, OP_OLD | OP_GIFT | OP_TRADE | OP_WAR | OP_TRIBUTE_LATE) }
+/// Modifiers that are worked out when asked, never stored.
+pub(crate) fn worked_out(reason: u8) -> bool { matches!(reason, OP_MARRIED | OP_HONOUR | OP_FEALTY) }
 /// The most a stacking modifier can reach either way.
 /// (War reaches -200, so that a declaration brings even a devoted village down to -80: the old `-80 - max(r, 0)`.)
-fn cap(reason: u8) -> (i32, i32) { match reason { OP_GIFT => (-100, GIFT_CAP), OP_TRADE => (-100, TRADE_CAP), OP_WAR => (-200, 100), _ => (-100, 100) } }
+fn cap(reason: u8) -> (i32, i32) { match reason { OP_GIFT => (-100, GIFT_CAP), OP_TRADE => (-100, TRADE_CAP), OP_WAR => (-200, 100), OP_TRIBUTE_LATE => (-60, 0), OP_SUSPICION => (-40, 0), _ => (-100, 100) } }
 
 /// What a village's honour adds to how others feel about it: (honour - 50) / 5, so -10..10.
 #[wasm_bindgen]
@@ -88,16 +117,25 @@ pub fn honour_opinion(honour: i32) -> i32 { (honour.clamp(0, 100) - HONOUR_START
 impl World {
     /// Add `delta` to the modifier of this reason for this village (a timed reason is renewed at its full value and length instead).
     pub(crate) fn opinion_add(&mut self, tag: i32, reason: u8, delta: i32) {
-        if tag == 0 || reason >= N_REASONS || reason == OP_MARRIED || reason == OP_HONOUR { return; }
+        if tag == 0 || reason >= N_REASONS || worked_out(reason) { return; }
         let now = self.tick;
         let (value, until) = match timed(reason) {
             Some((v, days)) => (v, now + days * DAY),
             None => {
                 let (lo, hi) = cap(reason);
                 let old = self.opinions.iter().find(|o| o.tag == tag && o.reason == reason).map_or(0, |o| o.value as i32);
-                (old.saturating_add(delta).clamp(lo, hi.max(old)), 0)   // (a stack above its cap from before stays, but grows no further)
+                (old.saturating_add(delta).clamp(lo.min(old), hi.max(old)), 0)   // (a stack beyond its cap from before stays, but grows no further)
             }
         };
+        self.opinion_put(tag, reason, value, until);
+    }
+    /// Set the modifier of this reason for this village to `value` for `days` days (a timed reason whose value depends on the deed: a feast, a summons answered).
+    pub(crate) fn opinion_set(&mut self, tag: i32, reason: u8, value: i32, days: u64) {
+        if tag == 0 || reason >= N_REASONS || worked_out(reason) { return; }
+        let until = self.tick + days.max(1) * DAY;
+        self.opinion_put(tag, reason, value.clamp(-100, 100), until);
+    }
+    fn opinion_put(&mut self, tag: i32, reason: u8, value: i32, until: u64) {
         if let Some(o) = self.opinions.iter_mut().find(|o| o.tag == tag && o.reason == reason) {
             o.value = value as i16; o.until = until;
         } else if value != 0 {
@@ -116,6 +154,10 @@ impl World {
     fn opinions_of(&self, tag: i32) -> Vec<(u8, i32, u64)> {
         let mut v: Vec<(u8, i32, u64)> = self.opinions.iter().filter(|o| o.tag == tag && self.opinion_in_force(o)).map(|o| (o.reason, o.value as i32, o.until)).collect();
         if self.married.contains(&tag) { v.push((OP_MARRIED, MARRIED_BONUS, 0)); }
+        if tag == crate::crown::CROWN {   // the Crown: our fealty, and our honour (this village's own, so it can be worked out here)
+            v.push((OP_FEALTY, crate::crown::FEALTY_BONUS, 0));
+            let h = honour_opinion(self.honour); if h != 0 { v.push((OP_HONOUR, h, 0)); }
+        }
         v
     }
     fn relation_sum(&self, tag: i32, extra: i32) -> i32 {
@@ -187,7 +229,7 @@ impl World {
     /// The checks a restored snapshot's opinions, honour, defiances and wars must pass.
     pub(crate) fn feudal_valid(opinions: &[Opinion], honour: i32, defied: &[(i32, u64)], wars: &[(i32, u64, bool)]) -> bool {
         opinions.len() <= MAX_OPINIONS && (0..=100).contains(&honour) && defied.len() <= MAX_DEFIED && wars.len() <= MAX_WARS
-            && opinions.iter().all(|o| o.tag != 0 && o.reason < N_REASONS && o.reason != OP_MARRIED && o.reason != OP_HONOUR && (if o.reason == OP_WAR { -200..=100 } else { -100..=100 }).contains(&o.value) && o.value != 0)
+            && opinions.iter().all(|o| o.tag != 0 && o.reason < N_REASONS && !worked_out(o.reason) && (if o.reason == OP_WAR { -200..=100 } else { -100..=100 }).contains(&o.value) && o.value != 0)
             && opinions.iter().enumerate().all(|(i, a)| !opinions[..i].iter().any(|b| b.tag == a.tag && b.reason == a.reason))
     }
 }
