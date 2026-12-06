@@ -175,3 +175,13 @@ test('feudal dispatches have bounded terms and distinct send and receipt fields'
   assert.equal(ok({ op: 'feudal_relatives', kind: 1, units: [7, 7] }), null);
   assert.equal(ok({ op: 'feudal_relatives', kind: 2, units: [7, 3] }), null);
 });
+
+test('arrived diplomacy news and tower grants have distinct receipt bounds', () => {
+  for (const [kind, x] of [[32, 0], [33, 1], [34, 0]]) {
+    assert.ok(ok({ op: 'homage', kind, idx: 4, rot: 1, x }));
+    assert.equal(ok({ op: 'homage', kind, idx: 4, y: 80, x }), null);
+  }
+  assert.ok(ok({ op: 'homage', kind: 16, idx: 4, rot: 1, x: 4097 }));
+  assert.equal(ok({ op: 'homage', kind: 16, idx: 4, y: 80, x: 4097 }), null);
+  assert.equal(ok({ op: 'homage', kind: 16, idx: 4, rot: 1, x: 8192 }), null);
+});

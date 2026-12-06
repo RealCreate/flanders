@@ -171,7 +171,7 @@ impl World {
             let done = self.neutral_done.get(i).copied().unwrap_or(false);
             if kind == 2 && done {
                 let p = self.wilds.places[i];
-                if p.cleared_at > 0 && self.tick >= p.cleared_at + REOCCUPY_DAYS * DAY && p.rounds < MAX_ROUNDS && !self.fief_watches(i)
+                if p.cleared_at > 0 && self.tick >= p.cleared_at + REOCCUPY_DAYS * DAY && p.rounds < MAX_ROUNDS && !self.fief_watches(&list, x, y)
                     && !self.watched_place(x, y)
                     && roll(self.seed, 1, i, day) < REOCCUPY_CHANCE {
                     self.neutral_done[i] = false;

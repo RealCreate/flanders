@@ -1,5 +1,7 @@
 # A feudal realm: diplomacy, relationships and the manor (plan)
 
+[The implementation audit](FEUDAL-AUDIT.md) records current coverage, remaining design work, and verification for PR #166.
+
 Status: **plan; phase 1 (opinion and honour, defiance), phase 2a (the Crown without the map), phase 2b (the Royal March), phase 2c (the siege of the Crown) and phase 3 (the manor) built** (December 2026, see "Phase 1 as built" under 3.2, "Phase 2a as built", "Phase 2b as built" and "Phase 2c as built" under 3.4, and "Phase 3 as built" under 3.8). Revised the same day: the Crown is now a giant kingdom on its own land far to the east (3.4). It replaces the flat "relation number plus three treaties" with the web of personal bonds that held medieval society together, and adds
 the people inside the village to it (lords and villeins, custom and the manor court). The last part looks at *Bergfried* (Quid Pro Games, announced June 2026) and lists what in its
 castle building and terrain is worth taking over.
@@ -685,7 +687,7 @@ Each phase is playable on its own and ends with tests (core unit tests in a new 
 * The bishop reacts to abbey tithes, chapels, the piety charter and Sunday hostilities. Vassals with a piety charter can do homage to the bishop. Excommunication removes chapel happiness and lowers other villages' opinions until penance.
   A vassal can choose whether the Crown's claims take precedence over a local lord's summons during rebellion.
 * A multiplayer Duke can choose the crown after winning the existing royal siege with three vassals, including two Counts. After the keep falls, the claimant must defeat two loyalist counterattacks. Single-player siege outcomes follow the existing rules.
-* State uses snapshot layout N, rules revision 18 and sync protocol 13. Layouts through M still load without feudal bonds or holdings.
+* State uses snapshot layout N, rules revision 19 and sync protocol 14. Layouts through M still load without feudal bonds or holdings. Recent defiance, war and marriage arrivals now use the same signed receipt path as homage dispatches.
 
 ### Balance targets
 

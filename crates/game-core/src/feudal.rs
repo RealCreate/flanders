@@ -266,6 +266,14 @@ impl World {
     pub fn honour(&self) -> i32 { self.honour }
     /// Would a war on this village that arrived now be lawful (a defiance in force, or they wronged us)? Otherwise it costs `HONOUR_WAR_WITHOUT_DEFIANCE`.
     pub fn war_lawful_now(&self, tag: i32) -> bool { self.defiance_in_force(tag) || self.wronged_by(tag) }
+    /// A break reported on either side keeps kin or the liege's peace from being re-inferred.
+    pub fn feudal_peace_broken(&self, tag: i32) -> bool {
+        !self.has_treaty(tag, TREATY_PEACE)
+            && (self.defied.iter().any(|&(t, _)| t == tag) || self.war_lawful(tag) >= 0
+                || self.opinions.iter().any(|o| o.tag == tag && matches!(o.reason, OP_DEFIED | OP_WAR)
+                    && self.opinion_in_force(o)))
+    }
+
     /// Our defiances: [tag, tick it arrived] each.
     pub fn defied_flat(&self) -> Vec<i32> { self.defied.iter().flat_map(|&(t, at)| [t, at as i32]).collect() }
     /// Our wars of the last `WAR_MEMORY_DAYS` days: [tag, tick, lawful 0/1] each.

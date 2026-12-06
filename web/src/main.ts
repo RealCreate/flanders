@@ -71,6 +71,7 @@ import { Effects2, EffectView } from './render/fx';
 import { freeze } from './render/static';
 import { Wildlife } from './render/wildlife';
 import { UI, esc, toggleFullscreen } from './ui/ui';
+import { modals } from './ui/modal';
 import { keys, digitOf, prettyKey, type Action } from './keys';
 import { Perf } from './perf';
 import { VERSION } from './version';
@@ -992,21 +993,8 @@ function onTrade(r: Rival, c: Cmd, res?: number[]): number | undefined {
   } else if (c.op === 'arrive') {   // their errand reached us: an offer is answered, a defiance or a war is taken into our village by our own command, the rest is only news
     const kind = c.kind ?? 0;
     if (kind <= 2) answerOffer(r, kind, c.x ?? 10);
-    else if (kind === JK.WAR || kind === JK_DEFY) {
-      const sender = r.village.world;
-      if (kind === JK.WAR ? sender.war_lawful(myTag()) < 0
-        : !records(sender.defied_flat(), 2).some(([t]) => t === myTag())) return;
-      const lawful = kind === JK.WAR && r.village.world.war_lawful(myTag()) !== 0;   // (read off our copy of their village: their word is not needed)
-      if (w.hear(kind, their, lawful) === 0) { commit({ op: 'heard', kind, idx: their, x: lawful ? 1 : 0 }); afterLocalChange(); }
-      ui.toast(heardText(kind, r.name, lawful), 'bad');
-    } else if (kind === JK.MARRIAGE) {
-      if (!r.village.world.married_to(myTag())) return;
-      if (!w.married_to(their) && w.hear(kind, their, false) === 0) {
-        commit({ op: 'heard', kind, idx: their, x: 0 });
-        afterLocalChange();
-      }
-      ui.toast(arrivedText(kind, r.name, 'you', false), 'good');
-    } else if (kind === JK.RECLAIM) {   // their bailiff demands runaway villeins back: we decide in the Manor section
+    else if (isDiplomaticNews(kind)) return; // the sender's replay publishes durable news
+    else if (kind === JK.RECLAIM) {   // their bailiff demands runaway villeins back: we decide in the Manor section
       if (!pendingReclaims.some(p => p.tag === their)) pendingReclaims.push({ from: r.key, tag: their, name: r.name, n: c.x ?? 0 });
       ui.toast(`${arrivedText(kind, r.name, 'you', false)} Answer in the Manor section of your town hall.`, 'info'); sound.alert();
     } else ui.toast(arrivedText(kind, r.name, 'you', false), 'good');
@@ -1072,6 +1060,8 @@ function doTrade(key: string, action: string, res: number, amount: number, escor
   return true;
 }
 
+const isDiplomaticNews = (kind: number) => kind === JK.WAR || kind === JK_DEFY || kind === JK.MARRIAGE;
+
 /** Caravans that arrived: tell the village they were sent to, so it can take them and pay. */
 function pollTrade() {
   const d = lv.world.take_delivered();
@@ -1085,6 +1075,7 @@ function pollTrade() {
     const treachery = kind === JK.WAR && lv.world.war_lawful(tag) === 0;
     ui.toast(kind === JK_DEFY ? `Your herald reached ${r.name} with your defiance: your treaties and marriage with them are ended.` : arrivedText(kind, 'you', r.name, true) + (treachery ? ` It was war without defiance: your honour falls to ${lv.world.honour()}.` : ''), kind === JK.WAR || kind === JK_DEFY ? 'bad' : 'good'); updateHud();
     if (treachery) for (const o of rivals.values()) if (o.ai && o !== r) o.village.world.hear(HEAR_TREACHERY, myTag(), false);   // the computer's villages hear of it and hold it against us (players see it in our honour)
+    if (isDiplomaticNews(kind)) continue;
     if (r.ai) aiAnswers(r, kind, days);
     else if (r.online) commit({ op: 'arrive', kind, x: days, to: r.key });
     else if (kind <= 2 && !r.village.world.treaty_acceptable(myTag(), kind)) { lv.world.treaty_end(tag, kind); commit({ op: 'treaty', idx: tag, kind, y: 0 }); ui.toast(`${r.name} turned the offer down.`, 'info'); }
@@ -1343,7 +1334,9 @@ async function receiveAid(from: Rival, c: Cmd, sent: number[] | undefined) {
 /** Send an ally's soldiers who are guests here home (`asked`: they asked to go). Those still in a fight stay until it is over. */
 function sendGuestsHome(r: Rival, asked: boolean) {
   const tag = tagOf(r.key), back = Array.from(lv.world.release_guests(tag));
-  if (back.reduce((a, b) => a + b, 0) > 0) { void commit({ op: 'unhost', to: r.key, tag, units: back }); ui.toast(`${r.name}'s soldiers are on their way home.`, 'info'); lv.afterTick(); updateHud(); }
+  if (back.some(n => n > 0)) {
+    if (r.ai) r.village.world.return_refused_army_from(myTag(), Uint32Array.from(back));
+    void commit({ op: 'unhost', to: r.key, tag, units: back }); ui.toast(`${r.name}'s soldiers are on their way home.`, 'info'); lv.afterTick(); updateHud(); }
   else if (!asked || lv.world.battle_active()) ui.toast(lv.world.battle_active() ? `${r.name}'s soldiers are fighting: they can leave when it is over.` : `${r.name} has no soldiers in your village.`, 'info');
 }
 
@@ -2930,11 +2923,7 @@ function stepAis() {
       if (arrived[i + 1] !== tag || now - arrived[i + 3] > 40) continue;
       const kind = arrived[i], days = arrived[i + 2];
       if (kind <= 2) { answerOffer(r, kind, days); if (!lv.world.has_treaty(tagOf(r.key), kind)) w.treaty_end(tag, kind); }
-      else if (kind === JK_DEFY || kind === JK.WAR) {
-        const lawful = kind === JK.WAR && w.war_lawful(tag) === 1;
-        if (lv.world.hear(kind, tagOf(r.key), lawful) === 0) void commit({ op: 'heard', kind, idx: tagOf(r.key), x: Number(lawful) });
-        ui.toast(heardText(kind, r.name, lawful), 'bad');
-      } else ui.toast(arrivedText(kind, r.name, 'you', false), 'good');
+      else if (!isDiplomaticNews(kind)) ui.toast(arrivedText(kind, r.name, 'you', false), 'good');
     }
     const delivered = w.take_delivered();
     for (let i = 0; i + 2 < delivered.length; i += 3) if (delivered[i + 2] === tag) { const paid = onTrade(r, { op: 'goods', kind: delivered[i], x: delivered[i + 1], tick: now, n: 0 }) ?? 0; if (lv.world.caravan_welcome(tagOf(r.key))) w.settle(delivered[i], delivered[i + 1], tag, paid); else w.caravan_returned(delivered[i], delivered[i + 1], tag); }   // (its own copy settles the sale or gift; a hostile us turns it back)
@@ -2962,8 +2951,7 @@ function aiAnswers(r: Rival, kind: number, days: number) {
   if (kind <= 2) {
     if (w.treaty_acceptable_with(mine, kind, lv.world.honour()) && w.treaty_set(mine, kind, days)) ui.toast(`${r.name} accepts.`, 'good');
     else { lv.world.treaty_end(tag, kind); void commit({ op: 'treaty', idx: tag, kind, y: 0 }); ui.toast(`${r.name} turned the offer down.`, 'info'); }
-  } else if (kind === JK.ENVOY || kind === JK.MARRIAGE || kind === JK_DEFY) w.hear(kind, mine, false);
-  else if (kind === JK.WAR) w.hear(kind, mine, lv.world.war_lawful(tag) !== 0);
+  } else if (kind === JK.ENVOY) w.hear(kind, mine, false);
   else if (kind === JK.RECLAIM) {   // our bailiff demands our runaways back from a computer town: it decides by its rule (manor_would_return)
     const held = w.manor_harboured(mine) - w.manor_gave_back(mine), n = Math.min(days, held, lv.world.manor_fled_to(tag));
     if (n > 0 && w.manor_would_return(mine) && w.manor_give_back(mine, n) === 0) { if (lv.world.manor_got_back(tag, n) === 0) void commit({ op: 'manor', kind: 4, idx: tag, x: n }); afterLocalChange(); }
@@ -3019,14 +3007,14 @@ function pollHomage() {
   const w = lv.world, mine = myTag(), guestReturns = Array.from(w.guests_due_flat());
   const liege = w.liege_tag(), kin: number[] = [], peace: number[] = [], excommunicated: number[] = [];
   const bishopVassals: number[] = [], rebelLords: number[] = [];
-  const houses = [...rivals.values()].filter(r => !r.broken && !r.loading);
+  const houses = [...rivals.values()].filter(r => !r.broken && !r.loading && !r.forked && (r.ai || r.versionOk));
   const spouses = houses.filter(r => w.married_to(tagOf(r.key)));
   for (const r of houses) {
     const tag = tagOf(r.key);
     if (r.village.world.feudal_excommunicated()) excommunicated.push(tag);
     if (r.village.world.bishop_vassal()) bishopVassals.push(tag);
     if (r.village.world.war_lawful(-1) >= 0) rebelLords.push(tag);
-    if (w.war_lawful(tag) >= 0 || records(w.defied_flat(), 2).some(([t]) => t === tag)) continue;
+    if (w.feudal_peace_broken(tag)) continue;
     if (spouses.some(s => s.village.world.married_to(tag))) kin.push(tag);
     if (liege !== -1 && liege === r.village.world.liege_tag()) peace.push(tag);
   }
@@ -3034,15 +3022,20 @@ function pollHomage() {
     const units = [...new Set(tags)].sort((a, b) => a - b).slice(0, 64);
     if (w.feudal_relatives(kind, Int32Array.from(units))) void commit({ op: 'feudal_relatives', kind, units });
   }
-  for (const r of rivals.values()) {
-    if (r.broken || r.loading || r.forked || (!r.ai && !r.versionOk)) continue;
+  let received = false;
+  for (const r of houses) {
     const other = r.village.world, idx = tagOf(r.key);
     const epoch = Sequence.epochOf(r.log);
     if (w.homage_epoch(idx, epoch)) void commit({ op: 'homage_epoch', idx, x: epoch });
     for (const [rot, kind, x] of records(other.homage_letters(mine, w.homage_seen(idx)), 3)) {
       if (!w.homage_receive(idx, rot, kind, x)) break;
       void commit({ op: 'homage', kind, idx, x, rot });
-      ui.toast(`A herald from ${r.name} has arrived. See the Feudal realm in your town hall.`, 'info');
+      if (kind === 32 || kind === 33) ui.toast(heardText(kind === 32 ? JK_DEFY : JK.WAR, r.name, x === 1), 'bad');
+      else if (kind === 34) {
+        if (w.married_to(idx)) ui.toast(arrivedText(JK.MARRIAGE, r.name, 'you', false), 'good');
+      }
+      else ui.toast(`A herald from ${r.name} has arrived. See the Feudal realm in your town hall.`, 'info');
+      received = true;
     }
     for (const [tag, n, held] of records(w.hostage_flat(), 3)) {
       if (tag === idx && held && !w.has_treaty(tag, 1)) sendFeudal(r, 23, n);
@@ -3054,10 +3047,8 @@ function pollHomage() {
     for (const [tag, kind, enemy] of records(w.homage_inbox(), 4)) {
       if (tag === idx && kind === 11) sendFeudal(r, 27, enemy);
     }
-    if (!r.ai) {
-      if (r.online && guestReturns.includes(idx) && !w.battle_active()) sendGuestsHome(r, true);
-      continue;
-    }
+    if ((r.online || r.ai) && guestReturns.includes(idx) && !w.battle_active()) sendGuestsHome(r, true);
+    if (!r.ai) continue;
     const distance = roadTo(r);
     if (other.guests_due_flat().includes(mine) && !other.battle_active()) {
       const returning = Array.from(other.release_guests(mine));
@@ -3096,6 +3087,7 @@ function pollHomage() {
       other.homage_send(mine, 1, standardHomage, distance);
     }
   }
+  if (received) updateSelection();
 }
 
 function feudalTreeHtml(): string {
@@ -3189,8 +3181,8 @@ function feudalRealmHtml(): string {
     for (const [site, holding, holder] of records(w.fiefs_flat(), 3)) {
       if (holding && holder === tag) actions += button(`Reclaim fief ${site + 1} (−15 honour without felony)`, 17, tag, site);
     }
-    for (const [site] of records(their.fiefs_flat(), 3)) {
-      if (w.fief_raider(tag, site)) actions += button(`Raid fief ${site + 1}`, 25, tag, site);
+    for (const [site, , holder] of records(their.fiefs_flat(), 3)) {
+      if (!holder && w.fief_raider(tag, site)) actions += button(`Raid fief ${site + 1}`, 25, tag, site);
     }
     if (w.married_to(tag)) actions += button('Send dowry (50 gold)', 24, tag, 50);
     const hostage = records(w.hostage_flat(), 3).find(([t, , held]) => t === tag && !held);
@@ -5446,34 +5438,46 @@ function royalCampRoad(): [boolean, boolean] {
 
 /** The royal city's tick, with the village's: the fight there, the next wave, and in quiet times its repairs. Then our armies before its walls go in, and a siege that nobody keeps up is lost. */
 function observedMonarch(): { tag: number; name: string } | undefined {
-  const claimant = lv.world.crown_war_flat()[8] ? [{ tag: myTag(), name: myName }] : [];
+  let monarch = lv.world.crown_is_king() ? { tag: myTag(), name: myName } : undefined;
   for (const r of rivals.values()) {
-    if (!r.loading && !r.broken && !r.forked && r.versionOk && r.village.world.crown_war_flat()[8])
-      claimant.push({ tag: tagOf(r.key), name: r.name });
+    if (r.loading || r.broken || r.forked || !r.versionOk || !r.village.world.crown_is_king()) continue;
+    const tag = tagOf(r.key);
+    if (!monarch || tag < monarch.tag) monarch = { tag, name: r.name };
   }
-  return claimant.sort((a, b) => a.tag - b.tag)[0];
+  return monarch;
 }
 
 function stepRoyal() {
   const v = royal; if (!v || replay?.target === lv) return;
-  const w = v.world, [camp, road] = royalCampRoad();
-  if (!pveMode && !w.battle_active() && !lv.world.crown_war_flat()[0]) {
+  const w = v.world, own = lv.world, [camp, road] = royalCampRoad();
+  const siegeOpen = own.crown_siege_open(), holder = w.royal_holder();
+  if (!pveMode && holder >= 0 && !w.battle_active() && !siegeOpen && Number(own.tick()) % 10 === 0) {
     const monarch = observedMonarch();
-    if (monarch && w.royal_status()[2] !== monarch.tag) {
+    if (monarch && holder !== monarch.tag) {
       w.royal_set_king(monarch.tag); v.afterTick(); saveRoyal();
     }
   }
   w.royal_watch(camp, road); w.royal_step();
   const ev = w.take_events(), ours = w.battle_active() && w.battle_tag() === myTag();
-  for (let i = 0; i + 3 < ev.length; i += 4) if (ev[i] === 31 && ev[i + 1] === 23 && ours) { const e = EVENT_TEXT(ev[i], ev[i + 1], ev[i + 2]); ui.log(e.text, e.tone, Number(lv.world.tick())); ui.toast(e.text, e.tone); }
+  for (let i = 0; i + 3 < ev.length; i += 4) if (ev[i] === 31 && ev[i + 1] === 23 && ours) { const e = EVENT_TEXT(ev[i], ev[i + 1], ev[i + 2]); ui.log(e.text, e.tone, Number(own.tick())); ui.toast(e.text, e.tone); }
   const fighting = w.battle_active();
-  if (fighting || royalFighting || Number(w.tick()) % 15 === 0) v.afterTick();   // (a quiet city changes slowly: its repairs are drawn every half minute)
+  if (fighting || royalFighting || Number(w.tick()) % 15 === 0) v.afterTick();
   royalFighting = fighting;
   checkCrownArrivals();
-  const cw = lv.world.crown_war_flat(), round = lv.world.loyalist_round(), kingdom = w.royal_status();
-  if (!round && kingdom[1] && cw[9] === 3) { w.royal_resolve(2, myTag()); v.afterTick(); saveRoyal(); }
-  else if (!round && kingdom[1] && !cw[0] && cw[9] === 1) { w.royal_resolve(1, myTag()); v.afterTick(); saveRoyal(); }
-  if (!round && cw[0] && !fighting && !camp && !crownMarch.size && !crownChoosing && !w.royal_status()[1]) { if (++crownGrace > 30) endSiege(0); } else crownGrace = 0;   // (a minute's grace)
+
+  if (own.loyalist_round()) return;
+  if (w.royal_holder() === -1) {
+    crownGrace = 0;
+    if (own.crown_siege_open()) {
+      // The report callback can be lost when a captive-city checkpoint is restored.
+      if (!crownChoosing && !watch.away && !document.hidden && !modals.isOpen('confirm')) void chooseCrownOutcome();
+    } else {
+      w.royal_resolve(own.crown_is_king() ? 2 : 1, myTag());
+      v.afterTick(); saveRoyal();
+    }
+  } else if (own.crown_siege_open() && !fighting && !camp && !crownMarch.size && !crownChoosing) {
+    if (++crownGrace > 30) endSiege(0);
+  } else crownGrace = 0;
 }
 
 /** Armies that reached the ring in front go in (their soldiers leave our field: `crown` kind 3); one that stopped elsewhere forgets the errand. */
@@ -5485,15 +5489,17 @@ function checkCrownArrivals() {
     if (o < 0) { crownMarch.delete(id); continue; }
     if (pendingArmyOrders.has(id)) continue;
     const st = f[o + 8]; if (st !== 0 && st !== 5) continue;
+    if (Math.hypot(f[o + 1] - front[0], f[o + 2] - front[1]) > 40) {
+      crownMarch.delete(id); ui.toast(`Army ${id} stopped short of the royal city.`, 'info'); continue;
+    }
+    if (lv.world.battle_active()) continue;
     crownMarch.delete(id);
-    if (Math.hypot(f[o + 1] - front[0], f[o + 2] - front[1]) > 40) { ui.toast(`Army ${id} stopped short of the royal city.`, 'info'); continue; }
-    if (lv.world.battle_active()) { ui.toast('Your own village is under attack: the army waits before the royal city.', 'info'); continue; }
     crownGoIn(id);
   }
 }
 /** Field army `id` goes in against the ring in front (it stands before it). */
 function crownGoIn(id: number) {
-  if (!royal) return;
+  if (!royal || royal.world.royal_holder() !== 0) return;
   const u = Array.from(lv.world.crown_assault(id));
   if (!u.some(n => n > 0)) return;
   commit({ op: 'crown', kind: 3, idx: id });
@@ -5511,7 +5517,7 @@ function onRoyalReport(rep: number[]) {
   void commit({ op: 'return', units: surv, loot: none, tag: SIEGE_TAG });
   const st = royal.world.royal_status();
   ui.log(`The assault on the royal city is over: ${back} of your soldiers come home; the Crown lost ${rep[4]} men.`, 'info', Number(lv.world.tick()));
-  if (st[1]) { void chooseCrownOutcome(); return; }
+  if (st[1]) { saveRoyal(); return; }
   if (royalCampRoad()[0] || crownMarch.size) ui.toast(`The assault failed at ${STAGE_NAMES[st[0]] ?? 'the walls'}, but your siege camp holds: no repairs while it stands. Send more soldiers.`, 'info');
   else endSiege(0);
   updateHud();
@@ -5527,19 +5533,21 @@ async function chooseCrownOutcome() {
         && r.village.world.realm_flat()[4] >= 2).length >= 2);
     const crown = eligible && await ui.confirm(`The keep has fallen: the king is your prisoner. Take a ransom (${ransom}) or take the crown: your village rules the realm, the Crown asks nothing more and the royal city pays you its income every day.`, 'Take the crown', 'The king is taken', 'Take the ransom');
     if (!eligible) ui.toast(`The king pays his ransom: ${ransom}. A multiplayer claimant needs the title of Duke, three vassals, and at least two Counts among them.`, 'good');
-    endSiege(crown ? 2 : 1);
+    // Rank or vassalage can change while the confirmation is open.
+    if (!endSiege(crown ? 2 : 1) && crown) endSiege(1);
   } finally { crownChoosing = false; }
 }
 const RANSOM_TEXT = '3000 coin, 2000 grain, 600 iron, 800 stone and 200 tools, by cart';
 
 /** The siege ends (`crown` kind 4): 0 lost, 1 a ransom, 2 the crown. The royal city is told too. */
-function endSiege(outcome: number) {
+function endSiege(outcome: number): boolean {
   const claim = !pveMode && outcome === 2;
-  if ((claim ? lv.world.feudal_claim_crown() : lv.world.crown_siege_end(outcome)) !== 0) return;
+  if ((claim ? lv.world.feudal_claim_crown() : lv.world.crown_siege_end(outcome)) !== 0) return false;
   commit(claim ? { op: 'crown', kind: 6 } : { op: 'crown', kind: 4, x: outcome });
   if (claim) ui.toast('The royalist armies march. Hold your village against two waves to secure the crown.', 'info');
   if (royal && outcome > 0 && !claim) { royal.world.royal_resolve(outcome, myTag()); royal.afterTick(); }
   crownGrace = 0; saveRoyal(); afterLocalChange(); updateHud(); updateSelection();
+  return true;
 }
 
 /** The selected armies march on the royal city, after a warning: this is rebellion against one's liege. */

@@ -426,6 +426,11 @@ impl World {
     }
     /// The royal city has a king already (a village that took the crown, after a reload): the city is its, and no target.
     pub fn royal_set_king(&mut self, tag: i32) { if let Some(rs) = self.royal.as_mut() { rs.held_by = tag; rs.captive = false; rs.stage = 0; } }
+    /// The royal city's ruler, zero while the Crown holds it, or -1 while the king is captive.
+    pub fn royal_holder(&self) -> i32 {
+        self.royal.as_ref().map_or(0, |siege| if siege.captive { -1 } else { siege.held_by })
+    }
+
     /// The siege for the page: [stage (0 the outer bridge wall .. 6 the keep, 7 fallen), captive, held by (tag, 0 the Crown), reserve, reserve cap,
     /// state (0 quiet and whole, 1 repairing, 2 a siege camp stands, 3 fighting, 4 something to repair, waiting for quiet), ticks until the repairs start, road held,
     /// royal bodies on the field, men on the field, waves this assault, ruins, damaged pieces, the attackers' front (x, y), men the Crown lost this assault,
@@ -505,8 +510,8 @@ impl World {
         if self.tick < p.arrive || self.battle.is_some() { return; }
         let m = terrain::march(self.seed);
         let angle = (m.head.1 - self.oy as f32).atan2(m.head.0 - self.ox as f32);
-        self.crown_siege.punitive = None;
         if !self.begin_battle(p.units, angle, CROWN) { return; }
+        self.crown_siege.punitive = None;
         if let Some(b) = self.battle.as_mut() { for u in b.units.iter_mut().filter(|u| u.side == 1 && u.kind < 4) { u.set_weight(ROYAL_WEIGHT); } b.tactics.tech[1] = tactics::EQUIP_MASK; }
         self.push_event(EV_CROWN, CR_PUNITIVE_HERE, 0);
     }
@@ -563,6 +568,7 @@ impl World {
         if self.crown_siege.king || self.loyalist_round() != 0 { return vec![]; }
         let u = self.det_send_to(id, SIEGE_TAG);
         if u.iter().all(|&n| n == 0) { return u; }
+        self.sunday_hostilities();
         let at_war = self.wars.iter().any(|w| w.0 == CROWN && self.tick < w.1 + 30 * DAY);
         if !at_war {
             let lawful = self.war_begins(CROWN);
@@ -624,6 +630,9 @@ impl World {
         self.push_event(EV_CROWN, CR_TURNED_BACK, p.price[2]);
         0
     }
+    pub fn crown_is_king(&self) -> bool { self.crown_siege.king }
+    pub fn crown_siege_open(&self) -> bool { self.crown_siege.siege_since != 0 }
+
     /// The village's war with its liege for the page: [siege open (0/1), punitive army on the road (0/1), ticks until it arrives, its men, the price to turn it
     /// back (grain, iron, coin), days the Crown keeps quiet after a ransom, king (0/1), the last siege's outcome (0 none, 1 lost, 2 ransomed, 3 the crown), sieges,
     /// war on the Crown would be lawful now (0/1), the tick it set out, the ticks its road takes].

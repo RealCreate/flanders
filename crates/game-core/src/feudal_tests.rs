@@ -393,3 +393,79 @@ fn the_bishop_can_take_homage_and_protect_his_vassals() {
     assert!(ward.bishop_act(4));
     assert_eq!(ward.liege_tag(), CROWN);
 }
+
+#[test]
+fn actual_guest_service_consumes_the_summons_once() {
+    let (mut lord, mut vassal) = (world(), world());
+    assert!(vassal.homage_send(1, 1, 680, 0.0));
+    deliver_feudal(&mut vassal, 2, &mut lord, 1);
+    assert!(lord.homage_send(2, 3, 680, 0.0));
+    deliver_feudal(&mut lord, 1, &mut vassal, 2);
+    assert!(lord.homage_send(2, 5, 5 + 64 * 5, 0.0));
+    deliver_feudal(&mut lord, 1, &mut vassal, 2);
+    assert!(lord.host_guests(2, &[5, 0, 0, 0, 0, 0]));
+    assert_eq!(lord.bonds_flat()[4], 5);
+    assert_eq!(lord.release_guests(2)[0], 5);
+
+    let gold = lord.stock[GD as usize];
+    assert!(lord.homage_receive(2, 2, 6, 50));
+    assert!(lord.homage_receive(2, 3, 7, 0));
+    assert_eq!(lord.stock[GD as usize], gold);
+    assert_eq!(lord.bonds_flat()[3..5], [0, 5]);
+    assert!(lord.host_guests(2, &[5, 0, 0, 0, 0, 0]));
+    assert_eq!(lord.bonds_flat()[4..6], [5, 0]);
+}
+
+#[test]
+fn the_longest_scutage_cart_survives_reload_on_the_road() {
+    let (mut lord, mut vassal) = (world(), world());
+    assert!(vassal.homage_send(1, 1, 680, 0.0));
+    deliver_feudal(&mut vassal, 2, &mut lord, 1);
+    assert!(lord.homage_send(2, 3, 680, 0.0));
+    deliver_feudal(&mut lord, 1, &mut vassal, 2);
+    assert!(lord.homage_send(2, 5, 5 + 64 * 5, 0.0));
+    deliver_feudal(&mut lord, 1, &mut vassal, 2);
+    assert!(vassal.homage_send(1, 6, 0, 3000.0));
+    assert!(vassal.caravans_flat()[3] > 10 * DAY as i32);
+    let restored = world_restore(&vassal.snapshot()).unwrap();
+    assert_eq!(restored.caravans_flat(), vassal.caravans_flat());
+    assert_eq!(restored.state_hash(), vassal.state_hash());
+}
+
+#[test]
+fn granting_a_tower_preserves_its_kind_and_moves_its_defence() {
+    let (mut lord, mut vassal) = (world(), world());
+    let site = terrain::neutrals(lord.seed).iter().position(|p| p.0 == 2).unwrap();
+    lord.neutral_done[site] = true;
+    assert!(lord.fief_act(2, site as u32));
+    assert!(vassal.homage_send(1, 1, 680, 0.0));
+    deliver_feudal(&mut vassal, 2, &mut lord, 1);
+    assert!(lord.homage_send(2, 3, 680, 0.0));
+    deliver_feudal(&mut lord, 1, &mut vassal, 2);
+    assert!(lord.homage_send(2, 16, site as i32, 0.0));
+    deliver_feudal(&mut lord, 1, &mut vassal, 2);
+    assert_eq!(vassal.fief_kind(site as u32), 2);
+    assert!(lord.homage_receive(3, 1, 25, site as i32));
+    assert!(!lord.homage_send(3, 26, site as i32, 0.0));
+    assert!(vassal.homage_receive(3, 1, 25, site as i32));
+    assert!(vassal.homage_inbox().chunks_exact(4).any(|l| l[1] == 25));
+}
+
+#[test]
+fn offline_vassals_can_replay_wedding_and_defiance_after_reload() {
+    let (mut sender, mut recipient) = (world(), world());
+    sender.rel_add(2, 40);
+    assert_eq!(sender.journey_start(JK_MARRIAGE, 2, 0, 0.0), 0);
+    until_arrived(&mut sender);
+    assert_eq!(sender.journey_start(JK_DEFY, 2, 0, 0.0), 0);
+    until_arrived(&mut sender);
+    assert!(!recipient.married_to(1));
+    let mut sender = world_restore(&sender.snapshot()).unwrap();
+    let news = sender.homage_letters(2, 0);
+    assert_eq!(news.chunks_exact(3).map(|dispatch| dispatch[1]).collect::<Vec<_>>(), [34, 32]);
+    assert!(recipient.homage_receive(1, news[0], news[1] as u8, news[2]));
+    assert!(recipient.married_to(1));
+    deliver_feudal(&mut sender, 1, &mut recipient, 2);
+    assert!(!recipient.married_to(1));
+    assert!(recipient.feudal_peace_broken(1), "incoming defiance must also stop the inferred peace");
+}

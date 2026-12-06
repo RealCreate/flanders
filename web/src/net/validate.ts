@@ -165,7 +165,9 @@ export function sanitizeCmd(raw: unknown, allowTesting = false): WireCmd | null 
       : [28, 29].includes(kind) ? x >= 0 && x <= 3
       : [30, 31].includes(kind) ? x === 1 || x === 2
       : kind === 22 || kind === 23 ? x >= 1 && x <= 5
-      : [16, 17, 25, 26].includes(kind) ? x >= 0 && x < 4096
+      : kind === 16 ? x >= 0 && x < (receiving ? 8192 : 4096)
+      : [17, 25, 26].includes(kind) ? x >= 0 && x < 4096
+      : kind >= 32 && kind <= 34 ? receiving && (x === 0 || kind === 33 && x === 1)
       : [7, 8, 12, 15, 18, 19, 20, 21].includes(kind) && x === 0;
     if (!ok) return null;
   }

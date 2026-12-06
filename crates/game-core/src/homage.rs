@@ -4,9 +4,19 @@ use super::*;
 
 const LIMIT: usize = 64;
 const TERM: u64 = 10 * DAY;
+const MAX_DISPATCH_TRAVEL: u64 = 60 + (3000.0 / CARAVAN_SPEED) as u64;
+const NEWS_SLOTS: usize = 8;
+const NEWS_DEFIANCE: u8 = 32;
+const NEWS_WAR: u8 = 33;
+const NEWS_MARRIAGE: u8 = 34;
+
+fn is_news(kind: u8) -> bool {
+    matches!(kind, NEWS_DEFIANCE | NEWS_WAR | NEWS_MARRIAGE)
+}
 const PENANCE: i32 = 300;
 const PAYMENT_CART: u8 = 128;
 const BISHOP: i32 = -2;
+const TOWER_GRANT: i32 = 4096;
 
 pub(crate) fn payment_kind(resource: u8) -> Option<u8> {
     let kind = resource.checked_sub(PAYMENT_CART)?;
@@ -100,7 +110,8 @@ fn letter(kind: u8, arg: i32) -> bool {
         10 => (1..=3).contains(&arg),
         11 => village(arg),
         13 => (1..=500).contains(&arg),
-        16 | 17 | 25 | 26 => (0..4096).contains(&arg),
+        16 => (0..2 * TOWER_GRANT).contains(&arg),
+        17 | 25 | 26 => (0..TOWER_GRANT).contains(&arg),
         18..=21 => arg == 0,
         14 | 27 => village(arg),
         28 => (0..=3).contains(&arg),
@@ -108,6 +119,8 @@ fn letter(kind: u8, arg: i32) -> bool {
         29 => (0..=3).contains(&arg),
         22 | 23 => (1..=5).contains(&arg),
         24 => (1..=500).contains(&arg),
+        NEWS_DEFIANCE | NEWS_MARRIAGE => arg == 0,
+        NEWS_WAR => matches!(arg, 0 | 1),
         _ => false,
     }
 }
@@ -185,7 +198,7 @@ impl Homage {
                     && letter(l.kind, l.arg)
                     && l.start <= tick
                     && l.start <= l.at
-                    && l.at <= tick.saturating_add(TERM)
+                    && l.at <= tick.saturating_add(MAX_DISPATCH_TRAVEL)
             })
             && self
                 .inbox
@@ -217,8 +230,55 @@ impl World {
             }
         }
         self.homage.inbox.retain(|l| l.tag != tag);
-        self.homage.sent.retain(|l| l.tag != tag);
+        self.homage.sent.retain(|l| l.tag != tag || is_news(l.kind));
     }
+    /// Replaying the sender's journey reproduces news even if the recipient was offline on arrival.
+    pub(crate) fn remember_diplomacy_arrival(&mut self, tag: i32, journey: u8) {
+        let (kind, arg) = match journey {
+            JK_DEFY => (NEWS_DEFIANCE, 0),
+            JK_WAR => (NEWS_WAR, i32::from(self.war_lawful(tag) == 1)),
+            JK_MARRIAGE => (NEWS_MARRIAGE, 0),
+            _ => return,
+        };
+        if !village(tag) || self.homage.sequence == i32::MAX {
+            return;
+        }
+        let count = self.homage.sent.iter().filter(|l| is_news(l.kind)).count();
+        if count >= NEWS_SLOTS || self.homage.sent.len() >= LIMIT {
+            let slot = self
+                .homage
+                .sent
+                .iter()
+                .position(|l| is_news(l.kind))
+                .or_else(|| {
+                    self.homage
+                        .sent
+                        .iter()
+                        .position(|l| self.tick.saturating_sub(l.at) >= 4 * TERM)
+                });
+            let Some(slot) = slot else {
+                return;
+            };
+            self.homage.sent.remove(slot);
+        }
+        let at = self
+            .homage
+            .sent
+            .iter()
+            .rev()
+            .find(|l| l.tag == tag)
+            .map_or(self.tick, |l| self.tick.max(l.at));
+        self.homage.sequence += 1;
+        self.homage.sent.push(Letter {
+            tag,
+            id: self.homage.sequence,
+            kind,
+            arg,
+            at,
+            start: self.tick,
+        });
+    }
+
     pub(crate) fn homage_day(&mut self) {
         let year = self.year();
         for b in &mut self.homage.bonds {
@@ -347,13 +407,12 @@ impl World {
     }
 
     pub(crate) fn observe_service(&mut self, tag: i32, soldiers: u32) {
-        let Some(p) =
-            self.homage.sent.iter().rev().find(|l| {
-                l.tag == tag && l.kind == 5 && l.at <= self.tick && self.tick - l.at < TERM
-            })
-        else {
+        let Some(dispatch) = self.homage.sent.iter().rposition(|l| {
+            l.tag == tag && l.kind == 5 && l.at <= self.tick && self.tick - l.at < TERM
+        }) else {
             return;
         };
+        let request = self.homage.sent[dispatch];
         let Some(b) = self
             .homage
             .bonds
@@ -362,14 +421,30 @@ impl World {
         else {
             return;
         };
-        let days = (p.arg & 63) as u16;
-        if soldiers >= (p.arg >> 6) as u32
+        let days = (request.arg & 63) as u16;
+        if soldiers >= (request.arg >> 6) as u32
             && b.release == 0
             && b.served + days <= (b.terms & 63) as u16
         {
             b.release = self.tick + u64::from(days) * DAY;
             b.served += days;
+            self.homage.sent.remove(dispatch);
         }
+    }
+
+    fn outstanding_demand(
+        &self,
+        tag: i32,
+        kind: u8,
+        matches: impl Fn(i32) -> bool,
+    ) -> Option<usize> {
+        self.homage.sent.iter().rposition(|l| {
+            l.tag == tag
+                && l.kind == kind
+                && l.at <= self.tick
+                && self.tick - l.at < 2 * TERM
+                && matches(l.arg)
+        })
     }
 }
 
@@ -467,6 +542,8 @@ impl World {
     pub fn homage_send(&mut self, tag: i32, kind: u8, arg: i32, distance: f32) -> bool {
         if !village(tag)
             || !letter(kind, arg)
+            || (kind == 16 && arg >= TOWER_GRANT)
+            || is_news(kind)
             || !(0.0..=3000.0).contains(&distance)
             || self.homage.sequence == i32::MAX
         {
@@ -614,7 +691,11 @@ impl World {
             26 => {
                 reply.is_some()
                     && self.homage.lost_fiefs.len() < LIMIT
-                    && self.homage.fiefs.iter().any(|f| f.site == arg as u32)
+                    && self
+                        .homage
+                        .fiefs
+                        .iter()
+                        .any(|f| f.site == arg as u32 && f.holder == 0)
                     && !self.feudal_peace(tag)
                     && !self.fief_defended(arg as u32)
             }
@@ -646,17 +727,19 @@ impl World {
             return false;
         }
         // Keep undelivered letters. Finished letters remain available for several seasons.
-        if self.homage.sent.len() == LIMIT {
+        let ordinary = self.homage.sent.iter().filter(|l| !is_news(l.kind)).count();
+        if ordinary >= LIMIT - NEWS_SLOTS || self.homage.sent.len() == LIMIT {
             let Some(i) = self
                 .homage
                 .sent
                 .iter()
-                .position(|l| self.tick.saturating_sub(l.at) >= 4 * TERM)
+                .position(|l| !is_news(l.kind) && self.tick.saturating_sub(l.at) >= 4 * TERM)
             else {
                 return false;
             };
             self.homage.sent.remove(i);
         }
+        let tower_grant = kind == 16 && self.fief_kind(arg as u32) == 2;
         self.stock[GD as usize] -= cost;
         if let Some(i) = reply {
             self.homage.inbox.remove(i);
@@ -748,7 +831,13 @@ impl World {
             tag,
             id: self.homage.sequence,
             kind,
-            arg: if kind == 6 { cost.min(8000) } else { arg },
+            arg: if kind == 6 {
+                cost.min(8000)
+            } else if tower_grant {
+                arg + TOWER_GRANT
+            } else {
+                arg
+            },
             at,
             start: self.tick,
         });
@@ -767,7 +856,17 @@ impl World {
         if matches!(kind, 1 | 2 | 5 | 8 | 9 | 11 | 18 | 25) && self.homage.inbox.len() == LIMIT {
             return false;
         }
+        let grant_site = (arg % TOWER_GRANT) as u32;
         match kind {
+            NEWS_DEFIANCE => {
+                self.hear(JK_DEFY, tag, false);
+            }
+            NEWS_WAR => {
+                self.hear(JK_WAR, tag, arg == 1);
+            }
+            NEWS_MARRIAGE if !self.feudal_peace_broken(tag) => {
+                self.hear(JK_MARRIAGE, tag, false);
+            }
             1 | 2 if self.can_add_bond(tag, kind == 2, arg) => {
                 self.store_homage(tag, id, kind, arg)
             }
@@ -795,42 +894,36 @@ impl World {
                 self.store_homage(tag, id, kind, arg);
             }
             8 if b.is_some() && !lord => self.store_homage(tag, id, kind, arg),
-            6 | 13
-                if b.is_some()
-                    && !lord
-                    && self.homage.sent.iter().any(|l| {
-                        l.tag == tag
-                            && l.at <= self.tick
-                            && self.tick - l.at < 2 * TERM
-                            && (kind == 6 && l.kind == 5 && arg == (l.arg & 63) * (l.arg >> 6) * 2
-                                || kind == 13 && l.kind == 9 && arg == l.arg)
-                    }) =>
-            {
-                if kind == 6 {
-                    let days = self
-                        .homage
-                        .sent
-                        .iter()
-                        .rev()
-                        .find(|l| {
-                            l.kind == 5 && l.tag == tag && arg == (l.arg & 63) * (l.arg >> 6) * 2
-                        })
-                        .map_or(0, |l| (l.arg & 63) as u16);
-                    let bond = &mut self.homage.bonds[b.unwrap()];
-                    bond.served = bond.served.saturating_add(days);
+            6 | 13 if b.is_some() && !lord => {
+                let demand = if kind == 6 { 5 } else { 9 };
+                if let Some(i) = self.outstanding_demand(tag, demand, |requested| {
+                    if kind == 6 {
+                        arg == (requested & 63) * (requested >> 6) * 2
+                    } else {
+                        arg == requested
+                    }
+                }) {
+                    let request = self.homage.sent.remove(i);
+                    if kind == 6 {
+                        let bond = &mut self.homage.bonds[b.unwrap()];
+                        bond.served = bond.served.saturating_add((request.arg & 63) as u16);
+                    }
+                    self.gain(ledger::EX_OTHER, GD, arg, self.storage_cap());
+                    if kind == 6 {
+                        self.opinion_set(tag, OP_SUMMONS_ANSWERED, 5, 30);
+                    } else {
+                        self.opinion_set(tag, OP_AID_PAID, 8, 30);
+                    }
                 }
-                self.homage
-                    .sent
-                    .retain(|l| l.tag != tag || l.kind != if kind == 6 { 5 } else { 9 });
-                let cap = self.storage_cap();
-                self.gain(ledger::EX_OTHER, GD, arg, cap);
-                self.opinion_set(tag, OP_SUMMONS_ANSWERED, 5, 30);
             }
             7 if b.is_some() && !lord => {
-                let b = &mut self.homage.bonds[b.unwrap()];
-                b.refused = b.refused.saturating_add(1);
-                b.felony |= b.refused >= 3;
-                self.opinion_set(tag, OP_SUMMONS_REFUSED, -30, 90);
+                if let Some(i) = self.outstanding_demand(tag, 5, |_| true) {
+                    self.homage.sent.remove(i);
+                    let bond = &mut self.homage.bonds[b.unwrap()];
+                    bond.refused = bond.refused.saturating_add(1);
+                    bond.felony |= bond.refused >= 3;
+                    self.opinion_set(tag, OP_SUMMONS_REFUSED, -30, 90);
+                }
             }
             10 if lord
                 && i32::from(self.realm.title) + 1 == arg
@@ -855,12 +948,12 @@ impl World {
             }
             16 if lord
                 && self.homage.fiefs.len() < LIMIT
-                && fief_site(self.seed, arg as u32).is_some()
-                && !self.homage.fiefs.iter().any(|f| f.site == arg as u32) =>
+                && fief_site(self.seed, grant_site).is_some()
+                && !self.homage.fiefs.iter().any(|f| f.site == grant_site) =>
             {
                 self.homage.fiefs.push(Fief {
-                    site: arg as u32,
-                    kind: 1,
+                    site: grant_site,
+                    kind: if arg >= TOWER_GRANT { 2 } else { 1 },
                     holder: 0,
                     lord: tag,
                 });
@@ -927,7 +1020,11 @@ impl World {
                 self.gain(ledger::EX_OTHER, GD, arg, self.storage_cap())
             }
             25 if !self.feudal_peace(tag)
-                && self.homage.fiefs.iter().any(|f| f.site == arg as u32) =>
+                && self
+                    .homage
+                    .fiefs
+                    .iter()
+                    .any(|f| f.site == arg as u32 && f.holder == 0) =>
             {
                 self.store_homage(tag, id, kind, arg);
             }
@@ -1231,11 +1328,7 @@ impl World {
         }
     }
 
-    pub(crate) fn fief_watches(&self, site: usize) -> bool {
-        let places = terrain::neutrals(self.seed);
-        let Some((_, x, y)) = places.get(site) else {
-            return false;
-        };
+    pub(crate) fn fief_watches(&self, places: &[(u8, f32, f32)], x: f32, y: f32) -> bool {
         self.homage.fiefs.iter().any(|f| {
             f.kind == 2
                 && f.holder == 0
@@ -1258,7 +1351,7 @@ impl World {
         self.homage
             .sent
             .iter()
-            .filter(|l| l.at > self.tick && !matches!(l.kind, 6 | 13 | 24 | 29))
+            .filter(|l| l.at > self.tick && !matches!(l.kind, 6 | 13 | 24 | 29) && !is_news(l.kind))
             .map(|l| [JK_ENVOY.into(), l.tag, 0, 0, 0, l.start as i32, l.at as i32])
     }
 
