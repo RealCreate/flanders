@@ -1,6 +1,6 @@
 # A feudal realm: diplomacy, relationships and the manor (plan)
 
-Status: **plan, nothing built yet** (December 2026). It replaces the flat "relation number plus three treaties" with the web of personal bonds that held medieval society together, and adds
+Status: **plan, nothing built yet** (December 2026). Revised the same day: the Crown is now a giant kingdom on its own land far to the east (3.4). It replaces the flat "relation number plus three treaties" with the web of personal bonds that held medieval society together, and adds
 the people inside the village to it (lords and villeins, custom and the manor court). The last part looks at *Bergfried* (Quid Pro Games, announced June 2026) and lists what in its
 castle building and terrain is worth taking over.
 
@@ -149,25 +149,146 @@ Today titles come from renown alone. They become **held from someone**:
 
 Charters stay (one per title above Lord) but the liege grants them with the title.
 
-### 3.4 The Crown: an abstract liege for everyone
+### 3.4 The Crown: a giant kingdom far to the east (the overlord)
 
-Every village starts as a **tenant-in-chief of the Crown**: the Crown is a non-player power (tag `-1`) with its own opinion of each village. It is deterministic: its demands come
-from hashes of the seed and the day (like wilds.rs rolls), never from the village's random stream, so every peer agrees.
+The Crown is a **real place on the map**: a huge royal city and castle, far from every player, already fully built when the world starts. **It never grows**: no new buildings,
+no new walls and no research. It **demands things of every village**, it **trades by cart**, it keeps a **relationship** with each village like any other village, and it **can be
+defeated, but only with great effort**. When nobody is attacking it, it **repairs quickly**. Every village starts as a **tenant-in-chief of the Crown** (tag `-1`).
 
-What the Crown does:
+#### 3.4.1 What it is
 
-* **Summons to the host** about once a season from Baron upwards: "Send N soldiers for 40 days" (N by title: Baron 10, Count 20, Duke 40). Answer with a field army that marches off
-  the map edge (soldiers away for 40 days, paid by you, back with experience and a share of plunder), or pay **scutage** (2 coins a soldier-day), or refuse (opinion -30, honour -15).
-* **Aids**: once in a while the Crown asks for an aid (the king's ransom, the prince's knighting, the princess's wedding) of a fixed sum by title. Pay (honour +3, opinion +10) or refuse.
-* **The royal progress**: the king's visit (Bergfried has the same event). A decision with a cost in grain, meat and coin to lodge the court; a good feast (with a plaza, keep, stores)
-  gives opinion +20 and renown; a poor one -10. Turning the king away is a felony risk.
-* **Justice**: two vassals of the Crown at war without defiance may be summoned to the royal court; the one who refuses to stop loses Crown opinion.
-* **Grants**: titles and charters (3.3), and **licence to crenellate**: stone walls above tier 1, the keep and towers of the top tier need the licence (Crown opinion >= 0 or a
-  one-time fee). This is a light rule; a lord who builds without licence gets a "Crown suspicion" modifier, not a block. *(Optional: may be left out if it feels like a chore.)*
-* **Protection**: a Crown vassal who is attacked by a non-vassal may ask the Crown for help: a small royal company (like guests, docs/ALLIES.md stage 1, but spawned by the rules)
-  if Crown opinion is high.
+* A `World` of its own, like the computer villages of PvE mode (docs/PVE.md): the same buildings, walls, towers, garrisons and battle rules, laid out by hand-written code
+  (3.4.7), not by the AI's build planner. Its controller (`Crown`, next to `Ai` in ai.rs, kept out of the village's `World` hash like `Ai`) only answers, demands, repairs and
+  defends. It never places a building after the start.
+* **Its stores refill every day** from the royal lands (a fixed income of grain, coin, iron and so on), up to a cap. That is what it trades from and what pays for its repairs.
+  Nothing it does depends on how big it gets, because it does not get bigger.
+* **The garrison is fixed**: about 600–900 soldiers of the top tiers, with every upgrade, plus the archers in its towers and crossbowmen and guns on its walls. Dead soldiers are
+  replaced from a **royal reserve** (3.4.5), not trained.
 
-The Crown's demands are the existing `choice` machinery (new choice kinds `CH_SUMMONS`, `CH_AID`, `CH_PROGRESS`), so the UI and the steward already know how to show and auto-answer them.
+#### 3.4.2 What it demands
+
+Its demands use the existing `choice` machinery (new kinds `CH_SUMMONS`, `CH_AID`, `CH_PROGRESS`, `CH_TRIBUTE`), so the UI and the steward already know how to show and
+auto-answer them. Its daily rolls are hashes of (seed, village, day), as in wilds.rs, never draws from the village's random stream.
+
+* **Tribute** (new, the main one): every season, goods by title (a Lord 40 grain; a Duke 300 grain, 60 iron, 100 coin), **sent by cart** to the royal city. It counts as paid when
+  the carts arrive (the caravan machinery), so the road and its dangers matter. Late is better than never: the opinion loss grows with each day overdue.
+* **Summons to the host** about once a season from Baron upwards: "Send N soldiers for 40 days" (Baron 10, Count 20, Duke 40). The army marches to the royal city and goes off
+  on campaign for 40 days (soldiers away, paid by you, back with experience and a share of the plunder), or pay **scutage** (2 coins a soldier-day), or refuse (opinion -30,
+  honour -15).
+* **Aids**: once in a while an aid (the king's ransom, the prince's knighting, the princess's wedding), a fixed sum by title.
+* **The royal progress**: the king's visit (Bergfried has the same event). Lodging the court costs grain, meat and coin; a good feast (a plaza, a keep, full stores) gives opinion
+  +20 and renown, a poor one -10. Turning the king away counts as a felony risk.
+* **Grants and justice**: titles and charters (3.3); arbitration between its vassals; optionally the **licence to crenellate** (stone walls above tier 1 and the keep need it, or a
+  fee; building without it gives a "Crown suspicion" modifier, not a block).
+* **Punishment** (this makes it a hard power): a village that refuses demands while Crown opinion is below -50 is warned once, and then a **royal punitive army** marches on it
+  (strength by title, about 1.5 times a raid of that village's size, with siege engines from Count upwards). It burns, takes a tribute's worth of loot and goes home. It does not
+  try to wipe the village out. Paying the overdue tribute while the army is on the road turns it back (like `bribe`, at a fixed price).
+
+#### 3.4.3 The relationship
+
+The Crown keeps an opinion of each village with reasons, exactly as 3.2 describes: tribute paid on time, summons answered, aids, feasts, gifts (envoys work as with any village),
+attacks on its vassals, and honour. Thresholds:
+
+| Crown opinion | What it means |
+|---|---|
+| 60 and up | titles granted when the renown is there; better prices; a royal company comes when you are raided and ask for help; a royal marriage becomes possible (very expensive, large lasting bonus) |
+| 0 to 60 | normal demands, normal prices |
+| -50 to 0 | higher tribute, worse prices, more refused trades, no grants |
+| below -50 | embargo on everything but tribute, a warning, then the punitive army |
+
+#### 3.4.4 Trading with the Crown (carts, decided by rules)
+
+Trade with the Crown uses the existing caravans: the goods travel on carts on the road and are decided **when they arrive**. The Crown answers by fixed rules, so it can be
+worked out the same on every peer from the village's own history:
+
+* It **buys** what it lacks and **sells** what it has to spare. Each good has a target stock in its stores. Below the target it buys, and the further below, the better it pays.
+  Above the target it sells, and the further above, the cheaper. There is a **daily quota** for each good, so it cannot be drained or flooded.
+* It **accepts** a cart if all of these hold:
+  * Crown opinion is above -50 (tribute is always accepted).
+  * You are not at war with it.
+  * There is no unpaid tribute older than 10 days (then it takes the tribute part only).
+  * The good is one it buys today and is within the quota.
+  * The price asked is no more than its price for that good × (1 + opinion/200).
+* Otherwise it **refuses**, and the carts come home with their goods (the existing `refuse` path) and a reason in the report.
+* **Payment** travels back on a return cart of coin, or of the goods bought, so a long road is a real cost and a raid on the road is a real risk.
+* An alliance-level opinion (60+) gives the treaty price (like a trade pact). A royal **market charter** granted by the Crown lets you sell more of a good a day.
+
+#### 3.4.5 Defeating it (hard), and repairs
+
+* **Repairs**: when no battle has touched it for `CROWN_QUIET` (about 3 minutes), every damaged wall, tower and gate gets back `CROWN_MEND`% of its hit points a minute (about
+  10%), rubble is rebuilt piece by piece (a breach closes in about 10 minutes), and the garrison is refilled from the royal reserve at about 20 soldiers a minute. The reserve
+  refills slowly (a few soldiers an hour, up to its cap). A siege that stops loses everything it gained.
+* **A siege that keeps going stops the repairs**: an army camped within reach of its walls (a siege camp, see Bergfried's "siege camps" in 5.2) counts as a battle in progress
+  for the repair rule, and an army on its road also stops supplies from coming in, which halves the reserve's refill. So the way to win is a long, supplied siege with several
+  armies, siege engines, sapping, towers and ladders, and allies, not one big rush.
+* **Winning** means taking the **citadel** (the keep at the heart, 3.4.7). The outer rings can fall and the king still holds out. When the keep falls the king is taken, and the
+  victor chooses:
+  * **Ransom**: a very large sum in coin and goods, the Crown restored but humbled (demands paused for a year, opinion reset to 0).
+  * **Take the crown**: the victor becomes **King**. Every other village of this world that held from the Crown now holds from the victor (in their own worlds, through a
+    journey that tells them: they may accept or **defy**, 3.5). The royal city stays as it is, repairs itself and pays its daily income to the new king.
+* **Losing**: armies that break against it come home with what is left; Crown opinion -60 and a punitive army are certain.
+
+#### 3.4.6 Where it is: making the map bigger on one side
+
+The map is the square [-1200, 1200] on both axes (`terrain::HALF`). Villages sit on the inner land (a rounded square of 70% of that), and the outer ring is coast and sea. There
+is no room for a city of this size far from the players without touching the land they already have. The plan:
+
+* **Extend the map to the east only**, to x = +3000 (a new `X_MAX`; y stays ±1200). Up to x = 1200 the land function is **unchanged**, so every existing world, save and seed
+  keeps exactly the land it has now. Beyond the old coast a new landmass, **the Royal March**, rises out of the sea. It joins the old land by a **land bridge with a river and a
+  fortified bridge** (the only dry road, a choke point for armies), and its coast can also be reached by ferry.
+* The royal city stands at about (2300, 0), roughly 2300 units from the first village site and at least 1400 from the farthest one, on a hill above a river bend: the river
+  feeds its moats and its harbour. Caravans need several days to get there (journey speeds are tuned for that distance), and an army a long march.
+* What has to learn the new bounds: the terrain and river grids (`RIVER_VERTICES`, rendering in chunks so the new land costs nothing until you look at it), the navigation
+  grid (`march::nav_static`, built for the new strip only when an army or cart first needs it), the fog of war (`FOG_N` × a wider strip, with a snapshot migration), the
+  minimap, camera bounds and the realm map. Village sites (`terrain::sites`) do not change.
+
+#### 3.4.7 The royal castle: laid out like the strongest late-medieval fortresses
+
+**What the research says**:
+
+* **Concentric castles** (Krak des Chevaliers after its 13th-century rebuilding, Beaumaris, Belvoir) have two or more curtain walls. The **outer one is lower, so the inner one can
+  shoot over it**. On flat ground the plan is a regular square (Beaumaris); on a hill the walls follow the contours (Krak, Margat). The weak side, where siege engines can stand,
+  gets the strongest works.
+* **The Theodosian Walls** of Constantinople, the strongest city walls of the Middle Ages, were a triple line from the outside in: a **wide moat** (about 20 m wide and up to 7 m
+  deep), an **outer wall** with a walk, a **terrace**, and a much **taller inner wall** with nearly a hundred towers. Each line rose above the one in front of it.
+* **Gates** were the weak point, so they got the most work. Flanking towers, a **bent entrance**, a heavy door and one or two **portcullises**, **murder holes** in the passage roof,
+  and **machicolations** along the parapets for dropping stones and hot liquids on anyone at the foot of the wall.
+* From general history (not checked in this research round): Carcassonne has a double curtain with the **lists** (a killing ground) between the two walls; Malbork is three
+  castles in a row (outer, middle and high castle), each to be taken in turn; Caerphilly used **artificial lakes**.
+
+**The layout, from the outside in** (built only from pieces the game already has: stone walls of the top tier with ramparts, crossbowmen, guns and hoarding; towers with crossbows
+and guns; gates; drawbridges; moats; the Castle compound; the keep):
+
+| Ring | Radius (about) | What stands there | Model |
+|---|---|---|---|
+| Approach | 260–400 | cleared ground, one road up a slope (no cover for siege camps close in), the fortified bridge on the river | glacis |
+| 1. Outer moat and town wall | 250 | a wide wet moat fed by the river; a stone wall at full tier with a tower every ~40 units; three gatehouses, each with a barbican, drawbridge and bent entrance | Theodosian moat and outer wall |
+| The lists | 220–250 | open ground between the walls: attackers who get over the first wall are under fire from both | Carcassonne |
+| 2. Inner town wall | 215 | taller, ramparts, crossbowmen and guns on every piece, hoarding; behind it the royal town (houses, markets, cathedral, barracks: real buildings that can burn) | Theodosian inner wall |
+| 3. The castle | 90 | on a raised hill (earthworks raise it ~12, so every defender has the high ground, 5.2 item 1); a **dry neck ditch** where the hill meets the town; a **shield wall** facing the town gate; a concentric castle: a lower outer curtain and a higher inner curtain with round towers; a twin-towered gatehouse with two portcullises and murder holes | Krak, Beaumaris |
+| 4. The citadel | 30 | the keep (a tall Bergfried): the last refuge and the win condition | Bergfried |
+| Water gate | | a harbour on the river behind the castle with its own chained water gate | |
+
+The fight must stay playable: the battle has a cap of 300 soldiers a side today (lib.rs `begin_battle`). Most of the Crown's defenders sit on walls and in towers, which the battle
+already handles. A field garrison above the cap comes out in **waves** from the barracks of each ring, and an assault is fought **ring by ring** (each ring a battle of its own,
+the rings behind it waiting). That needs work in battle.rs, measured with the existing perf bench before anything else.
+
+Sources for the castle layout: [Concentric castle (Wikipedia)](https://en.wikipedia.org/wiki/Concentric_castle), [Krak des Chevaliers (Wikipedia)](https://www.wikipedia.com/wiki/Hisn_al-Akrad),
+[Linear castle (Wikipedia)](https://en.wikipedia.org/wiki/Linear_castle), [Concentric castles (Castles and Manor Houses)](https://castlesandmanorhouses.com/types_05_concentric.htm),
+[Theodosian Walls (World History Encyclopedia)](https://worldhistory.org/Theodosian_Walls/), [The Theodosian Walls (The Byzantine Legacy)](https://www.thebyzantinelegacy.com/theodosian-walls),
+[Triple walls of Constantinople (War History Online)](https://www.warhistoryonline.com/history/development-awe-inspiring-triple-walls-constantinople.html),
+[Van Millingen, *Byzantine Constantinople* (Project Gutenberg)](https://www.gutenberg.org/ebooks/61475), [Murder hole (Wikipedia)](https://EN.wikipedia.com/wiki/Murder_hole),
+[Machicolation (Designing Buildings)](https://www.designingbuildings.co.uk/wiki/Machicolation), [How to defend a medieval castle (History UK)](https://www.history.co.uk/articles/how-to-defend-a-medieval-castle),
+[The gatehouse (PBS NOVA)](https://www.pbs.org/wgbh/nova/lostempires/trebuchet/gatehouse.html).
+
+#### 3.4.8 Multiplayer
+
+* Every page simulates the Crown locally from the world name, as it does the PvE villages, so every player has it from the start.
+* Its **relationship with each village** (opinion, demands, tribute owed, honour) lives in that village's own `World` and changes only through that village's own signed
+  commands (paying, answering, sending carts, attacking). So every peer sees the same Crown attitude towards each player.
+* Its **physical state** (damage, garrison, stores) is shared only once it can be made a function of every player's signed commands that touch it (attacks and trades, ordered
+  by tick and player key). Until then (first version) each player besieges their own copy, and "taking the crown" is single-player only. Because it repairs fast, two copies
+  rarely look different for long.
 
 ### 3.5 Homage between players (and computer villages)
 
@@ -310,7 +431,9 @@ Each phase is playable on its own and ends with tests (core unit tests in a new 
 | Phase | What | Why first | Size |
 |---|---|---|---|
 | **1. Opinion and honour** | 3.2: modifiers with reasons, honour, the breakdown in the UI; defiance (`JK_DEFY`) before war, "war without defiance" penalty; third parties react | Everything else writes into opinion and honour | M |
-| **2. The Crown** | 3.3–3.4: titles granted by the Crown, summons with service or scutage, aids, the royal progress, Crown opinion; new choice kinds | Gives a single player the whole loop of obligation | M |
+| **2a. The Crown, without the map** | 3.3, 3.4.2–3.4.4: titles granted by the Crown, tribute, summons with service or scutage, aids, the royal progress, Crown opinion, trade by cart with rule-based answers (the Crown is off the map edge at first) | Gives a single player the whole loop of obligation | M |
+| **2b. The Royal March** | 3.4.6–3.4.7: the map extended to the east, the land bridge, the royal city and castle laid out ring by ring; the Crown becomes a place carts and armies travel to | The overlord must be a place you can see | L |
+| **2c. Siege of the Crown** | 3.4.5: fast repairs, the siege camp rule, the royal reserve, ring-by-ring assault and waves above the battle cap, ransom or take the crown; the punitive army | The hardest fight in the game; needs battle work and perf checks | L |
 | **3. The manor** | 3.8: villeins and free tenants, demesne, dues, custom, grievances, manor court, flight, post-plague commutation, peasants' revolt | Deepens the city builder; independent of multiplayer | L |
 | **4. Homage between villages** | 3.5: bonds in both worlds, summons as guests, scutage caravans, aids, protection, arbitration, felony and forfeiture; AI vassals and lieges (3.10) | Needs phases 1–2; builds on docs/ALLIES.md stage 1 | L |
 | **5. Fiefs and knights** | 3.7: manor sites, manor house / tower house, enfeoffing knights, granting fiefs | Bergfried-style region play; needs phase 4 for grants to players | M |
@@ -356,6 +479,15 @@ the noble's visit with a feast. Bergfried has nothing on economy, trade, multipl
 
 ### 5.2 Upgrades worth taking (best value first)
 
+0. **Building that feels natural and fast** (the owner's main point about Bergfried). Bergfried's line tool shows the **connected outline of the building** while you draw, not a box
+   per piece, and the same goes for stairs and towers in free building. **Done for the wall pen** (December 2026): walls and fences show a see-through run joined piece to piece,
+   as tall and thick as what will stand and stepping with the ground; moats and rivers show the band they cut; green can be laid, red cannot (web/src/render/pen.ts). Still to do,
+   in this order:
+   * towers and gates dropped onto a wall run **snap onto it** and show the joined wall closing up to them (the gatehouse with flanking towers of item 7);
+   * stairs drawn on a wall show the stair itself while you drag along the wall (the wall designer's stairs brush, with a ghost of each flight);
+   * houses, farms and gardens drawn with the pen show their real footprints (ghost models) instead of posts;
+   * placement answers at once: the preview is checked against the same rules as the build, so no stroke that looked green fails on release.
+
 1. **High ground matters in battle.** Today only the wall walk gives height (battle.rs: `elev`, `WALL_HEIGHT_RANGE`); the natural ground does not. Add: archers and crossbowmen
    shooting downhill reach further (+range per unit of height difference, capped), soldiers fighting uphill deal less damage, and marching uphill is slower (the march already reads
    height for roads; members and battle movement do not). This makes a castle on a hill worth building, which is the whole point of a *Höhenburg*. Deterministic, cheap: one
@@ -392,7 +524,7 @@ the noble's visit with a feast. Bergfried has nothing on economy, trade, multipl
 
 ## 6. Open questions for the owner
 
-1. Should the Crown be a hard power (it can punish with an army) or soft (only opinion, honour, grants)? The plan assumes soft, with a royal company as protection only.
+1. *(Answered: the Crown is a real kingdom far to the east that does not grow, demands and trades, can punish with an army and can be defeated, with difficulty.)* How large should the garrison be in practice, once the battle work in 2c is measured?
 2. Licence to crenellate: in or out? It is historically nice but may feel like a chore.
 3. Villeins as a share (simple) or as named villagers with a status (richer, more work in the villager view)? The plan assumes a share.
 4. Claiming the crown (phase 8): wanted at all?
