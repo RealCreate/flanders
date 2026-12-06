@@ -66,6 +66,11 @@ let t = 0; const now = () => t;
   for (const amount of [0, MAX_CROWN_CART + 1, 1.5, '20', undefined]) assert.match(g.check('crown_trade', { resource: 'grain', amount }).error, /cart to the Crown carries/);
   assert.match(g.check('crown_trade', { amount: 5 }).error, /resource key/);
   assert.match(g.check('buy_licence', {}).error, /confirm/); assert.equal(g.check('buy_licence', { confirm: true }), null);
+  // the war with the Crown: the siege is read freely, an army against it is fenced like an attack
+  assert.equal(g.check('crown_siege'), null);
+  assert.match(g.check('attack_crown', { army_id: 1, confirm_attack: true }).error, /switched off/, 'rebellion is off unless the human allows attacks');
+  const rebel = new Guard({ allowAttack: true, gapMs: 0 }, now);
+  assert.match(rebel.check('attack_crown', { army_id: 1 }).error, /confirm_attack/); assert.equal(rebel.check('attack_crown', { army_id: 1, confirm_attack: true }), null);
 }
 // a pause stops everything, and the session budget caps the total
 {

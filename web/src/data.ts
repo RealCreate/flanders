@@ -115,7 +115,7 @@ export const CHOICES: { title: string; story: string; options: string[] }[] = [
   { title: 'The royal progress', story: 'The king and his court are travelling the realm and will lodge with you. A plaza or a keep and full stores make a feast he remembers; anything less, a poor one.', options: ['Lodge the court (what the stores can give)', 'Turn the king away (a grave slight, honour -10)'] },
 ];
 /** The Crown's opinion reasons, by the core's OP_* number (feudal.rs, crown.rs): names for the Crown card and the agent. */
-export const CROWN_REASONS: Record<number, string> = { 0: 'Old feelings and other dealings', 1: 'Gifts and envoys', 2: 'Honest trade', 9: 'At war', 10: 'Your honour', 11: 'Your fealty as a tenant-in-chief', 12: 'Tribute paid on time', 13: 'Tribute overdue', 14: 'Summons answered', 15: 'Summons refused', 16: 'Aid paid', 17: 'Aid refused', 18: 'The royal feast', 19: 'Turned the king away', 20: 'Licence bought', 21: 'Crown suspicion: stone works without a licence' };
+export const CROWN_REASONS: Record<number, string> = { 0: 'Old feelings and other dealings', 1: 'Gifts and envoys', 2: 'Honest trade', 9: 'At war', 10: 'Your honour', 11: 'Your fealty as a tenant-in-chief', 12: 'Tribute paid on time', 13: 'Tribute overdue', 14: 'Summons answered', 15: 'Summons refused', 16: 'Aid paid', 17: 'Aid refused', 18: 'The royal feast', 19: 'Turned the king away', 20: 'Licence bought', 21: 'Crown suspicion: stone works without a licence', 22: 'Rebellion: you besieged the royal city' };
 /** Why the Crown sent a cart back (crown.rs RF_*). */
 export const CROWN_REFUSALS = ['', 'the Crown deals with you no more (its opinion is -50 or worse)', 'you are at war with the Crown', 'your tribute is more than ten days overdue', 'the Crown does not want that good today', 'it is over the Crown\'s quota for today', 'the price asked was too high', 'nothing was owed', 'the goods were not worth the licence', 'you hold the licence already'];
 /** What a cart to the Crown wants in return (`crown` op y): the licence to crenellate. */
@@ -215,6 +215,17 @@ function crownEventText(a: number, b: number): { text: string; tone: 'good' | 'b
     case 11: return { text: 'Your gift reached the Crown.', tone: 'good' };
     case 12: return { text: 'The Crown has heard of stone walls built without its licence: its suspicion grows every day they stand. Buy a licence at the town hall.', tone: 'bad' };
     case 13: return { text: `Your renown is enough for ${b === 1 ? 'a barony' : b === 2 ? 'a county' : 'a duchy'}, but the Crown does not think well enough of you yet (it wants 20).`, tone: 'info' };
+    // the war with the Crown (siege_crown.rs)
+    case 14: return { text: `The Crown has lost patience: a punitive army of ${b} men marches on your village from the royal city. Pay what is owed and a fine before it arrives to turn it back.`, tone: 'bad' };
+    case 15: return { text: 'The royal punitive army has reached your village and attacks!', tone: 'bad' };
+    case 16: return { text: `You paid the Crown its due and a fine (${b} coin): the punitive army turns back.`, tone: 'good' };
+    case 17: return b ? { text: 'Your army goes against the royal city. You defied the king first: this is war, not felony.', tone: 'bad' } : { text: 'Your army goes against the royal city without a defiance: a felony. Your honour suffers and the king will not forget.', tone: 'bad' };
+    case 18: return { text: 'Your siege of the royal city has failed. The king is furious: his punitive army marches on you.', tone: 'bad' };
+    case 19: return { text: `The king pays a ransom of ${b} coin and more for his freedom. The Crown is restored and asks nothing of you for a year.`, tone: 'good' };
+    case 20: return { text: 'You have taken the crown! Your village rules the realm, and the royal city pays you its income.', tone: 'good' };
+    case 21: return { text: `The royal city pays its king ${b} coin and its goods.`, tone: 'good' };
+    case 22: return { text: `The punitive army plundered ${b} coin and goods for the Crown and marches home.`, tone: 'bad' };
+    case 23: return { text: b >= 7 ? 'The keep has fallen: the king is your prisoner!' : `A ring of the royal city has fallen. Next: ${['the outer bridge wall', 'the inner bridge wall', 'the bridge-head fort', 'the outer wall', 'the inner wall', 'the castle', 'the keep'][b] ?? 'the keep'}.`, tone: 'good' };
     default: return { text: 'News from the Crown.', tone: 'info' };
   }
 }

@@ -18,13 +18,16 @@ test('hearing of a war or a defiance: only those two kinds, a village, and a law
   assert.ok(ok({ op: 'heard', kind: 5, idx: 9, x: 1 })); assert.ok(ok({ op: 'heard', kind: 7, idx: -4 }));
   for (const bad of [{ kind: 3, idx: 9 }, { kind: 8, idx: 9 }, { kind: 5, idx: 0 }, { kind: 5 }, { idx: 9 }, { kind: 5, idx: 9, x: 2 }, { kind: 5, idx: 9, x: 0.5 }]) assert.equal(ok({ op: 'heard', ...bad }), null, JSON.stringify(bad));
 });
-test('the Crown: a cart of a known good (or a gift) with a sane amount, what is wanted, a price and an escort; or the licence', () => {
+test('the Crown: a cart of a known good (or a gift) with a sane amount, what is wanted, a price and an escort; or the licence; an army against it, the siege\'s end, the punitive army turned back', () => {
   assert.ok(ok({ op: 'crown', kind: 1, idx: 0, x: 20, y: 8 }), 'wood sold for coin');
   assert.ok(ok({ op: 'crown', kind: 1, idx: 8, x: 100, y: 10, rot: 150, ax: 2 }), 'grain bought with coin, at most 1.5 a unit, two spearmen escort');
   assert.ok(ok({ op: 'crown', kind: 1, idx: 2, x: 500, y: 200 }), 'stone traded for the licence');
   assert.ok(ok({ op: 'crown', kind: 1, idx: 64 + 6, x: 40, y: 8 }), 'a gift of iron');
   assert.ok(ok({ op: 'crown', kind: 2 }), 'the licence bought');
-  for (const bad of [{ kind: 3 }, {}, { kind: 1, idx: 17, x: 5, y: 8 }, { kind: 1, idx: 128, x: 5, y: 8 }, { kind: 1, idx: 81, x: 5, y: 8 }, { kind: 1, idx: 0, x: 0, y: 8 }, { kind: 1, idx: 0, x: 501, y: 8 }, { kind: 1, idx: 0, x: 5 }, { kind: 1, idx: 0, x: 5, y: 17 }, { kind: 1, idx: 0, x: 5, y: 199 }, { kind: 1, idx: 0, x: 5, y: 8, rot: -1 }, { kind: 1, idx: 0, x: 5, y: 8, rot: 100_001 }, { kind: 1, idx: 0, x: 5, y: 8, ax: -1 }, { kind: 1, idx: 0, x: 5, y: 8, ax: 1.5 }, { kind: 1, idx: 0, x: 2.5, y: 8 }])
+  assert.ok(ok({ op: 'crown', kind: 3, idx: 4 }), 'field army 4 goes against the royal city');
+  for (const x of [0, 1, 2]) assert.ok(ok({ op: 'crown', kind: 4, x }), 'the siege ended: lost, a ransom, the crown');
+  assert.ok(ok({ op: 'crown', kind: 5 }), 'the punitive army turned back');
+  for (const bad of [{ kind: 3 }, { kind: 3, idx: 0 }, { kind: 3, idx: -2 }, { kind: 3, idx: 1.5 }, { kind: 4 }, { kind: 4, x: 3 }, { kind: 4, x: -1 }, { kind: 4, x: 0.5 }, { kind: 6 }, { kind: 0 }, {}, { kind: 1, idx: 17, x: 5, y: 8 }, { kind: 1, idx: 128, x: 5, y: 8 }, { kind: 1, idx: 81, x: 5, y: 8 }, { kind: 1, idx: 0, x: 0, y: 8 }, { kind: 1, idx: 0, x: 501, y: 8 }, { kind: 1, idx: 0, x: 5 }, { kind: 1, idx: 0, x: 5, y: 17 }, { kind: 1, idx: 0, x: 5, y: 199 }, { kind: 1, idx: 0, x: 5, y: 8, rot: -1 }, { kind: 1, idx: 0, x: 5, y: 8, rot: 100_001 }, { kind: 1, idx: 0, x: 5, y: 8, ax: -1 }, { kind: 1, idx: 0, x: 5, y: 8, ax: 1.5 }, { kind: 1, idx: 0, x: 2.5, y: 8 }])
     assert.equal(ok({ op: 'crown', ...bad }), null, JSON.stringify(bad));
 });
 test('ground paint: a known ground, a disc or a rectangle in range, a whole turn', () => {

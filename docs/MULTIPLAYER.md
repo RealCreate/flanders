@@ -51,7 +51,14 @@ Every player has one history: their own signed commands, numbered `n = 0, 1, 2, 
 * The hello carries `b`, the time the sender's build was made. If another player's build is newer (higher `SYNC_PROTOCOL`, or the same protocol with different rules and a later `b`: `isNewerBuild`), the page updates
   itself the same way. A player on an older build is told that they have been asked to update; they get the same message from us and reload.
 * A reload that did not bring anything new (a host cache) is not repeated for the same version for ten minutes (`mayReload`), so nobody gets stuck in a loop. Development builds have no id and never update.
-* `SYNC_PROTOCOL` is **7** since phase 2a of the feudal realm, the Crown without the map (`docs/FEUDAL-PLAN.md`, December 2026): a village deals with the Crown through its own
+* `SYNC_PROTOCOL` is **8** since phase 2c of the feudal realm, the siege of the Crown (`docs/FEUDAL-PLAN.md`, "Phase 2c as built"): the `crown` command gained `kind` 3 (field
+  army `idx` goes in against the royal city; on every copy it leaves the field as the contingent -2, like an attack), `kind` 4 (the siege ended: `x` 0 lost, 1 a ransom, 2 the
+  crown) and `kind` 5 (the punitive army paid off), which builds of 7 refuse; the survivors come home with the existing `return` (`tag` -2). The rules revision is 13. **The royal
+  city is local to every page**: each player besieges their own copy of it (its damage, garrison, waves and reserve are not shared, and nobody else sees the assault), while the
+  village's side of the war (the soldiers who went and came back, the war and honour, the outcome, the punitive army and its raid) lives in the village's own world and is replayed
+  by every peer from its signed commands. Taking the crown is single player only for now (in multiplayer a fallen keep always means a ransom), because one player's crown would
+  have to be the same city on every page. Builds 7 and 8 see "different game version" and the older one is asked to reload.
+* `SYNC_PROTOCOL` was **7** from phase 2a of the feudal realm, the Crown without the map (`docs/FEUDAL-PLAN.md`, December 2026): a village deals with the Crown through its own
   `crown` command (`kind` 1 a cart to the Crown: `idx` the goods, gift flag 64 allowed, `x` the amount, `y` what is wanted: a good or 200 for the licence, `rot` the price asked a unit
   in hundredths of a coin, `ax` the escort; `kind` 2 buy the licence to crenellate), which older builds refuse; the Crown's demands are answered with the existing `choose`. The rules
   revision is 11. Everything the Crown does lives in the village's own world (it is not a player and sends no commands). Builds 6 and 7 see "different game version" and the older one

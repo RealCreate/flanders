@@ -1,6 +1,6 @@
 # A feudal realm: diplomacy, relationships and the manor (plan)
 
-Status: **plan; phase 1 (opinion and honour, defiance), phase 2a (the Crown without the map) and phase 2b (the Royal March) built** (December 2026, see "Phase 1 as built" under 3.2 and "Phase 2a as built" and "Phase 2b as built" under 3.4). Revised the same day: the Crown is now a giant kingdom on its own land far to the east (3.4). It replaces the flat "relation number plus three treaties" with the web of personal bonds that held medieval society together, and adds
+Status: **plan; phase 1 (opinion and honour, defiance), phase 2a (the Crown without the map), phase 2b (the Royal March) and phase 2c (the siege of the Crown) built** (December 2026, see "Phase 1 as built" under 3.2 and "Phase 2a as built", "Phase 2b as built" and "Phase 2c as built" under 3.4). Revised the same day: the Crown is now a giant kingdom on its own land far to the east (3.4). It replaces the flat "relation number plus three treaties" with the web of personal bonds that held medieval society together, and adds
 the people inside the village to it (lords and villeins, custom and the manor court). The last part looks at *Bergfried* (Quid Pro Games, announced June 2026) and lists what in its
 castle building and terrain is worth taking over.
 
@@ -341,6 +341,66 @@ worked out the same on every peer from the village's own history:
     journey that tells them: they may accept or **defy**, 3.5). The royal city stays as it is, repairs itself and pays its daily income to the new king.
 * **Losing**: armies that break against it come home with what is left; Crown opinion -60 and a punitive army are certain.
 
+**Phase 2c as built (December 2026): the siege of the Crown.** The rules are in `crates/game-core/src/siege_crown.rs` (tests in `siege_crown_tests.rs`, fuzzing in
+`tests/hostile_input.rs`); `RULES_REVISION` 13, `SYNC_PROTOCOL` 8 (the `crown` op has new kinds that builds of 7 refuse); snapshot layout L (a block after K with the war
+with the Crown, the royal city's siege and the weight of each battle unit; layout K saves load with no war and hash as before).
+
+* **Where it is fought.** The royal city's own world (`World.new_royal_city`, local on every page) now carries a `RoyalSiege` (hashed, layout L) and is stepped with the
+  village (`royal_watch` then `royal_step` every tick; its `royal_tick` runs only the battle, the drawbridges, the next wave and the quiet-time repairs, never the economy).
+  An army goes in like an attack on a village whose owner is away: it marches to the ring in front (`royal_front`), and when it stops there the village's own world records
+  only what an attack records: its soldiers leave as the contingent `SIEGE_TAG` (-2) (`crown_assault`, the `crown` op kind 3, which also starts the war: `war_begins(CROWN)`,
+  honour -25 without a defiance, the Crown's opinion -80 or worse, unless a war with it is already under way), the survivors come home with the usual `return` (tag -2,
+  no loot), and the end of the siege is `crown` kind 4 (0 lost, 1 ransom, 2 the crown). Paying off the punitive army is kind 5.
+* **Seven stages, ring by ring**: the outer bridge wall, the inner bridge wall, the bridge-head fort, the outer wall, the inner wall, the castle, the keep (each with an
+  anchor: its gate and the way out of it, captured when the city is laid out). Each is a battle of its own; the stages behind are numbers (`STAGE_GARRISON` = 160, 200,
+  200, 520, 440, 360, 280: 2160 men). The attackers form up `FRONT` units out from the stage's gate (60, 60, 26, 62, 20, 34, 36); the stage's own posts are manned from
+  its garrison (archers on its towers, three a tower, and a crossbowman on each stone wall piece, nearest the front first, at most `POSTS_MAX` 36, one man each as on any
+  village's walls); only the stage's batteries fire, the six nearest the front (`ROYAL_BATTERIES`: with a gun on every piece of the city a 300-man army was wiped out by
+  the walls alone). When the stage's last man is down and its garrison is spent the stage falls (`CR_STAGE` event) and the survivors go straight on to the next stage's
+  front; after the keep the king is **captive** and the city waits for the victor's choice (`royal_resolve`). An assault ends when the attackers are all down or gone,
+  after `ROYAL_BATTLE_SECS` (600 s) at one stage, or when nobody has fallen, fled or lost a building for `STALL_SECS` (60 s: only engines left, or posts nobody can reach).
+* **Weighted soldiers**: `Unit::weight` (not serialised with the unit: the layout-L block carries the weights, only when one is above 1). A body of weight w has w times
+  the hit points and damage (`unit_stat`), counts as w men in the dead, the fled, the report and the reserve (`Unit::men`); `battle_weights` and `battle_men` tell the page.
+  Only the Crown's soldiers are weighted: `ROYAL_WEIGHT` 4 in the waves and the punitive army. The posts are one man each.
+* **Waves**: at most `FIELD_BODIES` (250) royal bodies on the field (1000 men). When fewer than `WAVE_AT` (90) are left a new wave of up to 250 marches out of the stage's
+  gate in a column of six and forms up in front of it (men-at-arms, spearmen, archers and knights in a fixed pattern). So a ring of 520 men is two waves, and no fight ever
+  has more than 250 royal bodies.
+* **Repairs and the reserve** (all in ticks of the royal world, from the battle and the camp only): `touched` is the last tick a fight or a siege camp touched the city.
+  After `CROWN_QUIET` (90 ticks, 3 minutes) of quiet: every `MEND_EVERY` (30 ticks, a minute) each damaged piece gets `CROWN_MEND` (10%) of its hit points back and
+  `GARRISON_REFILL` (20) men go from the reserve to the garrisons (the stage in front first); every `REBUILD_EVERY` (30) ticks the first ruin that can be rebuilt is (the
+  Crown's stores are topped up to pay for it); every `RETAKE_EVERY` (120 ticks, 4 minutes) the Crown takes back a fallen stage. A breach of ten pieces closes in about ten
+  minutes. The reserve (`RESERVE_CAP` 2000, full at the start) refills `RESERVE_REFILL` (40) men a day, half that while one of the attacker's armies stands within
+  `ROAD_REACH` (40) of the king's road. A **siege camp** is an army of the attacker within `CAMP_REACH` (160) of the ring in front: while one stands nothing is repaired or
+  refilled. The page tells the royal world both each tick (`royal_watch(camp, road)`), from its own field armies.
+* **Winning**: `crown_siege_end(1)` (ransom): `RANSOM` = 3000 coin, 2000 grain, 600 iron, 800 stone, 200 tools, by cart (`crown.returns`, 500 a cart); the Crown restored
+  (nothing owed, punitive army called off, every reason of its opinion dropped and the old feeling set so the opinion is 0), no demands, tribute or progress for
+  `RANSOM_PAUSE_DAYS` (40, a year). `crown_siege_end(2)` (single player only, see below): `crown_siege.king`; the title Duke if lower; the licence; the Crown makes no
+  demands any more and pays `ROYAL_INCOME` every day (120 coin, 150 grain, 20 iron, 40 stone); the royal world is the king's (`royal_set_king`, again after a reload) and no
+  target. **Losing** (`crown_siege_end(0)`): the reason `OP_REBELLION` -60 for 120 days and the punitive army sets out. The page counts a siege lost when an assault ends with
+  the Crown holding and no army of ours camps before the ring or marches on it, or when a siege is open with neither for a minute.
+* **The punitive army** (in the village's world, `crown_siege.punitive`, hashed): a refusal while the Crown's opinion is below -50 is a warning; the next sends it (and a lost
+  siege sends it at once). Its strength is `bandit_force(0.5)` x 1.5 (`PUNITIVE_X100`) in men, as weighted soldiers (men / 4, at least 3 spearmen and 2 archers), with a
+  catapult and a ram per title step from Count up; it sets out from the royal city and takes `crown_ticks()` to arrive (the travellers draw it on the king's road, `JK.PUNITIVE`);
+  it attacks like a raid (`begin_battle` from the head of the king's road, tag `CROWN`), its soldiers weighted and equipped (`EQUIP_MASK`), and its plunder is at most what
+  is owed or a season's tribute (at least 40 coin), which pays what is owed. While it is on the road, paying what is owed (or the season's tribute) plus a fine
+  (`PUNITIVE_FINE` 60/120/200/300 coin by title) turns it back. No dice: a raid's own rolls are its only randomness.
+* **Balance (measured, seed 7, `explore_assault`)**: an army of 300 (100 spearmen, 60 archers, 80 swordsmen, 40 knights, 10 catapults, 10 rams) without studies loses at
+  the outer bridge wall (kills 136 of its 160); with the armoury's studies it takes the outer bridge wall and breaks on the inner one (171 royal men down). The Crown's
+  soldiers have padded armour, spear drill, masonry and drill manuals (`ROYAL_TECH`), not every study. Taking the city therefore needs a dozen such assaults kept up with a
+  siege camp between them (or the garrisons refill), about what the plan asked for: defeatable, but quite hard.
+* **Performance** (`bench_royal_wave`, ignored: a full wave of 250 weighted bodies, 937 men, against 293 attackers at the outer bridge wall, release build): 10.8 ms a tick
+  on average, worst tick 18 ms; `bench_battle_walls` (manned) on the same machine 9.9 ms a tick, so the royal fight costs about 1.1 times the worst village fight. The
+  royal city's `after_change` skips the moat water (141 ms on its 330 pieces) unless a moat piece came or went, and its roads during a fight.
+* **The page** (`main.ts`): the Crown card has a "War with the Crown" part (the punitive army and the button that pays it off; the ring in front with its garrison, the
+  waves, the reserve, repairing / under siege / under assault; "March on the royal city" for the selected armies, behind a warning that spells out the felony and the
+  cost); the battle banner counts men (`battle_men`) and names the ring; weighted bodies close to the camera bring a comrade, far from it every other one is drawn
+  (`render/army.ts`); the royal city is saved with the village (IndexedDB, only when it is not as built). Agent tools `crown_siege` and `attack_crown` (fenced like an attack:
+  `allow_attack=1` and `confirm_attack`), mirrored in `mcp/`.
+* **Departures from the plan**: the bridge walls are fought before the fort; stages fall back one at a time in quiet (not all at once); "take the crown" does not yet make
+  other villages hold from the victor (there is no homage between villages until phase 4), and is single player only: in multiplayer each player besieges their own copy of
+  the city and only a ransom can be taken (docs/MULTIPLAYER.md). Losing does not keep a lost siege's gains: they are lost to the repairs. Battle orders are not offered in the
+  royal city (the assault goes in ring by ring).
+
 #### 3.4.6 Where it is: making the map bigger on one side
 
 The map is the square [-1200, 1200] on both axes (`terrain::HALF`). Villages sit on the inner land (a rounded square of 70% of that), and the outer ring is coast and sea. There
@@ -563,7 +623,7 @@ Each phase is playable on its own and ends with tests (core unit tests in a new 
 | **1. Opinion and honour** | 3.2: modifiers with reasons, honour, the breakdown in the UI; defiance (`JK_DEFY`) before war, "war without defiance" penalty; third parties react | Everything else writes into opinion and honour | M |
 | **2a. The Crown, without the map** (built, see "Phase 2a as built") | 3.3, 3.4.2–3.4.4: titles granted by the Crown, tribute, summons with service or scutage, aids, the royal progress, Crown opinion, trade by cart with rule-based answers (the Crown is off the map edge at first) | Gives a single player the whole loop of obligation | M |
 | **2b. The Royal March** (built, see "Phase 2b as built") | 3.4.6–3.4.7: the map extended to the east, the land bridge, the royal city and castle laid out ring by ring; the Crown becomes a place carts and armies travel to | The overlord must be a place you can see | L |
-| **2c. Siege of the Crown** | 3.4.5: fast repairs, the siege camp rule, the royal reserve, ring-by-ring assault and waves above the battle cap, ransom or take the crown; the punitive army | The hardest fight in the game; needs battle work and perf checks | L |
+| **2c. Siege of the Crown** (built, see "Phase 2c as built") | 3.4.5: fast repairs, the siege camp rule, the royal reserve, ring-by-ring assault and waves above the battle cap, ransom or take the crown; the punitive army | The hardest fight in the game; needs battle work and perf checks | L |
 | **3. The manor** | 3.8: villeins and free tenants, demesne, dues, custom, grievances, manor court, flight, post-plague commutation, peasants' revolt | Deepens the city builder; independent of multiplayer | L |
 | **4. Homage between villages** | 3.5: bonds in both worlds, summons as guests, scutage caravans, aids, protection, arbitration, felony and forfeiture; AI vassals and lieges (3.10) | Needs phases 1–2; builds on docs/ALLIES.md stage 1 | L |
 | **5. Fiefs and knights** | 3.7: manor sites, manor house / tower house, enfeoffing knights, granting fiefs | Bergfried-style region play; needs phase 4 for grants to players | M |

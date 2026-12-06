@@ -56,7 +56,8 @@ impl World {
     /// Put up a finished building of the royal city: no checks and no cost (the Crown laid it out); its tier, design options and hit points as given.
     /// A wall right across the land bridge at `at` (0 where it leaves the old land, 1 at the neck): a gatehouse where the king's road crosses the line, the wall
     /// running out on both sides to the water's edge, a tower at each shore and every `BARRIER_TOWER_EVERY` pieces (the first pair flanking the gate).
-    fn royal_barrier(&mut self, m: &terrain::royal_march::March, at: f32) {
+    /// Returns the gate and the way out of it towards the old land (a unit vector).
+    fn royal_barrier(&mut self, m: &terrain::royal_march::March, at: f32) -> [f32; 4] {
         let sp = &m.spine;
         let total: f32 = sp.windows(2).map(|p| (p[1].0 - p[0].0).hypot(p[1].1 - p[0].1)).sum();
         let (mut left, mut p) = (total * at, sp[0]);
@@ -78,6 +79,7 @@ impl World {
                 if i == n || i % BARRIER_TOWER_EVERY == 2 { self.royal_put(TOWER, x, y, 0, 3, TOWER_OPTS); } else { self.royal_put(WALL, x, y, 0, 3, WALL_OPTS); }
             }
         }
+        [g.0, g.1, -ux, -uy]
     }
 
     fn royal_put(&mut self, kind: u8, x: f32, y: f32, rot: u8, tier: u8, opts: u16) -> usize {
@@ -145,11 +147,11 @@ impl World {
         // the dry neck ditch where the hill faces the town's main (west) gate
         for k in 0..46 { let a = PI * 0.75 + k as f32 / 45.0 * PI * 0.5; w.royal_earthwork(LOWER, cx + a.cos() * 101.0, cy + a.sin() * 101.0, 9.0); }
         // the castle: outer curtain (lower, the top tier as a shield wall facing the west gate) and inner curtain, each gate between twin towers
-        w.royal_ring(R_CASTLE_OUT, N_CASTLE_OUT, &[CASTLE_GATE], 4, 2, WALL_OPTS, |a| if a.cos() < -0.85 { 3 } else { 2 });
+        let castle_gate = w.royal_ring(R_CASTLE_OUT, N_CASTLE_OUT, &[CASTLE_GATE], 4, 2, WALL_OPTS, |a| if a.cos() < -0.85 { 3 } else { 2 })[0];
         w.royal_ring(R_CASTLE_IN, N_CASTLE_IN, &[CASTLE_GATE], 4, 3, WALL_OPTS, |_| 3);
         // ring 2: the inner town wall; ring 1: the outer wall and its moat, a drawbridge before each gate
         let inner_gates = w.royal_ring(R_INNER, N_INNER, &INNER_GATES, 4, 3, WALL_OPTS, |_| 3);
-        w.royal_ring(R_OUTER, N_OUTER, &OUTER_GATES, 5, 3, WALL_OPTS, |_| 3);
+        let outer_gate = w.royal_ring(R_OUTER, N_OUTER, &OUTER_GATES, 5, 3, WALL_OPTS, |_| 3)[0];
         for k in 0..N_MOAT { let a = k as f32 * TAU / N_MOAT as f32; w.royal_put(MOAT, cx + a.cos() * R_MOAT, cy + a.sin() * R_MOAT, 7, 0, 0); }
         // the canal that feeds the moat from the river's bend to the north
         for k in 0..26 { let t = k as f32 / 25.0; w.royal_put(RIVER, cx + 10.0 - 10.0 * t, cy - 384.0 + (384.0 - R_MOAT - 4.0) * t, 0, 0, 0); }   // (stopping short of the river itself: the moat keeps its own level, brim-full)
@@ -172,7 +174,7 @@ impl World {
             w.royal_put(TOWER, d[0] - 6.0 - uy * s * 7.0, d[1] + ux * s * 7.0, 0, 2, TOWER_OPTS);
         }
         // the land bridge is held too: two walls across it from shore to shore, each with a gatehouse on the king's road and towers, so an army must pass a gate
-        for at in BRIDGE_LINES { w.royal_barrier(&m, at); }
+        let bridge_walls = BRIDGE_LINES.map(|at| w.royal_barrier(&m, at));
         // the king's road: from where it leaves the old land, over the bridge, to the drawbridge before the west gate; then on through the town to the castle
         let mut road = m.road.clone();
         road.pop();
@@ -183,6 +185,11 @@ impl World {
         w.after_change();
         w.stock = [5000; N_RES];
         w.population = 4000;
+        // the siege (siege_crown.rs): each stage's gate and the way out of it towards an army coming over the land bridge, the stages in the order it meets them
+        let out = |g: (f32, f32)| { let (dx, dy) = (g.0 - cx, g.1 - cy); let l = dx.hypot(dy).max(1e-3); [g.0, g.1, dx / l, dy / l] };
+        let anchors = [bridge_walls[0], bridge_walls[1], [fx, fy, -ux, -uy], out(outer_gate), out(inner_gates[0]), out(castle_gate), [cx, cy - 46.0, 1.0, 0.0]];
+        w.royal = Some(crate::siege_crown::RoyalSiege::new(anchors));
+        w.military_tech = siege_crown::ROYAL_TECH;   // (padded armour and spear drill, masonry and drill manuals: well-armed men, not the best of the realm)
         w
     }
 

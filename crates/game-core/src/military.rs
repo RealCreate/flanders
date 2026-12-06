@@ -146,7 +146,7 @@ pub fn bosses_json() -> String {
 #[derive(Clone, Copy)]
 pub struct Stat { pub hp: f32, pub dmg: f32, pub range: f32, pub speed: f32, pub cd: f32, pub armor: f32 }
 pub fn unit_stat(u: &Unit) -> Stat {
-    if u.boss == 0 { let d = &UNITS[u.kind as usize]; return Stat { hp: d.hp, dmg: d.dmg, range: d.range, speed: d.speed, cd: d.cd, armor: d.armor }; }
+    if u.boss == 0 { let d = &UNITS[u.kind as usize]; let w = if u.weight > 1 { u.weight as f32 } else { 1.0 }; return Stat { hp: d.hp * w, dmg: d.dmg * w, range: d.range, speed: d.speed, cd: d.cd, armor: d.armor }; }   // (a weighted royal soldier hits as hard as the men he stands for)
     let b = &BOSSES[(u.boss - 1) as usize];
     let (dm, sp) = if u.phase > 0 { (b.rage_dmg, b.rage_speed) } else { (1.0, 1.0) };
     Stat { hp: u.maxhp, dmg: b.dmg * dm, range: b.range, speed: b.speed * sp, cd: b.cd, armor: b.armor }
@@ -183,13 +183,18 @@ pub struct Unit {
     pub t1: f32,      // boss clock: seconds into the horn's cycle
     pub t2: f32,      // boss clock: seconds until the slam is ready
     #[serde(skip)] pub co: u16,   // the company it stands in (company.rs), 0 none: kept out of the world's bytes, it travels in its own part of the snapshot (`World::snapshot`)
+    #[serde(skip)] pub weight: u8,   // the men it stands for (a royal soldier: siege_crown.rs `ROYAL_WEIGHT`; 0 or 1 a single man): weight x hit points and damage, counted as that many men. Kept out of the world's bytes: snapshot layout L
 }
 
 impl Unit {
     /// A fresh soldier standing at (x, y), holding that spot. The caller adjusts the few fields that differ (post, charge, ...).
     pub fn new(side: u8, kind: u8, x: f32, y: f32, face: f32) -> Unit {
-        Unit { side, kind, x, y, hx: x, hy: y, hp: UNITS[kind as usize].hp, cd: if kind == 4 { 6.0 } else { 0.5 }, alive: true, from_army: false, charge: kind == 3, wading: false, anim: 0.0, climb: 0.0, spot: -1, pelev: 0.0, elev: 0.0, held: false, face, det: 0, soak: 0.0, escaped: false, maxhp: UNITS[kind as usize].hp, boss: 0, bname: 0, phase: 0, t1: 0.0, t2: 0.0, co: 0 }
+        Unit { side, kind, x, y, hx: x, hy: y, hp: UNITS[kind as usize].hp, cd: if kind == 4 { 6.0 } else { 0.5 }, alive: true, from_army: false, charge: kind == 3, wading: false, anim: 0.0, climb: 0.0, spot: -1, pelev: 0.0, elev: 0.0, held: false, face, det: 0, soak: 0.0, escaped: false, maxhp: UNITS[kind as usize].hp, boss: 0, bname: 0, phase: 0, t1: 0.0, t2: 0.0, co: 0, weight: 1 }
     }
+    /// The men this soldier stands for (1 but for the Crown's weighted soldiers).
+    #[inline] pub fn men(&self) -> u32 { self.weight.max(1) as u32 }
+    /// Make him stand for `w` men: `w` times the hit points (and, through `unit_stat`, the damage) of one.
+    pub fn set_weight(&mut self, w: u8) { let w = w.max(1); self.weight = w; self.maxhp = UNITS[self.kind as usize].hp * w as f32; self.hp = self.maxhp; }
 }
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]

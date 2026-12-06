@@ -24,7 +24,7 @@
 //!   its price x (1 + opinion / 200)). Refused goods and the payment come back on a return cart.
 //! * **Licence to crenellate**: stone walls above tier 1, stone towers and the keep want one. Bought for coin (cheaper with opinion), traded for with a cart of
 //!   goods the Crown buys today, or granted with a title. Building without one is allowed; while such works stand unlicensed the Crown's opinion falls 2 a day.
-//! * **Punishment** is only a hook in 2a: refusing a demand while the Crown's opinion is below -50 records a warning (the punitive army is phase 2c).
+//! * **Punishment**: refusing a demand while the Crown's opinion is below -50 records a warning; the next refusal sends the royal punitive army (siege_crown.rs).
 use super::*;
 
 /// The Crown's tag in opinions, caravans and contingents away.
@@ -89,7 +89,7 @@ pub const CR_SOLD: i32 = 6;         // the Crown took the goods: b = what comes 
 pub const CR_HOME: i32 = 7;         // a cart back from the Crown: b = amount * 32 + resource
 pub const CR_SERVICE_HOME: i32 = 8; // soldiers back from the Crown's campaign: b = soldiers
 pub const CR_LICENCE: i32 = 9;      // a licence to crenellate: b = 0 bought, 1 granted with a title, 2 traded for
-pub const CR_WARNING: i32 = 10;     // the Crown warns a village that defies it below -50 (the punitive army is phase 2c)
+pub const CR_WARNING: i32 = 10;     // the Crown warns a village that defies it below -50 (the next refusal sends the punitive army: siege_crown.rs)
 pub const CR_GIFT: i32 = 11;        // a gift reached the Crown
 pub const CR_SUSPICION: i32 = 12;   // unlicensed works first noticed
 pub const CR_TITLE: i32 = 13;       // a title is due but the Crown's opinion is too low: b = the title waiting
@@ -187,10 +187,8 @@ impl World {
     /// What lodging the royal progress costs now.
     pub(crate) fn progress_cost(&self) -> Vec<i32> { let m = 2 + self.realm.title.min(3) as i32; PROGRESS.iter().flat_map(|&(r, n)| [r as i32, n * m / 2]).collect() }
     /// A refusal while the Crown's opinion is below `EMBARGO`: a warning (the punitive army of phase 2c starts from here).
-    fn crown_warn_if_hostile(&mut self) {
-        if self.crown_opinion() < EMBARGO { self.crown.warnings = self.crown.warnings.saturating_add(1); self.push_event(EV_CROWN, CR_WARNING, self.crown.warnings as i32); }
-        // TODO(phase 2c): the first warning is the only one; the next refusal sends the royal punitive army (docs/FEUDAL-PLAN.md 3.4.2 "Punishment").
-    }
+    /// Since phase 2c the first refusal is a warning and the next sends the royal punitive army (siege_crown.rs `crown_punish_refusal`).
+    fn crown_warn_if_hostile(&mut self) { self.crown_punish_refusal(); }
     fn honour_up(&mut self, n: i32) { self.honour = (self.honour + n).min(100); }
     fn honour_down(&mut self, n: i32) { self.honour = (self.honour - n).max(0); }
 
@@ -220,6 +218,8 @@ impl World {
     /// The Crown's day: tribute demanded and counted overdue, suspicion, soldiers home from service, demands rolled and put to the player.
     pub(crate) fn crown_day(&mut self) {
         let now = self.tick; let day = now / DAY; if day == 0 { return; }
+        // a king pays himself the royal city's income; a ransomed Crown keeps quiet for a year (siege_crown.rs)
+        if self.crown_war_day() { self.crown_service_home(); return; }
         // tribute: every season
         if day % SEASON_DAYS == 0 {
             let t = self.tribute_due_now();

@@ -460,10 +460,11 @@ impl World {
     /// Its time comes from the battle clock and the building's place (no state to keep: replays and snapshots agree), and nothing fires while the attackers deploy.
     pub(crate) fn batteries_fire(&mut self, b: &mut Battle, dt: f32, deploying: bool, shots: &mut Vec<[f32; 7]>) {
         if deploying { return; }
-        let guns: Vec<(f32, f32, u8)> = self.buildings.iter().filter(|x| x.hp > 0.0 && x.burning <= 0.0).filter_map(|x| {
+        let mut guns: Vec<(f32, f32, u8)> = self.buildings.iter().filter(|x| x.hp > 0.0 && x.burning <= 0.0).filter_map(|x| {
             let w = battery_mounted(x.kind, x.opts);
             (w != 0).then_some((x.x, x.y, w))
         }).collect();
+        if self.royal.is_some() { guns = self.royal_batteries(guns); }   // (the royal city mans the batteries of the stage being fought only, and not all of them: siege_crown.rs)
         let ballistics = self.military_tech & tactics::BALLISTICS != 0;   // (the library's study: harder and farther)
         for (gx, gy, w) in guns {
             let (reach, close, cd, dmg, splash, splash_r) = if w == 1 { CROSSBOW_BATTERY } else { GUN_BATTERY };
@@ -512,7 +513,8 @@ impl World {
         }
         if b.units[j].hp <= 0.0 && b.units[j].alive {
             b.units[j].alive = false;
-            if b.units[j].side == 1 { b.atk_dead += 1; } else { b.def_dead += 1; if b.units[j].kind == MILITIA { b.militia_dead += 1; } }
+            let men = b.units[j].men();   // (a weighted royal soldier falls as the men he stands for)
+            if b.units[j].side == 1 { b.atk_dead += men; } else { b.def_dead += men; if b.units[j].kind == MILITIA { b.militia_dead += 1; } }
         }
     }
 
@@ -737,7 +739,7 @@ impl World {
                     if bd > RALLY_CLEAR * RALLY_CLEAR { b.rout[i] = -RALLY_STEADY; } else { b.rout[i] = 3.0; }
                     continue;
                 }
-                if b.rout[i] <= 0.0 { b.units[i].alive = false; b.units[i].escaped = true; b.fled[u.side as usize] += 1; if u.side == 1 && (u.kind as usize) < NK { b.fled_kinds[u.kind as usize] += 1; } }
+                if b.rout[i] <= 0.0 { b.units[i].alive = false; b.units[i].escaped = true; b.fled[u.side as usize] += u.men(); if u.side == 1 && (u.kind as usize) < NK { b.fled_kinds[u.kind as usize] += 1; } }
                 continue;
             }
             if b.rout[i] == 0.0 && !tower_guards[i] && u.kind != 4 && u.kind != RAM && u.boss == 0 && !(u.held && u.pelev > 0.0) {
@@ -1557,6 +1559,7 @@ impl World {
     }
 
     fn check_battle_end(&mut self) {
+        if self.royal.is_some() { self.royal_check_end(); return; }   // (the royal city's assault is fought ring by ring: siege_crown.rs)
         let Some(b) = self.battle.as_mut() else { return };
         let atk = b.units.iter().filter(|u| u.side == 1 && u.alive).count();
         let def = b.units.iter().filter(|u| u.side == 0 && u.alive).count();
@@ -1586,7 +1589,7 @@ impl World {
             }
         }
         self.dets.retain(|d| d.units.iter().sum::<u32>() > 0);
-        let atk_alive = b.units.iter().filter(|u| u.side == 1 && u.alive).count() as u32;
+        let atk_alive = b.units.iter().filter(|u| u.side == 1 && u.alive).map(|u| u.men()).sum::<u32>();   // (in men: a royal soldier counts as the men he stands for)
         let lair = b.lair >= 0;
         let held = !b.bought && b.objective.is_some_and(|o| o.held(b.t));
         let won = if lair { atk_alive == 0 } else { atk_alive == 0 || held || b.pillage <= 0.0 };
@@ -1617,7 +1620,8 @@ impl World {
         for k in 0..NK { surv[k] += b.fled_kinds[k]; }   // the ones who ran off come home too
         // loot: raiders that pillaged take a share of the stores
         let mut loot = [0i32; N_RES];
-        if !won && b.pillage > 0.0 && !lair {
+        if !won && b.pillage > 0.0 && !lair && b.tag == crate::crown::CROWN { loot = self.punitive_loot(); }   // (the Crown's punitive army takes a tribute's worth at most: siege_crown.rs)
+        else if !won && b.pillage > 0.0 && !lair {
             for r in 0..N_RES { let pct = if r == GD as usize { 35 } else { 15 }; let take = self.stock[r] * pct / 100; self.stock[r] -= take; loot[r] = take; }
         }
         let boss_down = !b.bought && b.boss > 0 && b.units.iter().any(|u| u.boss > 0 && !u.alive && !u.escaped);

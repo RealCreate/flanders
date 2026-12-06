@@ -65,7 +65,9 @@ pub const OP_TURNED_AWAY: u8 = 19;
 pub const OP_LICENCE: u8 = 20;
 /// Crown suspicion: -2 a day while stone walls, stone towers or a keep stand without a licence (down to -40); it eases 1 a day once they are licensed or gone.
 pub const OP_SUSPICION: u8 = 21;
-pub const N_REASONS: u8 = 22;
+/// A siege of the royal city that failed: -60 for 120 days (siege_crown.rs).
+pub const OP_REBELLION: u8 = 22;
+pub const N_REASONS: u8 = 23;
 
 pub const GIFT_CAP: i32 = 30;
 pub const TRADE_CAP: i32 = 20;

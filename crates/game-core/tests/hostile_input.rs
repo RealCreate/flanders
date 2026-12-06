@@ -87,6 +87,13 @@ fn no_command_panics_on_hostile_arguments() {
                     w.choose(r.b());
                     let _ = (w.crown_flat(), w.crown_market_flat(), w.crown_returns_flat(), w.crown_orders_flat(), w.crown_licence(), w.opinion_flat(game_core::CROWN), w.choice_flat(), w.choice_cost(r.b()));
                 }
+                37 => {   // the war with the Crown (siege_crown.rs): an army against the royal city, the siege's end, the punitive army turned back, and what the page reads
+                    if r.next() % 4 == 0 { w.rel_add(game_core::CROWN, r.i().clamp(-200, 200)); }
+                    let _ = w.crown_assault(r.u()); let _ = w.crown_siege_end(r.b()); let _ = w.crown_turn_back();
+                    if r.next() % 3 == 0 { w.choose(r.b()); for _ in 0..r.pick(&[1usize, 30, 241]) { w.step(); } }
+                    let _ = (w.crown_war_flat(), w.royal_status(), w.royal_front(r.i()), w.battle_weights(), w.battle_men());
+                    w.royal_step(); w.royal_watch(true, true); let _ = w.royal_assault(&r.units(), r.i(), r.pick(&[0u16, 255, u16::MAX])); let _ = w.royal_resolve(r.b(), r.i());
+                }
                 38 => { let (a, b, c, d) = (r.b() % 4, r.i(), r.i(), r.i()); w.demo(a, b, c, d); }
                 39 => { w.forest_spot(r.f(), r.f(), r.f(), r.f()); }
                 40 => { w.set_field_mode(r.u(), r.b()); }
@@ -108,4 +115,22 @@ fn no_command_panics_on_hostile_arguments() {
             if round % 97 == 0 { let _ = w.state_hash(); }
         }
     }
+}
+
+/// The royal city's own calls (siege_crown.rs) on hostile arguments: assaults of any size by anyone, the victor's choice, the camp and the road, a reload's king.
+#[test]
+fn the_royal_city_takes_no_harm_from_hostile_calls() {
+    let mut r = Rng(0x5EED_C0DE);
+    let mut w = World::new_royal_city(7);
+    for round in 0..300 {
+        match r.next() % 8 {
+            0 | 1 => { let _ = w.royal_assault(&r.units(), r.i(), r.pick(&[0u16, 255, u16::MAX])); }
+            2 => { let _ = w.royal_resolve(r.b(), r.i()); }
+            3 => { w.royal_watch(r.next() % 2 == 0, r.next() % 2 == 0); }
+            4 => { if r.next() % 9 == 0 { w.royal_set_king(r.i()); } let _ = (w.royal_status(), w.royal_front(r.i()), w.battle_weights(), w.battle_men(), w.battle_units_flat()); }
+            _ => { for _ in 0..r.pick(&[1usize, 5, 20]) { w.royal_step(); } }
+        }
+        if round % 50 == 0 { let _ = w.state_hash(); assert!(game_core::world_restore(&w.snapshot()).is_some(), "the royal city restores after round {round}"); }
+    }
+    let _ = World::royal_limits();
 }

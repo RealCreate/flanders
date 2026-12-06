@@ -31,14 +31,18 @@ export interface AgentHost {
   relations(): { key: string; name: string; relation: number; married: boolean; trade: boolean; peace: boolean; alliance: boolean; honour: number; my_honour: number; why: { reason: string; value: number; days: number }[]; war_lawful: boolean }[];
   /** The same as the trade form in the peers pane: action 'gift' | 'envoy' | 'alliance' | 'marriage' | 'defy' | 'war'. True when the party or caravan set out (the game shows the reason on screen when not). */
   diplomacy(key: string, action: string, res: number, amount: number): boolean;
+  /** The war with the Crown (siege_crown.rs): the royal city's siege as the Crown card shows it, the punitive army, the outcome so far. */
+  crownSiege(): Record<string, unknown>;
+  /** Field army `id` marches on the royal city and goes in against the ring in front when it gets there (the Crown card's attack). False: no such army, or it cannot go. */
+  attackCrown(id: number): boolean;
 }
 
 /** Tools the agent may call. Anything else is refused. */
-export const AGENT_TOOLS = ['observe', 'catalog', 'buildings', 'probe', 'can_place', 'place', 'upgrade', 'option', 'demolish', 'repair', 'train', 'garrison', 'drawbridge', 'form_army', 'march_army', 'recall_army', 'defend_army', 'rivals', 'attack', 'prices', 'choice', 'decide', 'bribe', 'relations', 'envoy', 'gift', 'alliance', 'marriage', 'defy', 'declare_war', 'crown', 'crown_trade', 'buy_licence'] as const;
+export const AGENT_TOOLS = ['observe', 'catalog', 'buildings', 'probe', 'can_place', 'place', 'upgrade', 'option', 'demolish', 'repair', 'train', 'garrison', 'drawbridge', 'form_army', 'march_army', 'recall_army', 'defend_army', 'rivals', 'attack', 'prices', 'choice', 'decide', 'bribe', 'relations', 'envoy', 'gift', 'alliance', 'marriage', 'defy', 'declare_war', 'crown', 'crown_trade', 'buy_licence', 'crown_siege', 'attack_crown'] as const;
 /** The most goods one gift may carry (the game itself allows 500). */
 export const MAX_GIFT = 100;
 
-const MUTATING = new Set(['place', 'upgrade', 'option', 'demolish', 'repair', 'train', 'garrison', 'drawbridge', 'form_army', 'march_army', 'recall_army', 'defend_army', 'attack', 'decide', 'bribe', 'envoy', 'gift', 'alliance', 'marriage', 'defy', 'declare_war', 'crown_trade', 'buy_licence']);
+const MUTATING = new Set(['place', 'upgrade', 'option', 'demolish', 'repair', 'train', 'garrison', 'drawbridge', 'form_army', 'march_army', 'recall_army', 'defend_army', 'attack', 'decide', 'bribe', 'envoy', 'gift', 'alliance', 'marriage', 'defy', 'declare_war', 'crown_trade', 'buy_licence', 'attack_crown']);
 /** The most goods one cart to the Crown may carry from an agent (the game itself allows 500). */
 export const MAX_CROWN_CART = 200;
 const NEVER_BUILD = new Set([15]);   // the town hall cannot be built (the game refuses it too)
@@ -222,6 +226,12 @@ export function startAgentBridge(host: AgentHost, port: number, token: string) {
       return { ok: code === 0, code, reason: code === 0 ? 'the cart sets out for the Crown: it is decided when it arrives (see crown.returning)' : code === -2 ? 'not enough in store' : code === -4 ? 'every cart is on the road' : code === -1 ? 'the Crown does not trade that way (goods for gold, gold for a good, goods for the licence)' : `code ${code}` };
     },
     buy_licence(a) { if (a.confirm !== true) throw new Error('buy_licence needs confirm: true. It costs gold (see crown: licence_price).'); const code = w().buy_licence(); if (code === 0) { host.commit({ op: 'crown', kind: 2 }); host.afterChange(); } return { ok: code === 0, code, reason: code === 0 ? 'licence held' : code === -6 ? 'not enough gold' : code === -22 ? 'the Crown will not deal with you' : 'held already' }; },
+    crown_siege() { return host.crownSiege(); },   // the siege of the royal city: the ring in front, its garrison and waves, the reserve, repairs, and the punitive army
+    attack_crown(a) {   // war on one's liege: fenced like an attack on a player (felony without a defiance: honour -25; a failed siege brings the punitive army)
+      if (!allowAttack) throw new Error('attacking the Crown is switched off. The human must open the game with allow_attack=1 to allow it.');
+      if (a.confirm_attack !== true) throw new Error('attack_crown needs confirm_attack: true. It is rebellion: without a defiance in force it is felony (honour -25), the Crown\'s opinion collapses, and a failed siege brings its punitive army.');
+      return { ok: host.attackCrown(int(a.army_id, 1, 100000, 'army_id')) };
+    },
     attack(a) {
       if (!allowAttack) throw new Error('attacking other players is switched off. The human must open the game with allow_attack=1 to allow it.');
       if (a.confirm_attack !== true) throw new Error('attack needs confirm_attack: true. This starts a real battle against another person\'s village.');

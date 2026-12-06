@@ -134,12 +134,16 @@ export function sanitizeCmd(raw: unknown, allowTesting = false): WireCmd | null 
     if (r.op === 'unhost' && !(out.to && isInt(out.tag))) return null;
   }
   if (r.op === 'heard' && !(isInt(out.kind) && (out.kind === 5 || out.kind === 7) && isInt(out.idx) && out.idx !== 0 && (out.x === undefined || out.x === 0 || out.x === 1))) return null;   // another village's declaration of war (5) or defiance (7) reached us: idx their tag, x 1 when the war was lawful (feudal.rs)
-  if (r.op === 'crown') {   // the Crown (crown.rs): kind 1 a cart to it (idx the goods, gift flag 64 allowed; x the amount; y what we want: a good 0-16 or 200 the licence; rot the price asked a unit in hundredths, 0 its price; ax the escort), kind 2 buy the licence to crenellate
+  if (r.op === 'crown') {   // the Crown (crown.rs): kind 1 a cart to it (idx the goods, gift flag 64 allowed; x the amount; y what we want: a good 0-16 or 200 the licence; rot the price asked a unit in hundredths, 0 its price; ax the escort), kind 2 buy the licence to crenellate; kinds 3-5 the siege of the Crown (below)
     if (out.kind === 1) {
       if (!(isInt(out.idx) && out.idx >= 0 && out.idx < 128 && (out.idx & 63) < 17 && isInt(out.x) && out.x >= 1 && out.x <= 500 && isInt(out.y) && ((out.y >= 0 && out.y < 17) || out.y === 200))) return null;
       if (out.rot !== undefined && !(out.rot >= 0 && out.rot <= 100_000)) return null;
       if (out.ax !== undefined && !(isInt(out.ax) && out.ax >= 0 && out.ax <= 100_000)) return null;
-    } else if (out.kind !== 2) return null;
+    } else if (out.kind === 3) {   // the war with the Crown (siege_crown.rs): kind 3 our field army idx goes in against the royal city
+      if (!(isInt(out.idx) && out.idx >= 1 && out.idx <= 100_000)) return null;
+    } else if (out.kind === 4) {   // kind 4 the siege ended: x 0 lost, 1 the keep fell and we took a ransom, 2 the keep fell and we took the crown
+      if (!(isInt(out.x) && out.x >= 0 && out.x <= 2)) return null;
+    } else if (out.kind !== 2 && out.kind !== 5) return null;   // kind 2 the licence bought, kind 5 the punitive army turned back by paying
   }
   if (r.op === 'recallaid' && !out.to) return null;   // ask an ally to send our soldiers home
   if (r.op === 'ask' && !(out.to && isInt(out.kind) && out.kind >= 1 && out.kind <= 3)) return null;   // a request for help: 1 defence, 2 a raid, 3 work

@@ -63,9 +63,11 @@ mod realm;
 mod feudal;
 mod crown;
 mod royal;
+mod siege_crown;
 pub use crown::CROWN;
+pub use siege_crown::SIEGE_TAG;
 pub use feudal::{Opinion, OP_OLD, OP_GIFT, OP_TRADE, OP_MARRIED, OP_ATTACKED, OP_DEFIED, OP_WE_DEFIED, OP_TREACHERY, OP_HEARD, OP_WAR, OP_HONOUR, HEAR_TREACHERY,
-    OP_FEALTY, OP_TRIBUTE_PAID, OP_TRIBUTE_LATE, OP_SUMMONS_ANSWERED, OP_SUMMONS_REFUSED, OP_AID_PAID, OP_AID_REFUSED, OP_FEAST, OP_TURNED_AWAY, OP_LICENCE, OP_SUSPICION};
+    OP_FEALTY, OP_TRIBUTE_PAID, OP_TRIBUTE_LATE, OP_SUMMONS_ANSWERED, OP_SUMMONS_REFUSED, OP_AID_PAID, OP_AID_REFUSED, OP_FEAST, OP_TURNED_AWAY, OP_LICENCE, OP_SUSPICION, OP_REBELLION};
 use catalog::*;
 use military::*;
 use terrain::{lerp, smoothstep, Deposit};
@@ -485,10 +487,13 @@ pub struct World {
     #[serde(skip)] defied: Vec<(i32, u64)>,          // our defiances: (tag, tick it arrived) (feudal.rs; layout J, hashed)
     #[serde(skip)] wars: Vec<(i32, u64, bool)>,      // our wars: (tag, tick, lawful) (feudal.rs; layout J, hashed)
     #[serde(skip)] crown: crown::Crown,              // the Crown's dealings with this village: tribute, demands, trade, licence (crown.rs; layout K, hashed)
+    #[serde(skip)] crown_siege: siege_crown::CrownWar,   // our war with the Crown: a siege of the royal city, the punitive army, a ransom or the crown (siege_crown.rs; layout L, hashed)
+    #[serde(skip)] royal: Option<siege_crown::RoyalSiege>,   // only in the royal city's own world: its siege, garrison and reserve (siege_crown.rs; layout L, hashed)
     #[serde(skip)] realm: realm::Realm,   // decrees, charters, titles, focus (see realm.rs): saved in snapshot layout F, part of the state hash   // camps that come back, abbeys, mineshafts (see wilds.rs): saved in snapshot layout E, part of the state hash
 }
 
 /// Start of every world snapshot: a name and the layout version. Bump the version when a field of the world is added, removed or changes type (a snapshot of another layout is refused).
+const SIEGE_CROWN_SNAP_MAGIC: &[u8; 8] = b"FLWORLDL";   // + the war with the Crown, the royal city's siege and the weighted soldiers (siege_crown.rs)
 const CROWN_SNAP_MAGIC: &[u8; 8] = b"FLWORLDK";   // + the Crown's dealings with the village (crown.rs)
 const FEUDAL_SNAP_MAGIC: &[u8; 8] = b"FLWORLDJ";   // + opinions with reasons, honour, defiances and wars (feudal.rs)
 const PAINT_SNAP_MAGIC: &[u8; 8] = b"FLWORLDI";   // + the ground the player painted (paint.rs)
@@ -546,6 +551,17 @@ pub fn world_restore(bytes: &[u8]) -> Option<World> {
     let mut feudal_state: Option<FeudalState> = None;
     // layout K: a layout J body, then a block with the Crown's dealings (crown.rs), then that block's length
     let mut crown_state: Option<crown::Crown> = None;
+    // layout L: a layout K body, then a block with the war with the Crown, the royal city's siege and the battle units' weights (siege_crown.rs), then that block's length
+    type SiegeState = (siege_crown::CrownWar, Option<siege_crown::RoyalSiege>, Vec<u8>);
+    let mut siege_state: Option<SiegeState> = None;
+    let (magic, payload) = if magic == SIEGE_CROWN_SNAP_MAGIC {
+        let (rest, len) = payload.split_at_checked(payload.len().checked_sub(4)?)?;
+        let (body, l) = rest.split_at_checked(rest.len().checked_sub(u32::from_le_bytes(len.try_into().ok()?) as usize)?)?;
+        let st: SiegeState = bincode::deserialize(l).ok()?;
+        if !st.0.valid() || st.1.as_ref().is_some_and(|r| !r.valid()) || st.2.iter().any(|&w| w == 0 || w > 16) { return None; }
+        siege_state = Some(st);
+        (CROWN_SNAP_MAGIC as &[u8], body)
+    } else { (magic, payload) };
     let (magic, payload) = if magic == CROWN_SNAP_MAGIC {
         let (rest, len) = payload.split_at_checked(payload.len().checked_sub(4)?)?;
         let (body, k) = rest.split_at_checked(rest.len().checked_sub(u32::from_le_bytes(len.try_into().ok()?) as usize)?)?;
@@ -662,6 +678,14 @@ pub fn world_restore(bytes: &[u8]) -> Option<World> {
             w.crown = c;
         }
         None => w.crown = crown::Crown { licence: w.crenellated(), ..Default::default() },   // (saved before the Crown: nothing owed, and the stone walls it built under the old rules are licensed)
+    }
+    if let Some((war, royal, weights)) = siege_state {
+        if !weights.is_empty() {
+            let b = w.battle.as_mut()?;
+            if weights.len() != b.units.len() { return None; }
+            for (u, k) in b.units.iter_mut().zip(weights) { u.weight = k; }
+        }
+        w.crown_siege = war; w.royal = royal;
     }
     if !w.restorable() { return None; }
     w.ledger.ensure_kinds(DEFS.len());
@@ -836,7 +860,7 @@ fn demolition_refund_of(b: &Building) -> Vec<Amount> {
 impl World {
     /// The whole state of the village as bytes (the caches are not in it: they are rebuilt on demand). `world_restore` turns it back into the same world, to the last bit.
     pub fn snapshot(&self) -> Vec<u8> {
-        let mut v = CROWN_SNAP_MAGIC.to_vec();
+        let mut v = SIEGE_CROWN_SNAP_MAGIC.to_vec();
         let marches: Vec<_> = self.dets.iter().map(march::Det::save_march).collect();
         let battle = self.battle.as_ref();
         let tactical_state = (self, marches, self.military_tech, self.auto_bridge, battle.map(|b| &b.tactics));
@@ -859,6 +883,10 @@ impl World {
         // layout K: then the Crown's dealings (crown.rs), then that block's length
         let k = bincode::serialize(&self.crown).expect("a world can be written");
         v.extend(&k); v.extend((k.len() as u32).to_le_bytes());
+        // layout L: then the war with the Crown, the royal city's siege and the weight of each battle unit (siege_crown.rs; none when nobody is weighted), then that block's length
+        let weights: Vec<u8> = battle.filter(|b| b.units.iter().any(|u| u.weight > 1)).map_or(vec![], |b| b.units.iter().map(|u| u.weight.max(1)).collect());
+        let l = bincode::serialize(&(&self.crown_siege, &self.royal, weights)).expect("a world can be written");
+        v.extend(&l); v.extend((l.len() as u32).to_le_bytes());
         v
     }
 
@@ -866,7 +894,7 @@ impl World {
     pub fn new(seed: u64, ox: i32, oy: i32) -> World {
         let mut w = World {
             seed, ox, oy, tick: 0, rng: Rng(seed ^ 0x9E3779B97F4A7C15 ^ ((ox as i64 as u64) << 20) ^ (oy as i64 as u64)),
-            buildings: vec![], deposits: terrain::deposits(seed), stock: [0; N_RES], population: 10, sick: 0, children: 3, elders: 0, born: 0, arrived: 0, enlisted: 0, left: 0, died: [0; 5], unburied: 0, buried: 0, graves_used: 0, devotion: 0, old_relations: vec![], opinions: vec![], honour: feudal::HONOUR_START, defied: vec![], wars: vec![], crown: crown::Crown::default(), married: vec![], last_envoy: vec![], market_sold: [0; market::MARKET_GOODS.len()], style: 0, hero: None, defer_roads: false, neutral_done: vec![], explored: vec![0; (FOG_NX * FOG_NY) as usize], choice: None, mood: 0, mood_until: 0, quarantine_until: 0, plague_start: 0, plague_end: 0, plague_camp: None, share_until: 0, caravans: vec![], journeys: vec![], arrivals: vec![], awaiting: vec![], delivered: vec![], treaties: vec![], warm: true, cold_days: 0, eff: 100, eff_first: 100, eff_rest: 100, jobs: 0,
+            buildings: vec![], deposits: terrain::deposits(seed), stock: [0; N_RES], population: 10, sick: 0, children: 3, elders: 0, born: 0, arrived: 0, enlisted: 0, left: 0, died: [0; 5], unburied: 0, buried: 0, graves_used: 0, devotion: 0, old_relations: vec![], opinions: vec![], honour: feudal::HONOUR_START, defied: vec![], wars: vec![], crown: crown::Crown::default(), crown_siege: Default::default(), royal: None, married: vec![], last_envoy: vec![], market_sold: [0; market::MARKET_GOODS.len()], style: 0, hero: None, defer_roads: false, neutral_done: vec![], explored: vec![0; (FOG_NX * FOG_NY) as usize], choice: None, mood: 0, mood_until: 0, quarantine_until: 0, plague_start: 0, plague_end: 0, plague_camp: None, share_until: 0, caravans: vec![], journeys: vec![], arrivals: vec![], awaiting: vec![], delivered: vec![], treaties: vec![], warm: true, cold_days: 0, eff: 100, eff_first: 100, eff_rest: 100, jobs: 0,
             events: vec![], sites: terrain::sites(seed), flow: [0; N_RES], meal_credit: 0, emergency_tools: [0; 2], estate: estate::Estate { active: true, ..Default::default() }, ledger: ledger::Ledger::new(DEFS.len()), levels: vec![], flats: vec![], roads: vec![], road_links: vec![], road_tier: vec![], road_conn: vec![], military_tech: 0, auto_bridge: false, rally: [None; 2], vets: [0; NK], train_acc: [0; NK], last_battle_frame: vec![], wilds: wilds::Wilds::default(), realm: realm::Realm::default(),
             army: [0; NK], queue: [0; NK], train_prog: 0, away: [0; NK], away_to: vec![], battle: None, raid_warning_ticks: 0, raid_warning_angle: 0.0, raid_warning_rf: 0.0, raid_warning_boss: false, raid_warning_name: 0, wildfires: vec![], craters: vec![], scorch: vec![], ruins: vec![], ruin_extra: vec![], shots: vec![], terrain_ver: 0, report: vec![], report_seq: 0, report_bought: false, greed: 0, dets: vec![], next_det: 0, felled: vec![], paints: vec![], paint_ver: 0, planted: vec![], groves: vec![], ov_cache: Default::default(), march_heights: Default::default(), march_routes: Default::default(), mem_cache: Default::default(), deposit_layout: Default::default(), links: vec![], moat_water: vec![], bridges: vec![], db_want: vec![], map_ver: 0, road_sig: 0, net_base: Default::default(), link_stamp: Default::default(), ground_cache: Default::default(), tree_memo: Default::default(), terrain_box: no_box(), terrain_box_n: 0, height_cache: Default::default(), battle_heights: Default::default(),
         };
@@ -1150,6 +1178,11 @@ impl World {
     /// Recompute derived data after the building list or tiers changed.
     fn after_change(&mut self) {
         if self.defer_roads { self.staffing(); return; }
+        if self.royal.is_some() {   // the royal city (siege_crown.rs): its 330 pieces of moat are worked out again only when one of them comes or goes, its roads not in a fight
+            if self.moat_water.len() != self.buildings.iter().filter(|b| matches!(b.kind, MOAT | RIVER)).count() { self.moat_water = self.compute_moat_water(); }
+            if self.battle.is_none() { self.rebuild_roads(); }
+            self.staffing(); return;
+        }
         self.moat_water = self.compute_moat_water();
         self.rebuild_roads();
         self.staffing();
@@ -2720,6 +2753,7 @@ impl World {
         self.caravans = rest;
         for c in crown_arrived { self.crown_cart_arrived(c.res, c.amount, c.start); }
         self.crown_carts_step();
+        self.crown_punitive_step();   // (the Crown's punitive army on the road: siege_crown.rs)
     }
 
     /// Errands that reach the other village do what they came for: the treaty is signed, the envoy's gifts warm the feelings, the bride is wed, the war declared.
@@ -3885,7 +3919,7 @@ impl World {
             part(&|mix| {   // trade and diplomacy
                 for o in &self.opinions { mix(o.tag as i64 as u64); mix(o.reason as u64); mix(o.value as i64 as u64); mix(o.until); } for m in &self.married { mix(*m as i64 as u64); }
                 mix(self.honour as u64); for d in &self.defied { mix(d.0 as i64 as u64); mix(d.1); } for w in &self.wars { mix(w.0 as i64 as u64); mix(w.1); mix(w.2 as u64); }
-                self.crown.mix(mix);
+                self.crown.mix(mix); self.crown_siege.mix(mix);
                 for c in &self.caravans { mix(c.start); mix(c.eta); mix(c.amount as u64); mix(c.res as u64); mix(c.to as i64 as u64); mix(c.escort as u64); } for j in &self.journeys { mix(j.kind as u64); mix(j.tag as i64 as u64); mix(j.arg as i64 as u64); mix(j.start); mix(j.arrive); } for a in &self.awaiting { mix(a[1] as u64); mix(a[2] as i64 as u64); } for t in &self.treaties { mix(t.until); mix(t.tag as u64); }
             }),
             part(&|mix| {   // the land the soldiers and the builders changed
@@ -3896,7 +3930,7 @@ impl World {
                 for l in &self.levels { for v in l { mix(v.to_bits() as u64); } } for l in &self.flats { for v in l { mix(v.to_bits() as u64); } } for c in &self.craters { mix(c[0].to_bits() as u64); mix(c[1].to_bits() as u64); }
                 mix(self.scorch.len() as u64); mix(self.ruins.len() as u64); for e in &self.ruin_extra { for &v in e { mix(v as u32 as u64); } }
             }),
-            part(&|mix| { if let Some(bt) = &self.battle { mix(1); for u in &bt.units { mix(u.x.to_bits() as u64); mix(u.y.to_bits() as u64); mix(u.hp.to_bits() as u64); mix(u.det as u64); mix(u.soak.to_bits() as u64); mix(u.maxhp.to_bits() as u64); mix(u.boss as u64 | (u.bname as u64) << 8 | (u.phase as u64) << 16); mix(u.t1.to_bits() as u64); mix(u.t2.to_bits() as u64); mix(u.co as u64); } mix(bt.boss as u64 | (bt.bname as u64) << 8 | (bt.bought as u64) << 16); mix(bt.bought_t.to_bits() as u64); bt.siege.hash(mix); mix(bt.lair as i64 as u64); bt.tactics.hash(mix); if let Some(o) = bt.objective { o.hash(mix); } } }),
+            part(&|mix| { if let Some(bt) = &self.battle { mix(1); for u in &bt.units { mix(u.x.to_bits() as u64); mix(u.y.to_bits() as u64); mix(u.hp.to_bits() as u64); mix(u.det as u64); mix(u.soak.to_bits() as u64); mix(u.maxhp.to_bits() as u64); mix(u.boss as u64 | (u.bname as u64) << 8 | (u.phase as u64) << 16); mix(u.t1.to_bits() as u64); mix(u.t2.to_bits() as u64); mix(u.co as u64); if u.weight > 1 { mix(0x5700 | u.weight as u64); } } mix(bt.boss as u64 | (bt.bname as u64) << 8 | (bt.bought as u64) << 16); mix(bt.bought_t.to_bits() as u64); bt.siege.hash(mix); mix(bt.lair as i64 as u64); bt.tactics.hash(mix); if let Some(o) = bt.objective { o.hash(mix); } } if let Some(r) = &self.royal { r.mix(mix); } }),
         ]
     }
 
@@ -3937,8 +3971,8 @@ pub fn state_hash_part_names() -> String { HASH_PART_NAMES.to_string() }
 /// Two builds that would play the same log differently give different fingerprints, so players on different versions are told apart from players whose copies merely drifted.
 /// Cheap once the navigation grid of `seed` has been built (see `warm_navigation`).
 /// Moved by hand when a rule changes that the scripted village of `rules_fingerprint` never meets (a repair in a battle, the mint, a burning building pulled down...),
-/// so that builds which would replay a history differently still tell each other apart. 1: the fixes of the audit of 29 November 2026, second round; 2: the tier balance; 3: crossbow and gun batteries, ramparts; 4: the library and its studies, the armoury's among them (docs/AUDIT-FIXES.md); 5: crossbowmen on stone walls (their bolts, pace and armour, the walk's height, crossbows handed back), and the archers posted in towers and on walls eat; 10: opinion with reasons, honour and defiance (feudal.rs), and high ground in battle (bows reach farther downhill, blows up a slope are weaker, climbing in a fight is slower); 11: the Crown without the map (crown.rs): titles granted by the Crown, tribute, summons, aids, the royal progress, trade by cart, the licence to crenellate; 12: the Royal March (phase 2b): the map runs east to x = 3000, carts to the Crown travel the real way to the royal city, the navigation grid and the fog of war cover the March; 12 also: a tower standing in the line of a wall joins its run (wallnet.rs).
-const RULES_REVISION: u64 = 12;
+/// so that builds which would replay a history differently still tell each other apart. 1: the fixes of the audit of 29 November 2026, second round; 2: the tier balance; 3: crossbow and gun batteries, ramparts; 4: the library and its studies, the armoury's among them (docs/AUDIT-FIXES.md); 5: crossbowmen on stone walls (their bolts, pace and armour, the walk's height, crossbows handed back), and the archers posted in towers and on walls eat; 10: opinion with reasons, honour and defiance (feudal.rs), and high ground in battle (bows reach farther downhill, blows up a slope are weaker, climbing in a fight is slower); 11: the Crown without the map (crown.rs): titles granted by the Crown, tribute, summons, aids, the royal progress, trade by cart, the licence to crenellate; 12: the Royal March (phase 2b): the map runs east to x = 3000, carts to the Crown travel the real way to the royal city, the navigation grid and the fog of war cover the March; 12 also: a tower standing in the line of a wall joins its run (wallnet.rs); 13: the siege of the Crown (phase 2c, siege_crown.rs): a refusal below -50 after a warning sends the royal punitive army, weighted soldiers, the Crown's war and its outcomes.
+const RULES_REVISION: u64 = 13;
 
 #[wasm_bindgen]
 pub fn rules_fingerprint(seed: u64) -> String {
@@ -4012,6 +4046,8 @@ mod feudal_tests;
 mod crown_tests;
 #[cfg(test)]
 mod royal_tests;
+#[cfg(test)]
+mod siege_crown_tests;
 
 #[cfg(test)]
 mod tests {

@@ -12,6 +12,8 @@ export const TOOLS = {
   declare_war: { mutating: true, aggressive: true }, defy: { mutating: true, aggressive: true },   // (a defiance ends treaties and opens the way to a lawful war: fenced like one)
   // the Crown (crown.rs): reading is free; a cart to it is capped like a gift; the licence costs gold and needs `confirm`
   crown: { mutating: false }, crown_trade: { mutating: true }, buy_licence: { mutating: true, costly: true },
+  // the war with the Crown (siege_crown.rs): reading the siege is free; an army against the royal city is rebellion, fenced like an attack on a player
+  crown_siege: { mutating: false }, attack_crown: { mutating: true, aggressive: true },
 };
 
 /** The most goods one cart to the Crown may carry from an agent (the game itself allows 500). */

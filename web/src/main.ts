@@ -2056,8 +2056,10 @@ async function startGame(name: string, username: string, pve = false) {
       return [...rivals.entries()].map(([key, r]) => { const [, m, bits] = rel.get(tagOf(key)) ?? [0, 0, 0], s = standing(r); return { key, name: r.name, relation: s.rel, married: m === 1, trade: (bits & 1) !== 0, peace: (bits & 2) !== 0, alliance: (bits & 4) !== 0, honour: s.honour, my_honour: lv.world.honour(), why: s.why, war_lawful: s.lawful }; });
     },
     diplomacy: (key, action, res, amount) => doTrade(key, action, res, amount, 0),
+    crownSiege: () => crownSiegeInfo(),
+    attackCrown: id => { if (!detUnits(id) || !royal || lv.world.battle_active()) return false; void marchOnCrown([id], false); return true; },
   }, agentPort, agentToken);
-  setInterval(() => { save(); updatePeers(); checkpoint(); }, 8000);
+  setInterval(() => { save(); updatePeers(); checkpoint(); saveRoyal(); }, 8000);
   tutorial.begin(!saved); updateGoals();
   // A Home Screen app on iPhone and iPad keeps its own storage, apart from Safari's: a player who started in Safari finds an empty village here at first.
   if (!saved && isInstalledApp()) ui.toast('Playing from the Home Screen keeps its own save. To bring a village over from the browser, save a backup there and restore it here (Settings → Data & network).', 'info');
@@ -2067,7 +2069,7 @@ async function startGame(name: string, username: string, pve = false) {
   if (watch.review && !document.hidden) ui.openSteward();
   renderWatch();
   battleBanner();
-  if (DEBUG_HOOKS) (window as unknown as { __dbg: unknown }).__dbg = { get lv() { return lv; }, rig, get terrain() { return terrain; }, view: (x: number, z: number, dist: number, yaw: number, pitch: number) => { const g = (rig as unknown as { goal: Record<string, number> }).goal; Object.assign(g, { x, z, dist, yaw, pitch }); rig.snap(); }, cheat: (a: number, x: number, y: number) => (a === 100 ? runModelVillage(false) : doCheat(a, x, y)), select: (i: number | null) => selectBuilding(i), kind: (k: number | null) => selectKind(k), after: () => afterLocalChange(), get tunnels() { return tunnels; }, get renderer() { return renderer; }, get scene() { return scene; }, get perf() { return perf; }, audit: auditModel, get royal() { return royal; }, get travellers() { return travellers; } };
+  if (DEBUG_HOOKS) (window as unknown as { __dbg: unknown }).__dbg = { get lv() { return lv; }, rig, get terrain() { return terrain; }, view: (x: number, z: number, dist: number, yaw: number, pitch: number) => { const g = (rig as unknown as { goal: Record<string, number> }).goal; Object.assign(g, { x, z, dist, yaw, pitch }); rig.snap(); }, cheat: (a: number, x: number, y: number) => (a === 100 ? runModelVillage(false) : doCheat(a, x, y)), select: (i: number | null) => selectBuilding(i), kind: (k: number | null) => selectKind(k), after: () => afterLocalChange(), get tunnels() { return tunnels; }, get renderer() { return renderer; }, get scene() { return scene; }, get perf() { return perf; }, audit: auditModel, get royal() { return royal; }, get travellers() { return travellers; }, crownGoIn: (id: number) => crownGoIn(id), crownMarch: (ids: number[]) => marchOnCrown(ids, false), crownCard: () => crownWarHtml() };
   last = performance.now(); startBackgroundClock(); requestAnimationFrame(frame);
   setTimeout(() => { void setupRoyal().catch(e => console.warn('The royal city could not be built:', e)); }, 1200);   // (after the first frames: the March is far from every village)
 }
@@ -2423,7 +2425,7 @@ function raidGoalLine(o: RaidObjective, deployment: number): string {
 }
 
 function battleBanner() {
-  const list: { v: Village; who: string; mine: boolean; key: string }[] = [{ v: lv, who: 'your village', mine: true, key: 'me' }, ...[...rivals.values()].map(r => ({ v: r.village, who: r.name + "'s village", mine: false, key: r.key }))];
+  const list: { v: Village; who: string; mine: boolean; key: string }[] = [{ v: lv, who: 'your village', mine: true, key: 'me' }, ...[...rivals.values()].map(r => ({ v: r.village, who: r.name + "'s village", mine: false, key: r.key })), ...(royal ? [{ v: royal, who: 'the royal city', mine: false, key: 'crown' }] : [])];
   for (const { v, mine, key } of list) {   // every village is watched, including during the warning period
     const on = v.world.battle_active(), was = fightSeen.get(key) ?? false; fightSeen.set(key, on);
     const warning = v.world.raid_warning_ticks() > 0, warned = raidWarningSeen.get(key) ?? false; raidWarningSeen.set(key, warning);
@@ -2473,24 +2475,25 @@ function battleBanner() {
       return;
     }
     if (!w.battle_active()) continue;
-    const u = w.battle_units_flat(); let d = 0, a = 0;
-    for (let i = 0; i < u.length; i += BATTLE_STRIDE) if (u[i + 6] > 0) { if (u[i] === 0) d++; else a++; }
+    const [d, a] = w.battle_men();   // (men, not bodies: a royal soldier stands for several, siege_crown.rs)
+    const crownFight = key === 'crown', rs = crownFight ? w.royal_status() : null;
     const ang = w.battle_angle(), tag = w.battle_tag(), dir = compassWord(Math.cos(ang), Math.sin(ang));
     const boss = parseBoss(w.battle_boss()), lair = w.battle_lair().length > 0;
     const strip = boss ? `<span class="bossstrip" title="${esc(bosses[boss.kind - 1]?.desc ?? '')}">${icon(lair ? 'lair' : boss.kind === 1 ? 'horn' : 'boss', 16, { mono: true })} ${esc(bossLine(bosses, boss))}<i><b class="${boss.phase > 0 ? 'rage' : ''}" style="width:${Math.round(hpFraction(boss) * 100)}%"></b></i></span>` : '';
     const role = roleOf(mine, tag, myTag());
     const objective = parseRaidObjective(w.raid_objective());
-    const canOrder = (mine || role === 'attack') && replay?.target !== v;
+    const canOrder = (mine || role === 'attack') && replay?.target !== v && !crownFight;   // (no battle orders in the royal city: the assault goes in ring by ring)
     setBattlefield(canOrder ? orderPins(w.battle_order_points(mine ? 0 : myTag())) : [], objective, ang);
     const attacker = tag === 0 ? 'Bandits' : (tag === myTag() ? 'Your army' : rivalName(tag));
     const text = lair ? `Your army fights in the lair. March it away to break off.`
       : role === 'defend' ? `${attacker} attack${tag === 0 ? '' : 's'} from the ${dir}.`
+      : crownFight && rs ? `${attacker} ${tag === myTag() ? 'storms' : 'storm'} ${STAGE_NAMES[rs[0]] ?? 'the keep'} (ring ${Math.min(7, rs[0] + 1)} of 7): wave ${rs[10]}, ${rs[16 + Math.min(6, rs[0])]} more men behind the gate, ${rs[3]} in reserve.`
       : role === 'attack' ? `Your army attacks from the ${dir}. You are the attacker.` : `${attacker} attack${tag === 0 ? '' : 's'} from the ${dir}. You are watching.`;
     const armies = fieldArmiesFree(), standing = w.battle_standing().reduce((x: number, y: number) => x + y, 0);
     const acts: { label: string; title: string; run: () => void; icon?: string; disabled?: boolean }[] = [];
     if (objective && !objective.lost) acts.push({ icon: objective.kind, label: 'Find objective', title: objectiveName(objective), run: () => rig.focus(objective.x, objective.z, 55) });
     for (const act of actionsFor(role, { armies, standing, reserve: 0 })) {
-      if (lair) continue;
+      if (lair || crownFight) continue;
       if (act === 'send-armies') acts.push({ icon: 'army', label: `Send armies out (${armies})`, title: 'Your field armies march to the raiders and join the defence', run: () => { void orderArmies(freeArmyIds(), orderDefend); } });
       else if (act === 'sally') acts.push({ icon: 'attack', label: `Sally out (${standing})`, title: 'The soldiers at their posts leave them and march out to meet the raiders as a field army', run: () => doSally() });
       else if (act === 'retreat') acts.push({ icon: 'halt', label: 'Retreat', title: 'Call off the attack: your soldiers break off and run for home', run: () => doRetreat(key) });
@@ -2878,7 +2881,7 @@ function stepLocal() {
   const t = Number(w.tick());
   if (t % 4 === 0) updateGoals();
   { const l = newlyLent(w.buildings_flat(), lentBridges); lentBridges = l.now; if (l.fresh.length) ui.toast('Lowering the drawbridge for the army', 'info', 'drawbridge'); }
-  pollTrade(); checkVisits(); checkArrivals(); checkJoinUps(); stepAwayFights(); stepAis(); updateDets();
+  pollTrade(); checkVisits(); checkArrivals(); checkJoinUps(); stepAwayFights(); stepRoyal(); stepAis(); updateDets();
   if (previewShown?.request.reinforce !== undefined && !previewWanted) {
     if (selectedDet !== previewShown.id || !w.battle_active()) cancelMarchPreview();
     else queueMarchPreview(previewShown.id, ...previewShown.request.to);
@@ -3527,6 +3530,7 @@ function crownHtml(): string {
     if (deals === 1) rows.push(`<p>${resIcon(res)} ${name}: buys at ${(pays / 100).toFixed(2)} (${quota} more today) <button class="pbtn" data-act="crown:sell:${res}:${Math.min(quota, 50)}" ${quota > 0 ? '' : 'disabled'}>Sell ${Math.min(quota, 50)}</button>${!licence && quota > 0 ? ` <button class="pbtn" data-act="crown:lic:${res}:${Math.min(500, Math.ceil(price * 100 / Math.max(1, pays)))}" title="A cart of goods the Crown wants, worth the licence">Trade ${Math.min(500, Math.ceil(price * 100 / Math.max(1, pays)))} for the licence</button>` : ''}</p>`);
     else if (deals === 2) rows.push(`<p>${resIcon(res)} ${name}: sells at ${(asks / 100).toFixed(2)} (${quota} more today) <button class="pbtn" data-act="crown:buy:${res}:100" ${quota > 0 ? '' : 'disabled'}>Buy with ${resIcon(GOLD)}100</button></p>`);
   }
+  h += crownWarHtml();
   h += `<h3>Trade with the Crown</h3><p class="muted">Carts are decided when they reach the king: he buys what he lacks and sells what he has to spare, a quota a day, and pays by return cart.</p>${rows.join('') || '<p class="muted">The king neither buys nor sells today.</p>'}</div>`;
   return h;
 }
@@ -3909,6 +3913,13 @@ function onAct(a: string) {
   if (a.startsWith('place:')) { placeAct(a); return; }
   if (a.startsWith('crown:')) {   // the Crown's card (crown.rs)
     const [, what, r, n] = a.split(':'), res = Number(r), amount = Number(n);
+    if (what === 'attack') { void marchOnCrown(multiDets.length ? multiDets : selectedDet !== null ? [selectedDet] : []); return; }
+    if (what === 'turnback') {
+      const code = lv.world.crown_turn_back();
+      if (code === 0) { commit({ op: 'crown', kind: 5 }); afterLocalChange(); }
+      else ui.toast(code === -6 ? 'The stores cannot pay what the Crown asks.' : 'No punitive army is on the road.', 'bad');
+      updateHud(); updateSelection(); return;
+    }
     if (what === 'licence') {
       const code = lv.world.buy_licence();
       if (code === 0) { commit({ op: 'crown', kind: 2 }); afterLocalChange(); ui.toast('You hold the licence to crenellate.', 'good'); }
@@ -4910,7 +4921,7 @@ function travellerVillages(): TVillage[] {
   const me = mk(lv, 'me', myTag(), myName, true), w = lv.world;
   me.world = { tick: () => w.tick(), journeys_flat: () => [...w.journeys_flat(), ...summonsJourneys(false)], link_points: (x, y) => w.link_points(x, y), walk_route: (a, b, c, d) => w.walk_route(a, b, c, d) };
   const crown: TVillage = { key: 'crown', tag: CROWN_TAG, name: 'the Crown', mine: false, x: 2300, z: 0, radius: 270, color: ROYAL_COLOR, roadFrom: crownRoadFrom,
-    world: { tick: () => w.tick(), journeys_flat: () => summonsJourneys(true), link_points: () => [], walk_route: () => [] } };
+    world: { tick: () => w.tick(), journeys_flat: () => [...summonsJourneys(true), ...punitiveJourneys()], link_points: () => [], walk_route: () => [] } };
   return [me, ...[...rivals.values()].map(r => mk(r.village, r.key, tagOf(r.key), r.name, false)), crown];
 }
 /** Your soldiers on the Crown's campaign as journeys (kind JK.SUMMONS): marching out to the royal city (`home` false) or coming home from it (`home` true). */
@@ -4940,16 +4951,196 @@ async function setupRoyal() {
   const east = await collectInSlices(NV, (a, b) => terrain_land_rows(seedBig, EAST_X0, -HALF, EAST_COLS, STEP, a, b), 8, {});
   terrain.loadEast(east); minimap.paintBase(terrain); bigMap.paintBase(terrain);
   const t1 = performance.now(); await nextFrame();
-  const w = World.new_royal_city(seedBig);
+  const w = (await loadRoyal()) ?? World.new_royal_city(seedBig);   // (a siege under way was saved with the village: see saveRoyal)
+  if (lv.world.crown_war_flat()[8]) w.royal_set_king(myTag());   // (we took the crown: the city is ours)
   const t2 = performance.now();
   const v = new Village(w, 'crown', ROYAL_NAME, false, shared, ROYAL_COLOR);
   // its buildings' models are made a slice at a time (they are many: made all at once they held the page for seconds); the full sync at the end then finds them all made
   const f = w.buildings_flat(), opts = w.options_flat(), hp = w.building_health(), n = f.length / 10;
   for (let k = 0; k < n; k += 80) { v.view.sync(f.subarray(0, Math.min(n, k + 80) * 10), shared.radii, hp, opts); await nextFrame(); }
+  v.onReport = onRoyalReport;
   royal = v; villagesChanged(); refreshTerrain(w);
   v.syncFull(); v.markCaughtUp();
   forestDirtyFlag = true; atmo.invalidateShadows(); updatePeers();
   console.info(`The Royal March: ground ${Math.round(t1 - t0)} ms, the royal city's world ${Math.round(t2 - t1)} ms, drawn ${Math.round(performance.now() - t2)} ms (${w.building_count()} buildings).`);
+}
+
+// ---------- the siege of the Crown (siege_crown.rs; docs/FEUDAL-PLAN.md "Phase 2c as built") ----------
+// The royal city is a world on every page: an army that goes against it fights there, a ring at a time, as an army fights a village whose owner is away. The village's own
+// world only records what any attack records (the soldiers who left, `crown` kind 3; those who came back, `return` with SIEGE_TAG) and how the siege ended (`crown` kind 4).
+// In a game with other players each besieges their own copy of the city: what one does to it is not seen by the others (docs/MULTIPLAYER.md).
+const SIEGE_TAG = -2;
+const STAGE_NAMES = ['the outer bridge wall', 'the inner bridge wall', 'the bridge-head fort', 'the outer wall', 'the inner wall', 'the castle', 'the keep'];
+/** Field armies marching on the royal city: they go in when they stop before the ring in front. */
+const crownMarch = new Set<number>();
+let crownChoosing = false, crownGrace = 0, royalFighting = false, royalLimits: number[] | null = null;
+const royalSaveKey = () => saveKey() + ':royal';
+
+/** Is one of our field armies standing before the ring in front (a siege camp: no repairs while it stays), or on the king's road (the reserve refills half as fast)? */
+function royalCampRoad(): [boolean, boolean] {
+  if (!royal) return [false, false];
+  const lim = royalLimits ??= Array.from(World.royal_limits()), front = royal.world.royal_front(-1), f = lv.world.det_flat(), road = royalRoad ??= Array.from(World.royal_road_flat(seedBig));
+  let camp = false, onRoad = false;
+  for (let o = 0; o < f.length; o += 17) {
+    const x = f[o + 1], z = f[o + 2];
+    if (Math.hypot(x - front[0], z - front[1]) < lim[0]) camp = true;
+    if (!onRoad && x > 1000) for (let i = 0; i + 3 < road.length; i += 2) {
+      const ax = road[i], az = road[i + 1], dx = road[i + 2] - ax, dz = road[i + 3] - az, l2 = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
+      if (Math.hypot(ax + dx * t - x, az + dz * t - z) < lim[1]) { onRoad = true; break; }
+    }
+  }
+  return [camp, onRoad];
+}
+
+/** The royal city's tick, with the village's: the fight there, the next wave, and in quiet times its repairs. Then our armies before its walls go in, and a siege that nobody keeps up is lost. */
+function stepRoyal() {
+  const v = royal; if (!v || replay?.target === lv) return;
+  const w = v.world, [camp, road] = royalCampRoad();
+  w.royal_watch(camp, road); w.royal_step();
+  const ev = w.take_events(), ours = w.battle_active() && w.battle_tag() === myTag();
+  for (let i = 0; i + 3 < ev.length; i += 4) if (ev[i] === 31 && ev[i + 1] === 23 && ours) { const e = EVENT_TEXT(ev[i], ev[i + 1], ev[i + 2]); ui.log(e.text, e.tone, Number(lv.world.tick())); ui.toast(e.text, e.tone); }
+  const fighting = w.battle_active();
+  if (fighting || royalFighting || Number(w.tick()) % 15 === 0) v.afterTick();   // (a quiet city changes slowly: its repairs are drawn every half minute)
+  royalFighting = fighting;
+  checkCrownArrivals();
+  const cw = lv.world.crown_war_flat();
+  if (cw[0] && !fighting && !camp && !crownMarch.size && !crownChoosing && !w.royal_status()[1]) { if (++crownGrace > 30) endSiege(0); } else crownGrace = 0;   // (a minute's grace)
+}
+
+/** Armies that reached the ring in front go in (their soldiers leave our field: `crown` kind 3); one that stopped elsewhere forgets the errand. */
+function checkCrownArrivals() {
+  if (!royal || !crownMarch.size) return;
+  const f = lv.world.det_flat(), front = royal.world.royal_front(-1);
+  for (const id of [...crownMarch]) {
+    let o = -1; for (let k = 0; k < f.length; k += 17) if (f[k] === id) { o = k; break; }
+    if (o < 0) { crownMarch.delete(id); continue; }
+    if (pendingArmyOrders.has(id)) continue;
+    const st = f[o + 8]; if (st !== 0 && st !== 5) continue;
+    crownMarch.delete(id);
+    if (Math.hypot(f[o + 1] - front[0], f[o + 2] - front[1]) > 40) { ui.toast(`Army ${id} stopped short of the royal city.`, 'info'); continue; }
+    if (lv.world.battle_active()) { ui.toast('Your own village is under attack: the army waits before the royal city.', 'info'); continue; }
+    crownGoIn(id);
+  }
+}
+/** Field army `id` goes in against the ring in front (it stands before it). */
+function crownGoIn(id: number) {
+  if (!royal) return;
+  const u = Array.from(lv.world.crown_assault(id));
+  if (!u.some(n => n > 0)) return;
+  commit({ op: 'crown', kind: 3, idx: id });
+  const code = royal.world.royal_assault(Uint32Array.from(u), myTag(), lv.world.military_tech());
+  if (code < 0) { lv.world.return_refused_army_from(SIEGE_TAG, Uint32Array.from(u)); void commit({ op: 'return', kind: 1, units: u, tag: SIEGE_TAG }); ui.toast(code === -2 ? 'The royal city has no king to fight for now.' : 'The royal city cannot be attacked just now. Your army comes home.', 'info'); }
+  else { royal.afterTick(); ui.toast(code === 1 ? 'More of your soldiers join the assault on the royal city.' : `Your army storms ${STAGE_NAMES[royal.world.royal_status()[0]] ?? 'the royal city'}!`, 'good'); }
+  afterLocalChange(); updateHud();
+}
+
+/** The assault is over: our survivors come home (as from any attack), and either the king is taken (the victor chooses), the siege goes on (a camp stands), or it is lost. */
+function onRoyalReport(rep: number[]) {
+  if (!royal || rep[2] !== myTag()) return;
+  const surv = rep.slice(6, 12), none = RES.map(() => 0), back = surv.reduce((a, b) => a + b, 0);
+  lv.world.return_army_from(SIEGE_TAG, Uint32Array.from(surv), Int32Array.from(none));
+  void commit({ op: 'return', units: surv, loot: none, tag: SIEGE_TAG });
+  const st = royal.world.royal_status();
+  ui.log(`The assault on the royal city is over: ${back} of your soldiers come home; the Crown lost ${rep[4]} men.`, 'info', Number(lv.world.tick()));
+  if (st[1]) { void chooseCrownOutcome(); return; }
+  if (royalCampRoad()[0] || crownMarch.size) ui.toast(`The assault failed at ${STAGE_NAMES[st[0]] ?? 'the walls'}, but your siege camp holds: no repairs while it stands. Send more soldiers.`, 'info');
+  else endSiege(0);
+  updateHud();
+}
+
+/** The keep has fallen and the king is ours: a ransom (the Crown restored, nothing asked for a year), or the crown itself (single player only, for now). */
+async function chooseCrownOutcome() {
+  crownChoosing = true;
+  try {
+    const ransom = `${RANSOM_TEXT}. The Crown is restored: it asks nothing of you for a year and thinks of you as if nothing had happened.`;
+    const crown = !pveMode ? false : await ui.confirm(`The keep has fallen: the king is your prisoner. Take a ransom (${ransom}) or take the crown: your village rules the realm, the Crown asks nothing more and the royal city pays you its income every day.`, 'Take the crown', 'The king is taken', 'Take the ransom');
+    if (!pveMode) ui.toast(`The keep has fallen and the king pays his ransom: ${ransom} (Taking the crown is for single player games for now.)`, 'good');
+    endSiege(crown ? 2 : 1);
+  } finally { crownChoosing = false; }
+}
+const RANSOM_TEXT = '3000 coin, 2000 grain, 600 iron, 800 stone and 200 tools, by cart';
+
+/** The siege ends (`crown` kind 4): 0 lost, 1 a ransom, 2 the crown. The royal city is told too. */
+function endSiege(outcome: number) {
+  if (lv.world.crown_siege_end(outcome) !== 0) return;
+  commit({ op: 'crown', kind: 4, x: outcome });
+  if (royal && outcome > 0) { royal.world.royal_resolve(outcome, myTag()); royal.afterTick(); }
+  crownGrace = 0; saveRoyal(); afterLocalChange(); updateHud(); updateSelection();
+}
+
+/** The selected armies march on the royal city, after a warning: this is rebellion against one's liege. */
+async function marchOnCrown(ids: number[], ask = true): Promise<number> {
+  if (!royal) { ui.toast('The royal city is still being built on this page. Try again in a moment.', 'info'); return 0; }
+  const cw = lv.world.crown_war_flat(), st = royal.world.royal_status();
+  if (cw[8]) { ui.toast('You are the king: the royal city is yours.', 'info'); return 0; }
+  if (st[1] || st[2]) { ui.toast('The royal city has no king to fight for now.', 'info'); return 0; }
+  if (!ids.length) { ui.toast('Select a field army first (form one at the barracks), then send it against the royal city.', 'info'); return 0; }
+  if (lv.world.battle_active()) { ui.toast('You cannot march while your own village is under attack.', 'bad'); return 0; }
+  if (ask && !cw[0]) {
+    const lawful = cw[11] === 1;
+    const ok = await ui.confirm(`Marching on the royal city is rebellion against your liege. ${lawful ? 'You defied the king first: it is war, not felony.' : '<b>Without a defiance in force it is felony: your honour falls by 25</b> and every village hears of it.'} The Crown's opinion of you collapses at once. The city is fought ring by ring (two bridge walls, the bridge-head fort, the outer and inner walls, the castle, the keep), each defended by its own garrison (${STAGE_GARRISON_TOTAL} men in all, with ${st[4]} more in reserve) coming out in waves. After about three minutes without a fight it repairs itself, unless an army of yours camps before the ring in front. If the siege fails the Crown's opinion falls to -60 and its punitive army marches on your village.`, 'March on the king', 'Rebellion', 'Stay loyal');
+    if (!ok) return 0;
+  }
+  const front = royal.world.royal_front(-1);
+  const sent = await orderArmies(ids, async (id, i) => { const ok = await orderMarch(id, front[0] - i * 6, front[1] + (i % 2 ? 6 : -6) * Math.ceil(i / 2)); if (ok) crownMarch.add(id); return ok; });
+  if (sent) ui.toast(sent > 1 ? `${sent} armies march on the royal city. They storm ${STAGE_NAMES[st[0]]} when they arrive.` : `Your army marches on the royal city. It storms ${STAGE_NAMES[st[0]]} when it arrives.`, 'bad');
+  return sent;
+}
+let STAGE_GARRISON_TOTAL = 0;
+
+/** The war with the Crown on the Crown card: the punitive army, the siege and its rings, the attack. */
+function crownWarHtml(): string {
+  const cw = Array.from(lv.world.crown_war_flat()), [open, on, left, men, pg, pi, pc, paused, king, outcome, sieges] = cw;
+  let h = '';
+  if (on) h += `<p><b class="bad">The Crown's punitive army (${men} men) is on the king's road: it reaches you in ${Math.max(1, Math.ceil(left / DAY_TICKS))} day${left > DAY_TICKS ? 's' : ''}.</b> Pay what is owed and a fine to turn it back.</p><div class="btnrow"><button class="pbtn primary" data-act="crown:turnback">Pay ${goodsList([pg, pi, pc])} to turn it back</button></div>`;
+  if (king) return h + '<p><b>You are the king.</b> The Crown asks nothing of you; the royal city pays you its income every day.</p>';
+  if (paused) h += `<p>The ransomed Crown asks nothing of you for ${paused} more day${paused === 1 ? '' : 's'}.</p>`;
+  const st = royal ? Array.from(royal.world.royal_status()) : [];
+  if (st.length) {
+    const [stage, captive, , reserve, cap, state, quiet, road, bodies, fieldMen, waves, ruins, damaged] = st, gar = st.slice(16, 23), full = st.slice(23, 30);
+    STAGE_GARRISON_TOTAL = full.reduce((a, b) => a + b, 0);
+    const where = captive ? 'the keep has fallen: the king is taken' : `in front: <b>${STAGE_NAMES[stage] ?? 'the keep'}</b> (${stage + 1} of 7), ${gar[Math.min(6, stage)]} of ${full[Math.min(6, stage)]} men behind its gate`;
+    const mood = state === 3 ? `<b class="bad">under assault</b>: ${fieldMen} men in ${bodies} ranks on the field, wave ${waves}` : state === 2 ? '<b>under siege</b>: your camp stands before the ring, nothing is repaired' : state === 4 ? `quiet for now: repairs begin in ${Math.ceil(quiet / 30)} min unless a camp stands` : state === 1 ? `<b>repairing</b>${damaged ? `: ${damaged} damaged works` : ''}${ruins ? `, ${ruins} ruins to rebuild` : ''}, the garrisons refilled from the reserve` : 'whole and fully manned';
+    h += `<p>The royal city: ${where}. ${mood}. Reserve ${reserve} of ${cap}${road ? ' (your army on the king\'s road halves its refill)' : ''}. Rings behind: ${gar.slice(stage + 1).map((g, i) => `${STAGE_NAMES[stage + 1 + i]} ${g}`).join(', ') || 'none'}.</p>`;
+    if (!captive) h += `<div class="btnrow"><button class="pbtn ${open ? 'primary' : ''}" data-act="crown:attack" title="Send the selected field armies against the royal city">${open ? 'Send more armies against it' : 'March on the royal city…'}</button></div>`;
+  }
+  if (open) h += '<p class="muted">A siege is open: keep an army camped before the ring in front, or the siege is lost.</p>';
+  else if (outcome) h += `<p class="muted">Your last siege: ${['', 'lost', 'the king paid a ransom', 'you took the crown'][outcome]} (${sieges} assault${sieges === 1 ? '' : 's'} in all).</p>`;
+  return h ? `<h3>War with the Crown</h3>${h}` : '';
+}
+const goodsList = (v: number[]) => v.map((n, i) => n > 0 ? `${resIcon(CROWN_TRIBUTE_GOODS[i])}${n}` : '').filter(Boolean).join(' ') || 'nothing';
+
+/** The punitive army on the king's road, as a procession from the royal city to our village (JK.PUNITIVE). */
+function punitiveJourneys(): number[] {
+  const cw = lv.world.crown_war_flat();
+  return cw[1] ? [JK.PUNITIVE, myTag(), cw[3], 0, 0, cw[12], cw[12] + cw[13]] : [];
+}
+
+/** What the agent reads of the siege (agent.ts `crown_siege`). */
+function crownSiegeInfo(): Record<string, unknown> {
+  const cw = Array.from(lv.world.crown_war_flat()), st = royal ? Array.from(royal.world.royal_status()) : [];
+  return {
+    siege_open: cw[0] === 1, war_lawful_now: cw[11] === 1, king: cw[8] === 1, last_outcome: ['none', 'lost', 'ransom', 'crown'][cw[9]], assaults: cw[10], quiet_days_after_ransom: cw[7],
+    punitive_army: cw[1] ? { men: cw[3], ticks_left: cw[2], price_to_turn_back: { grain: cw[4], iron: cw[5], gold: cw[6] } } : null,
+    royal_city: st.length ? { ring_in_front: STAGE_NAMES[st[0]] ?? 'none (the keep has fallen)', ring: st[0], king_captive: st[1] === 1, reserve: st[3], reserve_cap: st[4], state: ['quiet', 'repairing', 'under siege (camp)', 'under assault', 'waiting for quiet'][st[5]], ticks_until_repairs: st[6], road_held: st[7] === 1, royal_men_on_field: st[9], waves: st[10], ruins: st[11], damaged: st[12], garrison: st.slice(16, 23), full_garrison: st.slice(23, 30), front: { x: st[13], z: st[14] } } : null,
+  };
+}
+
+/** The royal city as it stands, kept with the save when it is not as built (a siege under way, a ring fallen, men lost). */
+function saveRoyal() {
+  if (!royal || replay?.target === lv) return;
+  try {
+    const w = royal.world, st = w.royal_status(), pristine = !w.battle_active() && st[0] === 0 && st[3] === st[4] && st.slice(16, 23).every((g, i) => g === st[23 + i]) && st[11] === 0 && st[12] === 0;
+    if (pristine) { void deleteCheckpoint(royalSaveKey()); return; }
+    const bytes = w.snapshot();
+    void saveCheckpoint(royalSaveKey(), { meta: { rules: myRules, v: SYNC_PROTOCOL, site: -1, cmds: 0, lastCmd: '', tick: Number(w.tick()), savedAt: Date.now(), hash: String(w.state_hash()), sum: checksum(bytes) }, bytes });
+  } catch { /* storage full: the city is rebuilt whole on the next load */ }
+}
+/** The saved royal city, if it was saved by these rules and reads back as it was. */
+async function loadRoyal(): Promise<World | null> {
+  const cp = await loadCheckpoint(royalSaveKey());
+  if (!cp || cp.meta.rules !== myRules || cp.meta.v !== SYNC_PROTOCOL || checksum(cp.bytes) !== cp.meta.sum) return null;
+  try { const w = world_restore(cp.bytes); if (!w) return null; if (String(w.state_hash()) !== cp.meta.hash || !w.royal_status().length) { w.free(); return null; } return w; } catch { return null; }
 }
 
 /** A small caption floating over each procession on the road: what it is and between whom. */
