@@ -105,6 +105,7 @@ export class Minimap {
       const [x, y] = this.p(o.neutrals[i + 1], o.neutrals[i + 2]), k = o.neutrals[i], sc = big ? 1.6 : 1.05;
       c.save(); c.translate(x, y); c.scale(sc, sc); c.globalAlpha = o.neutrals[i + 3] ? 0.45 : 1; c.fillStyle = '#ffe9a8'; c.strokeStyle = '#000c'; c.lineWidth = 1.6 / sc; c.lineJoin = 'round';
       if (k === 4) { c.fillStyle = '#6fbf4a'; c.beginPath(); c.arc(0, 0, 3.6, 0, 6.3); c.fill(); c.stroke(); c.strokeStyle = '#102010'; c.lineWidth = 1.1 / sc; c.beginPath(); c.moveTo(-1.8, 0); c.lineTo(1.8, 0); c.moveTo(0, -1.8); c.lineTo(0, 1.8); c.stroke(); }   // the plague doctor's camp: a green sickly disc with a cross
+      else if (k === 6) { c.globalAlpha = 1; c.fillStyle = '#e2c491'; c.fillRect(-3, -1, 6, 4); c.strokeRect(-3, -1, 6, 4); c.beginPath(); c.moveTo(-4, -1); c.lineTo(0, -4); c.lineTo(4, -1); c.closePath(); c.fill(); c.stroke(); }
       else if (k === 5) { c.globalAlpha = 1; c.fillStyle = o.neutrals[i + 3] ? '#5b8fd8' : '#b9b0a0'; c.beginPath(); c.moveTo(-4, 3.5); c.lineTo(0, -3.5); c.lineTo(4, 3.5); c.closePath(); c.fill(); c.stroke(); c.fillStyle = '#111'; c.fillRect(-1.2, 0.5, 2.4, 3); }   // an abandoned mineshaft: a knoll with a dark mouth (blue while you hold it)
       else if (k === 2) { c.stroke(marks[k]); c.strokeStyle = '#ffe9a8'; c.lineWidth = 0.9 / sc; c.stroke(marks[k]); }
       else if (k === 3) { c.fillStyle = '#c0392b'; c.stroke(marks[k]); c.fill(marks[k]); c.fillStyle = '#ffe9a8'; c.beginPath(); c.arc(0.3, -1.1, 1.3, 0, 6.3); c.fill(); }   // a lair: a red banner with a pale skull on it

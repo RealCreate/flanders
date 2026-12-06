@@ -267,8 +267,7 @@ fn the_manor_survives_a_snapshot_and_is_hashed() {
 
 /// Turn a snapshot of the newest layout into one of layout L: the manor's block is dropped.
 fn as_layout_l(bytes: &[u8]) -> Vec<u8> {
-    let n = bytes.len(); let len = u32::from_le_bytes(bytes[n - 4..].try_into().unwrap()) as usize;
-    let mut v = bytes[..n - 4 - len].to_vec(); v[..8].copy_from_slice(b"FLWORLDL"); v
+    snapshot_at_layout(bytes, b"FLWORLDL")
 }
 
 #[test]

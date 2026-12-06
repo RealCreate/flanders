@@ -510,6 +510,24 @@ impl World {
         if let Some(b) = self.battle.as_mut() { for u in b.units.iter_mut().filter(|u| u.side == 1 && u.kind < 4) { u.set_weight(ROYAL_WEIGHT); } b.tactics.tech[1] = tactics::EQUIP_MASK; }
         self.push_event(EV_CROWN, CR_PUNITIVE_HERE, 0);
     }
+    pub(crate) fn loyalist_result(&mut self, won: bool) {
+        let round = self.loyalist_round();
+        if round == 0 { return; }
+        self.homage.loyalist_round = 0;
+        if !won {
+            self.crown_siege_end(0);
+        } else if round == 1 {
+            self.homage.loyalist_round = 2;
+            self.crown_send_punitive();
+            if let Some(p) = self.crown_siege.punitive.as_mut() {
+                p.arrive = p.arrive.saturating_add(5 * DAY);
+                p.units = p.units.map(|n| (n * 3 / 2).min(300));
+            }
+        } else {
+            self.crown_siege_end(2);
+        }
+    }
+
     /// The punitive army plundered: it takes a tribute's worth at most (what is owed, or a season's tribute), and what it takes pays what is owed.
     pub(crate) fn punitive_loot(&mut self) -> [i32; N_RES] {
         let mut loot = [0i32; N_RES];
@@ -532,7 +550,7 @@ impl World {
             self.push_event(EV_CROWN, CR_INCOME, ROYAL_INCOME[0].1);
             return true;
         }
-        self.tick < self.crown_siege.paused_until
+        self.loyalist_round() != 0 || self.tick < self.crown_siege.paused_until
     }
 }
 
@@ -542,7 +560,7 @@ impl World {
     /// war on the Crown: without a defiance in force it is war without defiance (honour -25, phase 1), and the Crown's opinion collapses as on any declaration.
     /// Returns the soldiers that went (empty: none, or we are the king).
     pub fn crown_assault(&mut self, id: u32) -> Vec<u32> {
-        if self.crown_siege.king { return vec![]; }
+        if self.crown_siege.king || self.loyalist_round() != 0 { return vec![]; }
         let u = self.det_send_to(id, SIEGE_TAG);
         if u.iter().all(|&n| n == 0) { return u; }
         let at_war = self.wars.iter().any(|w| w.0 == CROWN && self.tick < w.1 + 30 * DAY);
@@ -556,9 +574,18 @@ impl World {
     }
     /// How the siege ended (the `crown` op, kind 4): 0 lost (Crown opinion -60 and the punitive army sets out), 1 the keep fell and we take a ransom, 2 the keep
     /// fell and we take the crown. 0 done, -1 no siege of ours is open, -2 nonsense.
+    pub fn feudal_claim_crown(&mut self) -> i32 {
+        if !self.feudal_crown_eligible() { return -3; }
+        if self.crown_siege.siege_since == 0 || self.crown_siege.king || self.loyalist_round() != 0 { return -1; }
+        self.homage.loyalist_round = 1;
+        self.crown_siege.punitive = None;
+        self.crown_send_punitive();
+        0
+    }
+
     pub fn crown_siege_end(&mut self, outcome: u8) -> i32 {
         if outcome > 2 { return -2; }
-        if self.crown_siege.siege_since == 0 || self.crown_siege.king { return -1; }
+        if self.crown_siege.siege_since == 0 || self.crown_siege.king || self.loyalist_round() != 0 { return -1; }
         self.crown_siege.siege_since = 0;
         let now = self.tick;
         match outcome {
@@ -587,6 +614,7 @@ impl World {
     /// Pay what the punitive army came for while it is on the road (the `crown` op, kind 5): the overdue tribute and a fine, at once; it turns back.
     /// 0 turned back, -1 none on the road, -6 the stores cannot pay it.
     pub fn crown_turn_back(&mut self) -> i32 {
+        if self.loyalist_round() != 0 { return -1; }
         let Some(p) = self.crown_siege.punitive else { return -1 };
         if TRIBUTE_GOODS.iter().zip(p.price).any(|(&r, n)| self.stock[r as usize] < n) { return -6; }
         for (&r, n) in TRIBUTE_GOODS.iter().zip(p.price) { self.stock[r as usize] -= n; }

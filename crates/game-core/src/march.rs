@@ -1195,8 +1195,10 @@ impl World {
         let ns = nav_static(self.seed); let ov = self.ov();
         let siege = if units[4] + units[5] > 0 { 1 } else { 0 };
         let (which, target) = self.muster_target();
+        let guard = self.castle_guard_target(ally);
+        let target = guard.unwrap_or(target);
         let Some(cell) = self.near_free(&ns, &ov, target.0, target.1, siege) else { return 0; };
-        let custom = self.rally[which].is_some();
+        let custom = guard.is_some() || self.rally[which].is_some();
         let spawn = cell_xy(cell);
         let net = self.net(); let obst = self.obst();
         let distance = |p: (f32, f32)| (p.0 - spawn.0).hypot(p.1 - spawn.1);

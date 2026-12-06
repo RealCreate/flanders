@@ -673,6 +673,19 @@ Each phase is playable on its own and ends with tests (core unit tests in a new 
 | **7. The Church** | 3.9 | Optional flavour with teeth | S |
 | **8. Claiming the crown** | 3.3 King | End game for a big multiplayer world | M |
 
+### Phase 4–8 implementation on this branch
+
+* The Feudal realm in the town hall lists known villages, titles, honour, bonds, obligations and the bishop. The clock marks open obligations. The agent bridge exposes
+  `realm`, `homage`, `summon`, `arbitrate` and `enfeoff`.
+* Homage offers, acknowledgements, summons and settlements use a travelling dispatch ledger. The page reads arrived dispatches from its copy of the other village and
+  signs its own receipt. Losing a connection while a herald travels does not require the recipient to be online at the moment of arrival. Service uses guest armies.
+* Cleared camps are eligible manor sites. A Manor House loans a worker for grain, a Tower House watches the surrounding camps, and a knight's fee supplies a knight and
+  four retainers. A vassal can receive a fief from its lord. A force of at least 15 can contest an enemy's fief at the site, and a garrison of that size holds it.
+* Marriage consent uses an exchange of heralds. A married house can send a gold dowry, and a peace can be backed by pledged soldiers. Kin and fellow vassals share a peace.
+* The bishop reacts to abbey tithes, chapels, the piety charter and Sunday hostilities. Excommunication removes chapel happiness and lowers other villages' opinions until penance.
+* A multiplayer Duke can choose the crown after winning the existing royal siege with three vassals, including two Counts. After the keep falls, the claimant must defeat two loyalist counterattacks. Single-player siege outcomes follow the existing rules.
+* State uses snapshot layout N, rules revision 15 and sync protocol 10. Layouts through M still load without feudal bonds or holdings.
+
 ### Balance targets
 
 * A Baron who answers every Crown summons with soldiers should lose about as much as one week's wages a season; scutage should cost a bit more than serving, so serving is the

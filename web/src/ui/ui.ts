@@ -216,7 +216,7 @@ export class UI {
     return `
 <div id="stage"><canvas id="gl"></canvas><div class="vignette"></div><div id="labels"></div></div>
 <header class="topbar" hidden id="topbar">
-  <div class="brand"><h1>Flanders</h1><span class="sub" id="sub">Day 1 · Spring</span></div>
+  <div class="brand"><h1>Flanders</h1><span class="sub" id="sub">Day 1 · Spring</span><span class="sub" id="feudal-obligations" title="See the Feudal realm in your town hall" hidden></span></div>
   <div class="treasury" id="treasury"></div>
   <div class="vitals">
     <button type="button" class="pill" id="v-pop" aria-label="Open villagers" title="Villagers / housing"><span class="ic">${icon('pop', 16)}</span><b>0</b></button>

@@ -8,7 +8,7 @@
 // This file has no imports from the game, so it runs under plain node (tests/sync.test.mjs).
 
 /** Version of the sync protocol: the shape of the hash message and of the hello. Bump it when either changes. Builds with another version cannot judge each other. */
-export const SYNC_PROTOCOL = 9;   // 8: the `crown` op's kinds 3-5 (the siege of the Crown, siege_crown.rs), which builds of 7 refuse; 9: the manor (manor.rs): the `manor` op, the `realm` op's kinds 6-9 and the bailiff's journey (kind 10), which builds of 8 refuse or ignore
+export const SYNC_PROTOCOL = 10;   // 8: the `crown` op's kinds 3-5 (the siege of the Crown, siege_crown.rs), which builds of 7 refuse; 9: the manor (manor.rs): the `manor` op, the `realm` op's kinds 6-9 and the bailiff's journey (kind 10), which builds of 8 refuse or ignore
 
 /** What a copy needs from the world it keeps (the wasm `World` has all of this). */
 export interface SimWorld { tick(): bigint; state_hash(): bigint; state_hash_parts(): BigUint64Array | bigint[] }

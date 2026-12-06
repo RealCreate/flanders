@@ -163,8 +163,7 @@ fn opinions_honour_and_defiances_survive_a_snapshot_and_are_hashed() {
 
 /// Turn a snapshot of the newest layout into one of layout I: the manor's block (M), the siege's block (L), the Crown's block (K) and the opinions' block (J) are dropped.
 fn as_layout_i(bytes: &[u8]) -> Vec<u8> {
-    let strip = |b: &[u8]| { let n = b.len(); let len = u32::from_le_bytes(b[n - 4..].try_into().unwrap()) as usize; b[..n - 4 - len].to_vec() };
-    let mut v = strip(&strip(&strip(&strip(bytes)))); v[..8].copy_from_slice(b"FLWORLDI"); v
+    snapshot_at_layout(bytes, b"FLWORLDI")
 }
 
 #[test]
@@ -198,4 +197,146 @@ fn war_brings_even_a_devoted_village_down_to_minus_eighty() {
     w.declare_war(7); assert_eq!(w.relation(7), -80, "the old -80 - max(r, 0)");
     let mut t = world(); t.rel_add(1, 90); t.hear(JK_WAR, 1, true); assert_eq!(t.relation(1), -80);
     assert!(world_restore(&w.snapshot()).is_some(), "a war of -170 is a valid modifier");
+}
+
+fn deliver_feudal(from: &mut World, from_tag: i32, to: &mut World, to_tag: i32) {
+    from.tick += DAY;
+    to.tick += DAY;
+    let dispatches = from.homage_letters(to_tag, to.homage_seen(from_tag));
+    for l in dispatches.chunks_exact(3) {
+        assert!(to.homage_receive(from_tag, l[0], l[1] as u8, l[2]));
+        assert!(!to.homage_receive(from_tag, l[0], l[1] as u8, l[2]));
+    }
+}
+
+#[test]
+fn homage_needs_two_local_records_and_survives_reload() {
+    let (mut lord, mut vassal) = (world(), world());
+    let terms = 40 + 10 * 64;
+    assert!(!lord.homage_send(2, 3, terms, 0.0), "there is no offer to accept");
+    assert!(vassal.homage_send(1, 1, terms, 100.0));
+    assert!(vassal.homage_letters(1, 0).is_empty(), "the procession is still on the road");
+    deliver_feudal(&mut vassal, 2, &mut lord, 1);
+    assert!(lord.homage_send(2, 3, terms, 100.0));
+    assert_eq!(vassal.liege_tag(), CROWN, "the reply is still on the road");
+    deliver_feudal(&mut lord, 1, &mut vassal, 2);
+    assert_eq!(vassal.liege_tag(), 1);
+    assert_eq!(vassal.relation(1), 15);
+    let restored = world_restore(&vassal.snapshot()).unwrap();
+    assert_eq!(restored.state_hash(), vassal.state_hash());
+    assert_eq!(restored.liege_tag(), 1);
+    vassal.defiance_arrived(1);
+    assert_eq!(vassal.liege_tag(), CROWN);
+    assert!(lord.has_bond(2), "only his own command breaks his half");
+    lord.hear(JK_DEFY, 2, false);
+    assert!(!lord.has_bond(2));
+}
+
+#[test]
+fn scutage_is_paid_once_and_charged_at_dispatch() {
+    let (mut lord, mut vassal) = (world(), world());
+    assert!(vassal.homage_send(1, 1, 680, 0.0));
+    deliver_feudal(&mut vassal, 2, &mut lord, 1);
+    assert!(lord.homage_send(2, 3, 680, 0.0));
+    deliver_feudal(&mut lord, 1, &mut vassal, 2);
+    assert!(!lord.homage_send(2, 5, 5 + 64 * 11, 0.0), "above the agreed quota");
+    assert!(lord.homage_send(2, 5, 5 + 64 * 5, 0.0));
+    deliver_feudal(&mut lord, 1, &mut vassal, 2);
+    lord.stock[GD as usize] = 0;
+    assert!(vassal.homage_send(1, 6, 0, 0.0));
+    assert_eq!(vassal.stock[GD as usize], 250);
+    assert!(!vassal.homage_send(1, 6, 0, 0.0));
+    deliver_feudal(&mut vassal, 2, &mut lord, 1);
+    assert_eq!(lord.stock[GD as usize], 50);
+}
+
+#[test]
+fn sunday_treachery_against_kin_can_be_cleansed_by_penance() {
+    let mut w = world();
+    assert!(w.bishop_act(1));
+    assert!(w.feudal_relatives(1, &[7]));
+    w.bishop_add(-25);
+    w.tick = 6 * DAY;
+    w.declare_war(7);
+    assert_eq!(w.honour(), 20);
+    assert_eq!(w.bishop_flat(), [-85, 1, 1]);
+    assert!(w.bishop_act(2));
+    assert_eq!(w.bishop_flat(), [-20, 1, 0]);
+    assert_eq!(w.stock[GD as usize], 0);
+}
+
+#[test]
+fn promoting_a_fief_changes_its_yield_and_survives_reload() {
+    let mut w = world();
+    let site = terrain::neutrals(w.seed).iter().position(|p| p.0 == 2).unwrap();
+    assert!(!w.fief_act(1, site as u32));
+    w.neutral_done[site] = true;
+    assert!(w.fief_act(1, site as u32));
+    assert_eq!(w.fief_workers(), 1);
+    let restored = world_restore(&w.snapshot()).unwrap();
+    assert_eq!(w.state_hash(), restored.state_hash());
+    let grain = w.stock[GR as usize];
+    w.homage_day();
+    assert_eq!(w.stock[GR as usize], grain + 14);
+    assert!(w.fief_act(3, site as u32));
+    assert!(!w.fief_act(3, site as u32));
+    assert_eq!(w.fief_workers(), 0);
+    assert_eq!((w.army[0], w.army[3]), (4, 1));
+    let old = world_restore(&snapshot_at_layout(&w.snapshot(), b"FLWORLDM")).unwrap();
+    assert!(old.fiefs_flat().is_empty());
+}
+
+#[test]
+fn a_hostage_returns_once_and_breaking_the_peace_costs_the_pledged_soldier() {
+    let (mut home, mut host) = (world(), world());
+    home.army[0] = 4;
+    assert!(home.treaty_set(1, TREATY_PEACE, 5));
+    assert!(host.treaty_set(2, TREATY_PEACE, 5));
+    assert!(home.homage_send(1, 22, 1, 0.0));
+    deliver_feudal(&mut home, 2, &mut host, 1);
+    assert_eq!(home.army[0], 3);
+    assert!(!host.homage_send(2, 23, 1, 0.0));
+    host.tick = 6 * DAY;
+    home.tick = 6 * DAY;
+    assert!(host.homage_send(2, 23, 1, 0.0));
+    deliver_feudal(&mut host, 1, &mut home, 2);
+    assert_eq!(home.army[0], 4);
+    home.tick += 20 * DAY;
+    assert!(home.treaty_set(1, TREATY_PEACE, 5));
+    assert!(home.homage_send(1, 22, 1, 0.0));
+    home.defiance_arrived(1);
+    assert_eq!(home.honour(), 20);
+    assert_eq!(home.army[0], 3);
+    assert!(home.hostage_flat().is_empty());
+}
+
+#[test]
+fn the_dukes_claim_needs_two_counts_and_two_loyalist_victories() {
+    let mut duke = world();
+    duke.realm.title = 3;
+    duke.crown_siege.siege_since = 1;
+    assert_eq!(duke.feudal_claim_crown(), -3);
+    for tag in [2, 3, 4] {
+        let mut vassal = world();
+        vassal.tick = duke.tick;
+        assert!(vassal.homage_send(1, 1, 680, 0.0));
+        deliver_feudal(&mut vassal, tag, &mut duke, 1);
+        assert!(duke.homage_send(tag, 3, 680, 0.0));
+        deliver_feudal(&mut duke, 1, &mut vassal, tag);
+        if tag != 4 {
+            vassal.realm.title = 2;
+            assert!(vassal.homage_send(1, 28, 2, 0.0));
+            deliver_feudal(&mut vassal, tag, &mut duke, 1);
+        }
+    }
+    assert_eq!(duke.feudal_claim_crown(), 0);
+    assert_eq!(duke.loyalist_round(), 1);
+    assert_eq!(duke.crown_turn_back(), -1);
+    assert_eq!(duke.crown_war_flat()[8], 0);
+    duke.loyalist_result(true);
+    assert_eq!(duke.loyalist_round(), 2);
+    assert_eq!(duke.crown_war_flat()[8], 0);
+    duke.loyalist_result(true);
+    assert_eq!(duke.loyalist_round(), 0);
+    assert_eq!(duke.crown_war_flat()[8], 1);
 }

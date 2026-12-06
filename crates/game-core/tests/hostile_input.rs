@@ -40,7 +40,7 @@ fn no_command_panics_on_hostile_arguments() {
         let mut r = Rng(0x9E37_79B9_7F4A_7C15 ^ seed.wrapping_mul(0x1234_5678_9ABC_DEF1));
         let mut w = village();
         for round in 0..4000 {
-            let op = r.next() % 49; if std::env::var("TRACE").is_ok() { eprintln!("seed {seed} round {round} op {op}"); }
+            let op = r.next() % 50; if std::env::var("TRACE").is_ok() { eprintln!("seed {seed} round {round} op {op}"); }
             let t0 = std::time::Instant::now();
             match op {
                 0 => { w.place(r.b(), r.i(), r.i(), r.b()); }
@@ -114,6 +114,13 @@ fn no_command_panics_on_hostile_arguments() {
                     let _ = (w.manor_flee(t, n), w.manor_harbour(t, n), w.manor_give_back(t, n), w.manor_keep(t, n), w.manor_got_back(t, n), w.journey_start(10, t, r.i(), r.f()));
                     if r.next() % 3 == 0 { w.choose(r.b()); for _ in 0..r.pick(&[1usize, 30, 241]) { w.step(); } }
                     let _ = (w.manor_flat(), w.manor_towns_flat(), w.manor_fled_to(t), w.manor_harboured(t), w.manor_gave_back(t), w.manor_sent_to(t), w.manor_runaways(), w.manor_would_return(t));
+                }
+                49 => {
+                    let tag = r.i();
+                    let kind = r.b();
+                    let arg = r.i();
+                    let _ = (w.homage_send(tag, kind, arg, r.f()), w.homage_receive(tag, r.i(), kind, arg));
+                    let _ = (w.fief_act(kind, r.u()), w.bishop_act(kind), w.feudal_relatives(kind, &r.flat()));
                 }
                 _ => { let n = r.pick(&[1, 2, 5]); for _ in 0..n { w.step(); } }
             }

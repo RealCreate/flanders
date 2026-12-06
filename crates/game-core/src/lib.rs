@@ -65,6 +65,7 @@ mod crown;
 mod royal;
 mod siege_crown;
 mod manor;
+mod homage;
 #[cfg(test)]
 mod manor_tests;
 pub use crown::CROWN;
@@ -498,11 +499,13 @@ pub struct World {
     #[serde(skip)] crown: crown::Crown,              // the Crown's dealings with this village: tribute, demands, trade, licence (crown.rs; layout K, hashed)
     #[serde(skip)] crown_siege: siege_crown::CrownWar,   // our war with the Crown: a siege of the royal city, the punitive army, a ransom or the crown (siege_crown.rs; layout L, hashed)
     #[serde(skip)] royal: Option<siege_crown::RoyalSiege>,   // only in the royal city's own world: its siege, garrison and reserve (siege_crown.rs; layout L, hashed)
+    #[serde(skip)] homage: homage::Homage,
     #[serde(skip)] manor: manor::Manor,   // villeins and free tenants, demesne, dues, custom, grievances, the court, runaways, the revolt (manor.rs; layout M, hashed)
     #[serde(skip)] realm: realm::Realm,   // decrees, charters, titles, focus (see realm.rs): saved in snapshot layout F, part of the state hash   // camps that come back, abbeys, mineshafts (see wilds.rs): saved in snapshot layout E, part of the state hash
 }
 
 /// Start of every world snapshot: a name and the layout version. Bump the version when a field of the world is added, removed or changes type (a snapshot of another layout is refused).
+const HOMAGE_SNAP_MAGIC: &[u8; 8] = b"FLWORLDN";
 const MANOR_SNAP_MAGIC: &[u8; 8] = b"FLWORLDM";   // + the manor: villeins, demesne, dues, custom, grievances, runaways, the revolt (manor.rs)
 const SIEGE_CROWN_SNAP_MAGIC: &[u8; 8] = b"FLWORLDL";   // + the war with the Crown, the royal city's siege and the weighted soldiers (siege_crown.rs)
 const CROWN_SNAP_MAGIC: &[u8; 8] = b"FLWORLDK";   // + the Crown's dealings with the village (crown.rs)
@@ -526,6 +529,18 @@ const OBJECTIVE_SNAP_MAGIC: &[u8; 8] = b"FLWORLD5";
 const TACTICS_SNAP_MAGIC: &[u8; 8] = b"FLWORLD4";
 const MARCH_SNAP_MAGIC: &[u8; 8] = b"FLWORLD3";
 const LEGACY_SNAP_MAGIC: &[u8; 8] = b"FLWORLD2";
+
+#[cfg(test)]
+fn snapshot_at_layout(bytes: &[u8], layout: &[u8; 8]) -> Vec<u8> {
+    let mut end = bytes.len();
+    for _ in layout[7]..bytes[7] {
+        let n = u32::from_le_bytes(bytes[end - 4..end].try_into().unwrap()) as usize;
+        end -= 4 + n;
+    }
+    let mut snapshot = bytes[..end].to_vec();
+    snapshot[..8].copy_from_slice(layout);
+    snapshot
+}
 
 /// Rebuild a world from `World::snapshot` bytes. None when the bytes are not a snapshot of this layout (damaged, or made by another build).
 #[wasm_bindgen]
@@ -567,6 +582,13 @@ pub fn world_restore(bytes: &[u8]) -> Option<World> {
     let mut siege_state: Option<SiegeState> = None;
     // layout M: a layout L body, then a block with the manor (manor.rs), then that block's length
     let mut manor_state: Option<manor::Manor> = None;
+    let mut homage_state: Option<homage::Homage> = None;
+    let (magic, payload) = if magic == HOMAGE_SNAP_MAGIC {
+        let (rest, len) = payload.split_at_checked(payload.len().checked_sub(4)?)?;
+        let (body, block) = rest.split_at_checked(rest.len().checked_sub(u32::from_le_bytes(len.try_into().ok()?) as usize)?)?;
+        homage_state = Some(bincode::deserialize(block).ok()?);
+        (MANOR_SNAP_MAGIC as &[u8], body)
+    } else { (magic, payload) };
     let (magic, payload) = if magic == MANOR_SNAP_MAGIC {
         let (rest, len) = payload.split_at_checked(payload.len().checked_sub(4)?)?;
         let (body, m) = rest.split_at_checked(rest.len().checked_sub(u32::from_le_bytes(len.try_into().ok()?) as usize)?)?;
@@ -707,6 +729,10 @@ pub fn world_restore(bytes: &[u8]) -> Option<World> {
             for (u, k) in b.units.iter_mut().zip(weights) { u.weight = k; }
         }
         w.crown_siege = war; w.royal = royal;
+    }
+    if let Some(state) = homage_state {
+        if !state.valid(w.tick, w.seed) { return None; }
+        w.homage = state;
     }
     match manor_state {
         Some(m) => { if m.revolt.is_some() && w.battle.is_none() { return None; } w.manor = m; }
@@ -885,7 +911,7 @@ fn demolition_refund_of(b: &Building) -> Vec<Amount> {
 impl World {
     /// The whole state of the village as bytes (the caches are not in it: they are rebuilt on demand). `world_restore` turns it back into the same world, to the last bit.
     pub fn snapshot(&self) -> Vec<u8> {
-        let mut v = MANOR_SNAP_MAGIC.to_vec();
+        let mut v = HOMAGE_SNAP_MAGIC.to_vec();
         let marches: Vec<_> = self.dets.iter().map(march::Det::save_march).collect();
         let battle = self.battle.as_ref();
         let tactical_state = (self, marches, self.military_tech, self.auto_bridge, battle.map(|b| &b.tactics));
@@ -915,6 +941,9 @@ impl World {
         // layout M: then the manor (manor.rs), then that block's length
         let m = bincode::serialize(&self.manor).expect("a world can be written");
         v.extend(&m); v.extend((m.len() as u32).to_le_bytes());
+        let n = bincode::serialize(&self.homage).expect("a world can be written");
+        v.extend(&n);
+        v.extend((n.len() as u32).to_le_bytes());
         v
     }
 
@@ -922,7 +951,7 @@ impl World {
     pub fn new(seed: u64, ox: i32, oy: i32) -> World {
         let mut w = World {
             seed, ox, oy, tick: 0, rng: Rng(seed ^ 0x9E3779B97F4A7C15 ^ ((ox as i64 as u64) << 20) ^ (oy as i64 as u64)),
-            buildings: vec![], deposits: terrain::deposits(seed), stock: [0; N_RES], population: 10, sick: 0, children: 3, elders: 0, born: 0, arrived: 0, enlisted: 0, left: 0, died: [0; 5], unburied: 0, buried: 0, graves_used: 0, devotion: 0, old_relations: vec![], opinions: vec![], honour: feudal::HONOUR_START, defied: vec![], wars: vec![], crown: crown::Crown::default(), crown_siege: Default::default(), royal: None, manor: manor::Manor::default(), married: vec![], last_envoy: vec![], market_sold: [0; market::MARKET_GOODS.len()], style: 0, hero: None, defer_roads: false, neutral_done: vec![], explored: vec![0; (FOG_NX * FOG_NY) as usize], choice: None, mood: 0, mood_until: 0, quarantine_until: 0, plague_start: 0, plague_end: 0, plague_camp: None, share_until: 0, caravans: vec![], journeys: vec![], arrivals: vec![], awaiting: vec![], delivered: vec![], treaties: vec![], warm: true, cold_days: 0, eff: 100, eff_first: 100, eff_rest: 100, jobs: 0,
+            buildings: vec![], deposits: terrain::deposits(seed), stock: [0; N_RES], population: 10, sick: 0, children: 3, elders: 0, born: 0, arrived: 0, enlisted: 0, left: 0, died: [0; 5], unburied: 0, buried: 0, graves_used: 0, devotion: 0, old_relations: vec![], opinions: vec![], honour: feudal::HONOUR_START, defied: vec![], wars: vec![], crown: crown::Crown::default(), crown_siege: Default::default(), royal: None, homage: Default::default(), manor: manor::Manor::default(), married: vec![], last_envoy: vec![], market_sold: [0; market::MARKET_GOODS.len()], style: 0, hero: None, defer_roads: false, neutral_done: vec![], explored: vec![0; (FOG_NX * FOG_NY) as usize], choice: None, mood: 0, mood_until: 0, quarantine_until: 0, plague_start: 0, plague_end: 0, plague_camp: None, share_until: 0, caravans: vec![], journeys: vec![], arrivals: vec![], awaiting: vec![], delivered: vec![], treaties: vec![], warm: true, cold_days: 0, eff: 100, eff_first: 100, eff_rest: 100, jobs: 0,
             events: vec![], sites: terrain::sites(seed), flow: [0; N_RES], meal_credit: 0, emergency_tools: [0; 2], estate: estate::Estate { active: true, ..Default::default() }, ledger: ledger::Ledger::new(DEFS.len()), levels: vec![], flats: vec![], roads: vec![], road_links: vec![], road_tier: vec![], road_conn: vec![], military_tech: 0, auto_bridge: false, rally: [None; 2], vets: [0; NK], train_acc: [0; NK], last_battle_frame: vec![], wilds: wilds::Wilds::default(), realm: realm::Realm::default(),
             army: [0; NK], queue: [0; NK], train_prog: 0, away: [0; NK], away_to: vec![], battle: None, raid_warning_ticks: 0, raid_warning_angle: 0.0, raid_warning_rf: 0.0, raid_warning_boss: false, raid_warning_name: 0, wildfires: vec![], craters: vec![], scorch: vec![], ruins: vec![], ruin_extra: vec![], shots: vec![], terrain_ver: 0, report: vec![], report_seq: 0, report_bought: false, greed: 0, dets: vec![], next_det: 0, felled: vec![], paints: vec![], paint_ver: 0, planted: vec![], groves: vec![], ov_cache: Default::default(), march_heights: Default::default(), march_routes: Default::default(), mem_cache: Default::default(), deposit_layout: Default::default(), links: vec![], moat_water: vec![], bridges: vec![], db_want: vec![], map_ver: 0, road_sig: 0, net_base: Default::default(), link_stamp: Default::default(), ground_cache: Default::default(), tree_memo: Default::default(), terrain_box: no_box(), terrain_box_n: 0, height_cache: Default::default(), battle_heights: Default::default(),
         };
@@ -1014,10 +1043,22 @@ impl World {
     /// Neutral places you know about: [kind, x, y, done] each (kind 0 abbey, 1 ruined castle, 2 bandit camp, 3 lair, 4 the plague doctor's camp, 5 abandoned mineshaft:
     /// done there means you hold it). Unseen places are left out.
     pub fn neutrals_flat(&self) -> Vec<f32> {
-        let mut v: Vec<f32> = terrain::neutrals(self.seed).iter().enumerate().filter(|(_, n)| self.is_seen(n.1, n.2)).flat_map(|(i, n)| [n.0 as f32, n.1, n.2, self.neutral_done.get(i).copied().unwrap_or(false) as u8 as f32]).collect();
+        let mut v: Vec<f32> = terrain::neutrals(self.seed).iter().enumerate()
+            .filter(|(_, n)| self.is_seen(n.1, n.2))
+            .flat_map(|(i, n)| {
+                let holder = self.fief_kind(i as u32);
+                if holder != 0 { [6.0, n.1, n.2, f32::from(holder)] }
+                else { [n.0 as f32, n.1, n.2, self.neutral_done.get(i).copied().unwrap_or(false) as u8 as f32] }
+            }).collect();
         if let Some(c) = self.plague_camp { v.extend([4.0, c.x, c.y, 0.0]); }   // the plague camp (kind 4) is always known
         for (j, m) in terrain::mineshafts(self.seed).iter().enumerate() { if self.is_seen(m.1, m.2) { v.extend([5.0, m.1, m.2, self.shaft_held(j) as u8 as f32]); } }
         v
+    }
+    pub fn manor_sites_flat(&self) -> Vec<f32> {
+        terrain::neutrals(self.seed).iter().enumerate()
+            .filter(|(_, n)| n.0 == 2 && self.is_seen(n.1, n.2))
+            .flat_map(|(site, n)| [site as f32, n.1, n.2, self.neutral_done.get(site).copied().unwrap_or(false) as u8 as f32])
+            .collect()
     }
     fn shaft_held(&self, j: usize) -> bool { self.wilds.shafts.get(j).is_some_and(|s| s.garrison.iter().sum::<u32>() > 0) }
     /// The known neutral place nearest (x, y) within `r`: [kind, x, y, done, strength needed (0 when none or unknown), gold, iron, h, index, a, b, c, road, pile, cart, cart days], or empty.
@@ -1032,6 +1073,11 @@ impl World {
             let d = (nx - x).hypot(ny - y);
             if d > r || !self.is_seen(nx, ny) || best.as_ref().is_some_and(|b| b.0 <= d) { continue; }
             let h = terrain::h01(self.seed ^ 0x52, i as i32, 3);
+            let fief = self.fief_kind(i as u32);
+            if fief != 0 {
+                best = Some((d, vec![6.0, nx, ny, 1.0, 0.0, 0.0, 0.0, 0.0, i as f32, f32::from(fief), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]));
+                continue;
+            }
             let done = self.neutral_done.get(i).copied().unwrap_or(false);
             let p = self.wilds.places.get(i).copied().unwrap_or_default();
             let (need, gold, iron) = match kind {
@@ -1092,7 +1138,7 @@ impl World {
             if code == 5 { self.reveal(mx, my, 80.0); self.push_event(EV_VISIT, 5, 0); }
             return code;
         };
-        if self.neutral_done.get(ni).copied().unwrap_or(true) { return -3; }
+        if self.fief_kind(ni as u32) != 0 || self.neutral_done.get(ni).copied().unwrap_or(true) { return -3; }
         if kind == 0 && self.tick < self.wilds.places.get(ni).map_or(0, |p| p.sacked_until) { return -7; }   // sacked by outlaws: the monks have nothing to give for now
         let cap = self.storage_cap(); let h = terrain::h01(self.seed ^ 0x52, ni as i32, 3);
         if kind == 3 {   // a lair: a real fight, won or lost on the field (see begin_lair_battle); not done until the boss is dead
@@ -1315,7 +1361,8 @@ impl World {
     fn staffing(&mut self) {
         self.jobs = self.buildings.iter().map(|b| DEFS[b.kind as usize].jobs * (b.tier as u32 + 1)).sum();
         self.children = self.children.min(self.population); self.elders = self.elders.min(self.population - self.children);
-        let workers = (self.adults().saturating_sub(self.sick)) * 7 / 10 * if self.tick < self.quarantine_until { 7 } else { 10 } / 10;
+        let available = self.adults().saturating_sub(self.sick) * 7 / 10;
+        let workers = available.saturating_sub(self.fief_workers()) * if self.tick < self.quarantine_until { 7 } else { 10 } / 10;
         self.eff = if self.jobs == 0 { 100 } else { (workers * 100 / self.jobs).min(100) };
         // buildings the player gave a set number of workers are filled first (scaled down together when the hands do not suffice), the rest share what is left:
         // food and wood first, then everything else
@@ -2644,7 +2691,7 @@ impl World {
     // ---------- relations (with reasons, honour and defiance: see feudal.rs) ----------
     /// All relations: [tag, value, marriage 0/1, treaty bits] each, for every village we hold an opinion of or are married to; treaty bits: 1 trade pact, 2 peace, 4 alliance.
     pub fn relations_flat(&self) -> Vec<i32> {
-        let mut tags = self.opinion_tags(); for &m in &self.married { if !tags.contains(&m) { tags.push(m); } }
+        let mut tags = self.opinion_tags(); for m in self.bonds_flat().chunks_exact(7).map(|row| row[0]) { if !tags.contains(&m) { tags.push(m); } } for &m in &self.married { if !tags.contains(&m) { tags.push(m); } }
         tags.retain(|&t| t != CROWN);   // (the Crown has its own card: `crown_flat`)
         tags.into_iter().flat_map(|t| [t, self.relation(t), self.married.contains(&t) as i32, self.has_treaty(t, TREATY_TRADE) as i32 | (self.has_treaty(t, TREATY_PEACE) as i32) << 1 | (self.has_treaty(t, TREATY_ALLIANCE) as i32) << 2]).collect()
     }
@@ -2669,7 +2716,7 @@ impl World {
         if tag == 0 || self.married.contains(&tag) { return -1; }
         if self.relation(tag) < 30 { return -21; }
         if self.stock[GD as usize] < 150 { return -6; }
-        self.stock[GD as usize] -= 150; self.married.push(tag); self.push_event(EV_DIPLO, 2, 0); 0
+        self.stock[GD as usize] -= 150; self.marriage_feudal(tag); self.married.push(tag); self.push_event(EV_DIPLO, 2, 0); 0
     }
     /// Declare war: relations plunge, treaties and marriage with them end. Without a defiance in force (and against a village that did us no wrong) it is war without
     /// defiance and costs honour (see feudal.rs).
@@ -2716,6 +2763,7 @@ impl World {
         } else if self.devotion > 0 && (now / DAY) % 2 == 0 { self.devotion -= 1; }
         // feelings cool towards indifference (allies keep them), grudges run out, honour comes back
         self.opinion_day();
+        self.homage_day();
         // a decision falls due: the player took too long, so the cautious default is taken
         if let Some((_, due)) = self.choice { if now >= due { let last = (self.choice_options() - 1) as u8; self.choose(last); } }
         // visitors and hard times
@@ -2796,7 +2844,7 @@ impl World {
             match j.kind {
                 TREATY_TRADE | TREATY_PEACE | TREATY_ALLIANCE => { self.treaty_set(j.tag, j.kind, j.arg.max(1) as u32); }
                 JK_ENVOY => { self.opinion_add(j.tag, OP_GIFT, 8); self.push_event(EV_DIPLO, 0, 0); }
-                JK_MARRIAGE => { if !self.married.contains(&j.tag) { self.married.push(j.tag); self.push_event(EV_DIPLO, 2, 0); } }
+                JK_MARRIAGE => { if !self.married.contains(&j.tag) { self.marriage_feudal(j.tag); self.married.push(j.tag); self.push_event(EV_DIPLO, 2, 0); } }
                 JK_DEFY => { self.defiance_arrived(j.tag); }
                 JK_WAR => { self.declare_war(j.tag); }
                 _ => {}
@@ -3209,6 +3257,12 @@ impl World {
         }
         u.to_vec()
     }
+    pub fn det_attack_to(&mut self, id: u32, tag: i32) -> Vec<u32> {
+        if self.feudal_peace(tag) { return vec![]; }
+        let army = self.det_send_to(id, tag);
+        if !army.is_empty() { self.sunday_hostilities(); }
+        army
+    }
     /// A refused attack never fought. Return only that contingent and leave other deployed soldiers in the field.
     pub fn return_refused_army(&mut self, counts: &[u32]) {
         for (k, &count) in counts.iter().take(NK).enumerate() {
@@ -3225,7 +3279,7 @@ impl World {
 
     pub fn start_raid_equipped(&mut self, angle: f32, atk: &[u32], tag: i32, tech: u16) -> bool {
         if !angle.is_finite() || angle.abs() > 7.0 { return false; }   // an angle comes from atan2 (-pi..pi); anything else is a forged command
-        if atk.len() < 5 || self.has_treaty(tag, TREATY_PEACE) || self.has_treaty(tag, TREATY_ALLIANCE) { return false; }
+        if atk.len() < 5 || self.feudal_peace(tag) || self.has_treaty(tag, TREATY_PEACE) || self.has_treaty(tag, TREATY_ALLIANCE) { return false; }
         if tag != 0 { self.opinion_add(tag, OP_ATTACKED, 0); }   // whoever marches on us is not our friend (-40 for 60 days)
         let c = |n: u32| n.min(300);
         let Some(atk) = kinds(atk) else { return false };
@@ -3386,7 +3440,7 @@ impl World {
     fn receive_goods_inner(&mut self, res: u8, amount: i32, from: i32) -> i32 {
         if res as usize >= N_RES || amount <= 0 || amount > 500 { return 0; }   // (a caravan carries at most 500)
         let cap = self.storage_cap(); let room = (cap - self.stock[res as usize]).max(0); let take = amount.min(room);
-        let pact = from != 0 && self.has_treaty(from, TREATY_TRADE);   // a pact with the seller, not with anybody (audit A1.3); the seller is paid what we pay, by `settle`
+        let pact = from != 0 && (self.has_treaty(from, TREATY_TRADE) || self.feudal_trade(from));   // a pact with the seller, not with anybody (audit A1.3); the seller is paid what we pay, by `settle`
         let worth = take * self.price_x100(res as usize) / 100 * if pact { 110 } else { 100 } / 100;
         let pay = worth.min(self.stock[GD as usize]);
         self.stock[res as usize] += take; self.stock[GD as usize] -= pay; pay
@@ -3589,9 +3643,11 @@ impl World {
         let Some(u) = kinds(units) else { return false };
         if u.iter().any(|&n| n > GUEST_MAX) { return false; }   // (first: a peer chooses these numbers, and their sum must not overflow)
         let total: u32 = u.iter().sum();
-        if tag == 0 || total == 0 || total > GUEST_MAX || !self.has_treaty(tag, TREATY_ALLIANCE) { return false; }
+        if tag == 0 || total == 0 || total > GUEST_MAX || !(self.has_bond(tag) || self.has_treaty(tag, TREATY_ALLIANCE)) { return false; }
         if self.dets.iter().filter(|d| d.ally != 0).count() >= GUEST_ARMIES || self.battle.as_ref().is_some_and(|b| b.bought) { return false; }
-        self.det_muster(u, tag) != 0
+        if self.det_muster(u, tag) == 0 { return false; }
+        self.observe_service(tag, total);
+        true
     }
     /// Our guests of this allied village go home: those not in a fight now leave, and their soldiers are returned (per kind) for the sender to take back. Guests in a fight stay until it is over.
     pub fn release_guests(&mut self, tag: i32) -> Vec<u32> {
@@ -3601,6 +3657,7 @@ impl World {
             for k in 0..NK { back[k] += d.units[k]; }
             false
         });
+        if back.iter().any(|&count| count != 0) && !self.dets.iter().any(|d| d.ally == tag) { self.clear_guest_service(tag); }
         back.to_vec()
     }
     /// For each field army, in the order of `det_flat`: 1 while its foot soldiers slow down to keep with riders or engines behind them (see `march::pace_caps`), else 0.
@@ -3831,7 +3888,8 @@ impl World {
     }
     /// The workforce in numbers: adults, workers (70% of the healthy adults, fewer in quarantine), children, elders, sick, jobs, workers placed, workers idle (placed nowhere), efficiency, workers promised by hand.
     pub fn staffing_totals(&self) -> Vec<u32> {
-        let workers = (self.adults().saturating_sub(self.sick)) * 7 / 10 * if self.tick < self.quarantine_until { 7 } else { 10 } / 10;
+        let available = self.adults().saturating_sub(self.sick) * 7 / 10;
+        let workers = available.saturating_sub(self.fief_workers()) * if self.tick < self.quarantine_until { 7 } else { 10 } / 10;
         let placed: u32 = self.buildings.iter().map(|b| b.staff).sum();
         let promised: u32 = self.buildings.iter().filter(|b| b.target >= 0).map(|b| (b.target as u32).min(DEFS[b.kind as usize].jobs * (b.tier as u32 + 1))).sum();
         vec![self.adults(), workers, self.children, self.elders, self.sick, self.jobs, placed, workers.saturating_sub(placed), self.eff, promised]
@@ -3845,6 +3903,7 @@ impl World {
         // (They used to count by number alone: four parks and three wells kept a village of any size content, and their tiers did nothing.)
         let pop = self.population.max(1) as i64;
         let mut h = 40 + AMENITIES.iter().map(|&(k, serves, max)| {
+            if k == CHAPEL && self.feudal_excommunicated() { return 0; }
             let served: i64 = self.buildings.iter().filter(|b| b.kind == k && b.hp > 0.0).map(|b| serves as i64 * (b.tier as i64 + 1)).sum();
             (max as i64 * served.min(pop) / pop) as i32
         }).sum::<i32>();
@@ -3951,7 +4010,7 @@ impl World {
             part(&|mix| {   // trade and diplomacy
                 for o in &self.opinions { mix(o.tag as i64 as u64); mix(o.reason as u64); mix(o.value as i64 as u64); mix(o.until); } for m in &self.married { mix(*m as i64 as u64); }
                 mix(self.honour as u64); for d in &self.defied { mix(d.0 as i64 as u64); mix(d.1); } for w in &self.wars { mix(w.0 as i64 as u64); mix(w.1); mix(w.2 as u64); }
-                self.crown.mix(mix); self.crown_siege.mix(mix);
+                self.homage.mix(mix); self.crown.mix(mix); self.crown_siege.mix(mix);
                 for c in &self.caravans { mix(c.start); mix(c.eta); mix(c.amount as u64); mix(c.res as u64); mix(c.to as i64 as u64); mix(c.escort as u64); } for j in &self.journeys { mix(j.kind as u64); mix(j.tag as i64 as u64); mix(j.arg as i64 as u64); mix(j.start); mix(j.arrive); } for a in &self.awaiting { mix(a[1] as u64); mix(a[2] as i64 as u64); } for t in &self.treaties { mix(t.until); mix(t.tag as u64); }
             }),
             part(&|mix| {   // the land the soldiers and the builders changed
@@ -4004,7 +4063,7 @@ pub fn state_hash_part_names() -> String { HASH_PART_NAMES.to_string() }
 /// Cheap once the navigation grid of `seed` has been built (see `warm_navigation`).
 /// Moved by hand when a rule changes that the scripted village of `rules_fingerprint` never meets (a repair in a battle, the mint, a burning building pulled down...),
 /// so that builds which would replay a history differently still tell each other apart. 1: the fixes of the audit of 29 November 2026, second round; 2: the tier balance; 3: crossbow and gun batteries, ramparts; 4: the library and its studies, the armoury's among them (docs/AUDIT-FIXES.md); 5: crossbowmen on stone walls (their bolts, pace and armour, the walk's height, crossbows handed back), and the archers posted in towers and on walls eat; 10: opinion with reasons, honour and defiance (feudal.rs), and high ground in battle (bows reach farther downhill, blows up a slope are weaker, climbing in a fight is slower); 11: the Crown without the map (crown.rs): titles granted by the Crown, tribute, summons, aids, the royal progress, trade by cart, the licence to crenellate; 12: the Royal March (phase 2b): the map runs east to x = 3000, carts to the Crown travel the real way to the royal city, the navigation grid and the fog of war cover the March; 12 also: a tower standing in the line of a wall joins its run (wallnet.rs); 13: the siege of the Crown (phase 2c, siege_crown.rs): a refusal below -50 after a warning sends the royal punitive army, weighted soldiers, the Crown's war and its outcomes; 14: the manor (phase 3, manor.rs): villeins and free tenants, demesne, boon-work, dues, the custom of the manor and grievances, the manor court and manumission, flight to chartered towns, the labourers after a plague, the peasants' revolt.
-const RULES_REVISION: u64 = 14;
+const RULES_REVISION: u64 = 15;
 
 #[wasm_bindgen]
 pub fn rules_fingerprint(seed: u64) -> String {

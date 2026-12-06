@@ -116,3 +116,36 @@ test('company orders replay alike on every copy and survive a checkpoint in the 
   assert.equal(b.world.state_hash(), a.world.state_hash(), 'two copies given the same orders stay alike');
   assert.equal(resumed.state_hash(), a.world.state_hash(), 'and so does one restored from a checkpoint');
 });
+
+test('arrived homage receipts replay independently in both villages', () => {
+  const lord = source([]).make(), vassal = source([]).make();
+  const lordLog = [], vassalLog = [];
+  const act = (w, cmds, command) => {
+    const cmd = { ...command, op: 'homage', tick: Number(w.tick()), n: cmds.length };
+    assert.deepEqual(applyCmd(w, cmd), [1]);
+    cmds.push(cmd);
+  };
+  const travel = (ticks) => {
+    for (let n = 0; n < ticks; n++) { vassal.step(); lord.step(); }
+  };
+  const accept = (to, cmds, from, toTag, fromTag) => {
+    const [rot, kind, x] = from.homage_letters(toTag, to.homage_seen(fromTag));
+    act(to, cmds, { rot, kind, x, idx: fromTag });
+    assert.equal(from.homage_letters(toTag, to.homage_seen(fromTag)).length, 0);
+  };
+  act(vassal, vassalLog, { kind: 1, idx: 40, x: 680, y: 80 });
+  assert.equal(vassal.homage_letters(40, 0).length, 0);
+  travel(51);
+  accept(lord, lordLog, vassal, 40, 41);
+  act(lord, lordLog, { kind: 3, idx: 41, x: 680, y: 80 });
+  travel(51);
+  accept(vassal, vassalLog, lord, 41, 40);
+  assert.equal(vassal.liege_tag(), 40);
+
+  for (const [w, cmds] of [[vassal, vassalLog], [lord, lordLog]]) {
+    const final = Number(w.tick()), replay = new Replay(source(cmds), final);
+    assert.ok(replay.advanceTo(final).reached);
+    assert.equal(replay.world.state_hash(), w.state_hash());
+    assert.equal(world_restore(w.snapshot()).state_hash(), w.state_hash());
+  }
+});

@@ -3,7 +3,7 @@
 // This file has no imports so it can be tested under plain node (tests/validate.test.mjs).
 
 /** Commands a peer may send. `cheat`, `flatten` and `demo` are testing tools: they exist in your own game on localhost but are never accepted from the network (nor is the legacy `attack`, see LEGACY). */
-export const PEER_OPS = ['place', 'upgrade', 'demolish', 'train', 'untrain', 'raid', 'refuse', 'return', 'form', 'march', 'recall', 'split', 'merge', 'halt', 'sendatk', 'repair', 'rebuild', 'garrison', 'bridge', 'option', 'treaty', 'caravan', 'choose', 'visit', 'batch', 'road', 'goods', 'accept', 'settle', 'turnback', 'carhome', 'hero', 'style', 'gate', 'field', 'envoy', 'marriage', 'war', 'clear', 'link', 'journey', 'arrive', 'defend', 'retreat', 'reinforce', 'buy', 'level', 'restart', 'workers', 'bribe', 'research', 'armybridge', 'battleorder', 'coorder', 'reserve', 'plant', 'zone', 'rally', 'sendaid', 'host', 'unhost', 'recallaid', 'ask', 'wild', 'realm', 'paint', 'heard', 'crown', 'manor'] as const;
+export const PEER_OPS = ['place', 'upgrade', 'demolish', 'train', 'untrain', 'raid', 'refuse', 'return', 'form', 'march', 'recall', 'split', 'merge', 'halt', 'sendatk', 'repair', 'rebuild', 'garrison', 'bridge', 'option', 'treaty', 'caravan', 'choose', 'visit', 'batch', 'road', 'goods', 'accept', 'settle', 'turnback', 'carhome', 'hero', 'style', 'gate', 'field', 'envoy', 'marriage', 'war', 'clear', 'link', 'journey', 'arrive', 'defend', 'retreat', 'reinforce', 'buy', 'level', 'restart', 'workers', 'bribe', 'research', 'armybridge', 'battleorder', 'coorder', 'reserve', 'plant', 'zone', 'rally', 'sendaid', 'host', 'unhost', 'recallaid', 'ask', 'wild', 'realm', 'paint', 'heard', 'crown', 'manor', 'homage', 'bishop', 'fief', 'feudal_relatives', 'homage_epoch'] as const;
 export type PeerOp = typeof PEER_OPS[number];
 
 export interface WireCmd {
@@ -143,12 +143,36 @@ export function sanitizeCmd(raw: unknown, allowTesting = false): WireCmd | null 
       if (!(isInt(out.idx) && out.idx >= 1 && out.idx <= 100_000)) return null;
     } else if (out.kind === 4) {   // kind 4 the siege ended: x 0 lost, 1 the keep fell and we took a ransom, 2 the keep fell and we took the crown
       if (!(isInt(out.x) && out.x >= 0 && out.x <= 2)) return null;
-    } else if (out.kind !== 2 && out.kind !== 5) return null;   // kind 2 the licence bought, kind 5 the punitive army turned back by paying
+    } else if (out.kind !== 2 && out.kind !== 5 && out.kind !== 6) return null;   // kind 2 the licence bought, kind 5 the punitive army turned back by paying
   }
   if (r.op === 'realm' && out.kind !== undefined && out.kind >= 6) {   // the manor's decrees (manor.rs): 6 the demesne 0-3, 7 the dues (a mask 0-15), 8 call the boon-work (1), 9 manumission (0)
     const v = out.idx ?? 0, ok = out.kind === 6 ? v >= 0 && v <= 3 : out.kind === 7 ? v >= 0 && v <= 15 : out.kind === 8 ? v === 1 : out.kind === 9 ? v === 0 : false;
     if (!ok) return null;
   }
+  if (r.op === 'homage_epoch' && !(isInt(out.idx) && out.idx > 0 && isInt(out.x) && out.x >= 1 && out.x <= MAX_EPOCH)) return null;
+  if (r.op === 'homage') {
+    const { kind, idx, x, y, rot } = out;
+    if (!(isInt(kind) && isInt(idx) && idx > 0 && isInt(x))) return null;
+    const receiving = rot !== undefined;
+    if (receiving ? !(isInt(rot) && rot > 0 && y === undefined) : !(isNum(y) && y >= 0 && y <= 3000)) return null;
+    const validTerms = (max: number) => x >= 1 && x <= max && (x & 63) >= 1 && (x & 63) <= 40
+      && ((x >> 6) & 127) >= 1 && ((x >> 6) & 127) <= 100;
+    const ok = kind >= 1 && kind <= 5 ? validTerms(kind === 5 ? 8191 : 32767)
+      : kind === 6 ? x >= 0 && x <= (receiving ? 8000 : 0)
+      : kind === 9 || kind === 13 || kind === 24 ? x >= 1 && x <= 500
+      : kind === 10 ? x >= 1 && x <= 3
+      : kind === 11 || kind === 27 ? x > 0 && x !== idx
+      : [28, 29].includes(kind) ? x >= 0 && x <= 3
+      : kind === 22 || kind === 23 ? x >= 1 && x <= 5
+      : [16, 17, 25, 26].includes(kind) ? x >= 0 && x < 4096
+      : [7, 8, 12, 14, 15, 18, 19, 20, 21].includes(kind) && x === 0;
+    if (!ok) return null;
+  }
+  if (r.op === 'feudal_relatives' && !(isInt(out.kind) && [1, 2, 3].includes(out.kind)
+    && out.units && out.units.length <= 64 && out.units.every((tag, i, tags) => tag > 0 && (i === 0 || tags[i - 1] < tag)))) return null;
+  if (r.op === 'bishop' && !(isInt(out.kind) && out.kind >= 0 && out.kind <= 2)) return null;
+  if (r.op === 'fief' && !(isInt(out.kind) && out.kind >= 1 && out.kind <= 3
+    && isInt(out.idx) && out.idx >= 0 && out.idx < 4096)) return null;
   if (r.op === 'manor') {   // runaway villeins (manor.rs): kind 1 ours went to town idx, 2 our town took in idx's, 3 we gave idx's back, 4 ours came back from idx, 5 we kept idx's; x how many (1-1000, 0-1000 for 5)
     if (!(isInt(out.kind) && out.kind >= 1 && out.kind <= 5 && isInt(out.idx) && out.idx !== 0 && isInt(out.x) && out.x >= (out.kind === 5 ? 0 : 1) && out.x <= 1000)) return null;
   }

@@ -220,6 +220,7 @@ impl World {
         let now = self.tick; let day = now / DAY; if day == 0 { return; }
         // a king pays himself the royal city's income; a ransomed Crown keeps quiet for a year (siege_crown.rs)
         if self.crown_war_day() { self.crown_service_home(); return; }
+        if self.liege_tag() != CROWN { self.crown_service_home(); return; }
         // tribute: every season
         if day % SEASON_DAYS == 0 {
             let t = self.tribute_due_now();
@@ -260,10 +261,11 @@ impl World {
     }
     /// Titles: granted by the Crown when renown makes the village eligible and its opinion is high enough (one step a day). Called from the realm's day.
     pub(crate) fn crown_titles(&mut self) {
+        if self.liege_tag() != CROWN { return; }
         let eligible = Self::title_of(self.renown());
         if eligible <= self.realm.title { return; }
         if self.crown_opinion() < GRANT_OPINION { if (self.tick / DAY) % 5 == 0 { self.push_event(EV_CROWN, CR_TITLE, self.realm.title as i32 + 1); } return; }
-        self.realm.title += 1; self.push_event(EV_REALM, realm::R_TITLE, self.realm.title as i32);
+        self.realm.title += 1; self.feudal_aid_occasion(); self.push_event(EV_REALM, realm::R_TITLE, self.realm.title as i32);
         if !self.crown.licence { self.crown.licence = true; self.push_event(EV_CROWN, CR_LICENCE, 1); }
     }
     fn crown_service_home(&mut self) {

@@ -41,16 +41,17 @@ export interface AgentHost {
   manorReclaims(): { key: string; name: string; demands: number }[];
   /** Do what a Manor section button does: 'manor:reclaim:tag:n', 'manor:give:tag:n' or 'manor:keep:tag:n' (the page builds the tag; see main.ts onAct). */
   manorAct(a: string): void;
+  feudal(key: string, kind: number, arg: number): boolean;
   /** A village's tag (who it is in the core). */
   tagOf(key: string): number;
 }
 
 /** Tools the agent may call. Anything else is refused. */
-export const AGENT_TOOLS = ['observe', 'catalog', 'buildings', 'probe', 'can_place', 'place', 'upgrade', 'option', 'demolish', 'repair', 'train', 'garrison', 'drawbridge', 'form_army', 'march_army', 'recall_army', 'defend_army', 'rivals', 'attack', 'prices', 'choice', 'decide', 'bribe', 'relations', 'envoy', 'gift', 'alliance', 'marriage', 'defy', 'declare_war', 'crown', 'crown_trade', 'buy_licence', 'crown_siege', 'attack_crown', 'manor', 'manor_set'] as const;
+export const AGENT_TOOLS = ['observe', 'catalog', 'buildings', 'probe', 'can_place', 'place', 'upgrade', 'option', 'demolish', 'repair', 'train', 'garrison', 'drawbridge', 'form_army', 'march_army', 'recall_army', 'defend_army', 'rivals', 'attack', 'prices', 'choice', 'decide', 'bribe', 'relations', 'envoy', 'gift', 'alliance', 'marriage', 'defy', 'declare_war', 'crown', 'crown_trade', 'buy_licence', 'crown_siege', 'attack_crown', 'manor', 'manor_set', 'realm', 'homage', 'summon', 'arbitrate', 'enfeoff'] as const;
 /** The most goods one gift may carry (the game itself allows 500). */
 export const MAX_GIFT = 100;
 
-const MUTATING = new Set(['place', 'upgrade', 'option', 'demolish', 'repair', 'train', 'garrison', 'drawbridge', 'form_army', 'march_army', 'recall_army', 'defend_army', 'attack', 'decide', 'bribe', 'envoy', 'gift', 'alliance', 'marriage', 'defy', 'declare_war', 'crown_trade', 'buy_licence', 'attack_crown', 'manor_set']);
+const MUTATING = new Set(['place', 'upgrade', 'option', 'demolish', 'repair', 'train', 'garrison', 'drawbridge', 'form_army', 'march_army', 'recall_army', 'defend_army', 'attack', 'decide', 'bribe', 'envoy', 'gift', 'alliance', 'marriage', 'defy', 'declare_war', 'crown_trade', 'buy_licence', 'attack_crown', 'manor_set', 'homage', 'summon', 'arbitrate', 'enfeoff']);
 /** The most goods one cart to the Crown may carry from an agent (the game itself allows 500). */
 export const MAX_CROWN_CART = 200;
 const NEVER_BUILD = new Set([15]);   // the town hall cannot be built (the game refuses it too)
@@ -202,6 +203,31 @@ export function startAgentBridge(host: AgentHost, port: number, token: string) {
     marriage(a) {
       if (a.confirm !== true) throw new Error('marriage needs confirm: true. It costs 150 gold and binds for good.');
       return { ok: host.diplomacy(rivalKey(a), 'marriage', 0, 0) };
+    },
+    realm() {
+      return { honour: w().honour(), liege: w().liege_tag(), bonds: Array.from(w().bonds_flat()),
+        inbox: Array.from(w().homage_inbox()), fiefs: Array.from(w().fiefs_flat()), bishop: Array.from(w().bishop_flat()) };
+    },
+    homage(a) {
+      const action = int(a.action ?? 1, 1, 4, 'action');
+      const days = int(a.days ?? 40, 1, 40, 'days'), soldiers = int(a.soldiers ?? 10, 1, 100, 'soldiers');
+      return { ok: host.feudal(rivalKey(a), action, days + 64 * soldiers + (a.castle_guard === true ? 8192 : 0) + (a.simple === true ? 16384 : 0)) };
+    },
+    summon(a) {
+      const days = int(a.days, 1, 40, 'days'), soldiers = int(a.soldiers, 1, 100, 'soldiers');
+      return { ok: host.feudal(rivalKey(a), 5, days + 64 * soldiers) };
+    },
+    arbitrate(a) {
+      const first = rivalKey(a), second = rivalKey({ key: a.other });
+      if (first === second) throw new Error('arbitration needs two distinct vassals');
+      return { first: host.feudal(first, 11, host.tagOf(second)), second: host.feudal(second, 11, host.tagOf(first)) };
+    },
+    enfeoff(a) {
+      const idx = int(a.site, 0, 4095, 'site');
+      if (a.confirm !== true) throw new Error('enfeoff needs confirm: true');
+      const ok = w().fief_act(3, idx);
+      if (ok) { host.commit({ op: 'fief', kind: 3, idx }); host.afterChange(); }
+      return { ok };
     },
     defy(a) {
       if (!allowAttack) throw new Error('defying other players is switched off. The human must open the game with allow_attack=1 to allow it.');

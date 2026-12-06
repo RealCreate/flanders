@@ -246,8 +246,7 @@ fn the_siege_survives_a_snapshot_and_is_hashed() {
 
 /// Turn a snapshot of the newest layout into one of layout K: the manor's block (M) and the siege's block (L) are dropped.
 fn as_layout_k(bytes: &[u8]) -> Vec<u8> {
-    let strip = |b: &[u8]| { let n = b.len(); let len = u32::from_le_bytes(b[n - 4..].try_into().unwrap()) as usize; b[..n - 4 - len].to_vec() };
-    let mut v = strip(&strip(bytes)); v[..8].copy_from_slice(b"FLWORLDK"); v
+    snapshot_at_layout(bytes, b"FLWORLDK")
 }
 
 #[test]

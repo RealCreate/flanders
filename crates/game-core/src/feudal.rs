@@ -69,7 +69,11 @@ pub const OP_SUSPICION: u8 = 21;
 pub const OP_REBELLION: u8 = 22;
 /// A town kept our runaway villeins when we demanded them back: -15 for 60 days (manor.rs; stored in the town's own world, it is how we feel about the town).
 pub const OP_HARBOURED: u8 = 23;
-pub const N_REASONS: u8 = 24;
+pub const OP_KIN: u8 = 24;
+pub const OP_FAILED_PROTECTION: u8 = 25;
+pub const OP_RIVAL_FIEF: u8 = 26;
+pub const OP_EXCOMMUNICATED: u8 = 27;
+pub const N_REASONS: u8 = 28;
 
 pub const GIFT_CAP: i32 = 30;
 pub const TRADE_CAP: i32 = 20;
@@ -109,7 +113,7 @@ fn timed(reason: u8) -> Option<(i32, u64)> {
 /// Modifiers that fade towards nothing day by day.
 fn fades(reason: u8) -> bool { matches!(reason, OP_OLD | OP_GIFT | OP_TRADE | OP_WAR | OP_TRIBUTE_LATE) }
 /// Modifiers that are worked out when asked, never stored.
-pub(crate) fn worked_out(reason: u8) -> bool { matches!(reason, OP_MARRIED | OP_HONOUR | OP_FEALTY) }
+pub(crate) fn worked_out(reason: u8) -> bool { matches!(reason, OP_MARRIED | OP_HONOUR | OP_FEALTY | OP_KIN | OP_EXCOMMUNICATED) }
 /// The most a stacking modifier can reach either way.
 /// (War reaches -200, so that a declaration brings even a devoted village down to -80: the old `-80 - max(r, 0)`.)
 fn cap(reason: u8) -> (i32, i32) { match reason { OP_GIFT => (-100, GIFT_CAP), OP_TRADE => (-100, TRADE_CAP), OP_WAR => (-200, 100), OP_TRIBUTE_LATE => (-60, 0), OP_SUSPICION => (-40, 0), _ => (-100, 100) } }
@@ -158,8 +162,11 @@ impl World {
     fn opinions_of(&self, tag: i32) -> Vec<(u8, i32, u64)> {
         let mut v: Vec<(u8, i32, u64)> = self.opinions.iter().filter(|o| o.tag == tag && self.opinion_in_force(o)).map(|o| (o.reason, o.value as i32, o.until)).collect();
         if self.married.contains(&tag) { v.push((OP_MARRIED, MARRIED_BONUS, 0)); }
+        else if self.feudal_kin(tag) { v.push((OP_KIN, 10, 0)); }
+        if self.excommunicated_peer(tag) { v.push((OP_EXCOMMUNICATED, -15, 0)); }
+        if self.has_bond(tag) { v.push((OP_FEALTY, 15, 0)); }
         if tag == crate::crown::CROWN {   // the Crown: our fealty, and our honour (this village's own, so it can be worked out here)
-            v.push((OP_FEALTY, crate::crown::FEALTY_BONUS, 0));
+            if self.liege_tag() == CROWN { v.push((OP_FEALTY, crate::crown::FEALTY_BONUS, 0)); }
             let h = honour_opinion(self.honour); if h != 0 { v.push((OP_HONOUR, h, 0)); }
         }
         v
@@ -167,13 +174,13 @@ impl World {
     fn relation_sum(&self, tag: i32, extra: i32) -> i32 {
         if tag == 0 { return 0; }
         let sum: i32 = self.opinions_of(tag).iter().map(|m| m.1).sum::<i32>() + extra;
-        let floor = if self.married.contains(&tag) { MARRIED_FLOOR } else { -100 };
+        let floor = if self.feudal_kin(tag) { MARRIED_FLOOR } else { -100 };
         sum.clamp(floor, 100)
     }
     /// Has this village wronged us lately (attacked us, defied us, made war on us without defiance, within those modifiers' time)? Then defying it costs no honour,
     /// and war on it is lawful.
     pub(crate) fn wronged_by(&self, tag: i32) -> bool {
-        self.opinions.iter().any(|o| o.tag == tag && matches!(o.reason, OP_ATTACKED | OP_DEFIED | OP_TREACHERY) && self.opinion_in_force(o))
+        self.opinions.iter().any(|o| o.tag == tag && matches!(o.reason, OP_ATTACKED | OP_DEFIED | OP_TREACHERY | OP_FAILED_PROTECTION | OP_RIVAL_FIEF) && self.opinion_in_force(o))
     }
     /// A defiance of ours against this village is in force for a war arriving now.
     fn defiance_in_force(&self, tag: i32) -> bool {
@@ -185,6 +192,8 @@ impl World {
         if tag == 0 { return; }
         let cost = if self.wronged_by(tag) { 0 } else { HONOUR_UNJUST_DEFIANCE };
         self.honour = (self.honour - cost).max(0);
+        if self.has_treaty(tag, TREATY_PEACE) { self.hostage_breach(tag, true); }
+        self.break_homage(tag);
         self.treaties.retain(|t| t.tag != tag); self.married.retain(|&m| m != tag);
         self.defied.retain(|d| d.0 != tag);
         if self.defied.len() >= MAX_DEFIED { self.defied.remove(0); }
@@ -196,6 +205,8 @@ impl World {
     /// Returns whether it was lawful.
     pub(crate) fn war_begins(&mut self, tag: i32) -> bool {
         let lawful = self.defiance_in_force(tag) || self.wronged_by(tag);
+        self.church_war(tag, lawful);
+        if self.has_treaty(tag, TREATY_PEACE) { self.hostage_breach(tag, true); }
         if !lawful { self.honour = (self.honour - HONOUR_WAR_WITHOUT_DEFIANCE).max(0); self.push_event(EV_DIPLO, 5, HONOUR_WAR_WITHOUT_DEFIANCE); }
         if self.wars.len() >= MAX_WARS { self.wars.remove(0); }
         self.wars.push((tag, self.tick, lawful));
@@ -266,15 +277,17 @@ impl World {
     pub fn hear(&mut self, kind: u8, tag: i32, lawful: bool) -> i32 {
         if tag == 0 { return -1; }
         match kind {
-            JK_DEFY => { self.treaties.retain(|t| t.tag != tag); self.married.retain(|&m| m != tag); self.opinion_add(tag, OP_DEFIED, 0); self.push_event(EV_DIPLO, 6, 0); }
+            JK_DEFY => { if self.has_treaty(tag, TREATY_PEACE) { self.hostage_breach(tag, false); } self.break_homage(tag); self.treaties.retain(|t| t.tag != tag); self.married.retain(|&m| m != tag); self.opinion_add(tag, OP_DEFIED, 0); self.push_event(EV_DIPLO, 6, 0); }
             JK_WAR => {
+                if self.has_treaty(tag, TREATY_PEACE) { self.hostage_breach(tag, false); }
+                if !lawful { self.homage_felony(tag); }
                 self.treaties.retain(|t| t.tag != tag); self.married.retain(|&m| m != tag);
                 let r = self.relation(tag); self.opinion_add(tag, OP_WAR, -80 - r.max(0));
                 if !lawful { self.opinion_add(tag, OP_TREACHERY, 0); }
                 self.push_event(EV_DIPLO, 7, !lawful as i32);
             }
             JK_ENVOY => { self.opinion_add(tag, OP_GIFT, 8); self.push_event(EV_DIPLO, 0, 0); }
-            JK_MARRIAGE => { if !self.married.contains(&tag) { self.married.push(tag); self.push_event(EV_DIPLO, 2, 0); } }
+            JK_MARRIAGE => { if !self.married.contains(&tag) { self.marriage_feudal(tag); self.married.push(tag); self.push_event(EV_DIPLO, 2, 0); } }
             HEAR_TREACHERY => { self.opinion_add(tag, OP_HEARD, 0); }
             _ => return -1,
         }

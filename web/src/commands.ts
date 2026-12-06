@@ -65,8 +65,16 @@ export function applyCmd(w: World, c: Cmd): number[] | undefined {
       else if (c.kind === 3) return Array.from(w.crown_assault(c.idx ?? 0));
       else if (c.kind === 4) w.crown_siege_end(c.x ?? 0);
       else if (c.kind === 5) w.crown_turn_back();
+      else if (c.kind === 6) w.feudal_claim_crown();
       else w.crown_trade(c.idx ?? 0, c.x ?? 0, c.y ?? 8, c.rot ?? 0, c.ax ?? 0);
       break;
+    case 'homage_epoch': w.homage_epoch(c.idx!, c.x!); break;
+    case 'homage':
+      if (c.rot === undefined) return [Number(w.homage_send(c.idx!, c.kind!, c.x!, c.y!))];
+      return [Number(w.homage_receive(c.idx!, c.rot, c.kind!, c.x!))];
+    case 'feudal_relatives': w.feudal_relatives(c.kind!, Int32Array.from(c.units!)); break;
+    case 'bishop': w.bishop_act(c.kind!); break;
+    case 'fief': w.fief_act(c.kind!, c.idx!); break;
     case 'manor':   // runaway villeins (manor.rs): 1 ours went to town idx, 2 our town took in idx's, 3 we gave idx's back, 4 ours came back from idx, 5 we kept idx's (x how many)
       if (c.kind === 1) w.manor_flee(c.idx ?? 0, c.x ?? 0);
       else if (c.kind === 2) w.manor_harbour(c.idx ?? 0, c.x ?? 0);
@@ -87,9 +95,9 @@ export function applyCmd(w: World, c: Cmd): number[] | undefined {
     case 'split': w.det_split(c.idx!, Uint32Array.from(c.units ?? [])); break;
     case 'merge': w.det_merge(c.idx!, c.kind!); break;
     case 'halt': w.det_halt(c.idx!); break;
-    case 'sendatk': return Array.from(c.to ? w.det_send_to(c.idx!, tagOf(c.to)) : w.det_send(c.idx!));   // (the units in the command are only what the sender claims: see attackUnits)
+    case 'sendatk': return Array.from(c.to ? w.det_attack_to(c.idx!, tagOf(c.to)) : w.det_send(c.idx!));   // (the units in the command are only what the sender claims: see attackUnits)
     case 'sendaid': return Array.from(c.to ? w.det_send_to(c.idx!, tagOf(c.to)) : w.det_send(c.idx!));   // our soldiers go to help an ally: they leave the field (and are counted as that village's contingent until they come home: audit A1.4)
-    case 'host': w.host_guests(c.tag ?? 0, Uint32Array.from(c.units ?? [])); break;   // the host village took an ally's soldiers in (only the host's village and its copies run this)
+    case 'host': return [Number(w.host_guests(c.tag ?? 0, Uint32Array.from(c.units ?? [])))];   // the host village took an ally's soldiers in (only the host's village and its copies run this)
     case 'unhost': w.release_guests(c.tag ?? 0); break;   // ...and sent them home
     case 'recallaid': case 'ask': break;   // requests between players: they change nothing in any village
     case 'defend': w.det_defend(c.idx!); break;   // a field army marches to the fight at home and joins the defenders

@@ -203,14 +203,10 @@ fn companies_survive_a_snapshot_and_both_copies_go_on_alike() {
     assert_eq!(back.battle_unit_companies(), w.battle_unit_companies());
     for _ in 0..20 { w.step(); back.step(); }
     assert_eq!(back.state_hash(), w.state_hash(), "the copy marches the same way");
-    // a village saved by the build before companies (layout G) still loads; its soldiers are put in companies again
-    // (peel off the manor of layout M, the siege of layout L, the Crown of layout K, the opinions of layout J and the painted ground of layout I first, then the companies of layout H)
-    let strip = |b: &[u8]| { let len = u32::from_le_bytes(b[b.len() - 4..].try_into().unwrap()) as usize; b[..b.len() - 4 - len].to_vec() };
-    let mut h = strip(&strip(&strip(&strip(&strip(&bytes)))));
-    h[..8].copy_from_slice(b"FLWORLDH");
+    // Snapshots from before companies still load and their soldiers regroup.
+    let h = snapshot_at_layout(&bytes, b"FLWORLDH");
     assert!(world_restore(&h).is_some(), "a layout H snapshot (before ground paint) still loads");
-    let mut old = strip(&h);
-    old[..8].copy_from_slice(b"FLWORLDG");
+    let old = snapshot_at_layout(&bytes, b"FLWORLDG");
     let mut old = world_restore(&old).expect("a layout G snapshot");
     assert!(old.battle.as_ref().unwrap().tactics.companies.is_empty());
     old.battle_substep();
@@ -221,7 +217,7 @@ fn companies_survive_a_snapshot_and_both_copies_go_on_alike() {
 fn a_damaged_company_block_is_refused() {
     let mut w = village([12, 0, 0, 0, 0, 0]);
     fight(&mut w);
-    let mut bytes = w.snapshot();
+    let mut bytes = snapshot_at_layout(&w.snapshot(), b"FLWORLDH");
     let n = bytes.len();
     bytes[n - 4..].copy_from_slice(&(u32::MAX).to_le_bytes());
     assert!(world_restore(&bytes).is_none());

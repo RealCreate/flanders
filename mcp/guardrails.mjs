@@ -16,6 +16,8 @@ export const TOOLS = {
   crown_siege: { mutating: false }, attack_crown: { mutating: true, aggressive: true },
   // the manor (manor.rs): reading is free; decrees on the demesne, the dues, boon-work, manumission and runaways are ordinary acts, checked for shape
   manor: { mutating: false }, manor_set: { mutating: true },
+  realm: { mutating: false }, homage: { mutating: true }, summon: { mutating: true },
+  arbitrate: { mutating: true }, enfeoff: { mutating: true, costly: true },
 };
 
 /** The dues an agent may name in manor_set (the page's DUES, web/src/manor.ts). */
