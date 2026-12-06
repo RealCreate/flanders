@@ -99,6 +99,7 @@ fn letter(kind: u8, arg: i32) -> bool {
         18..=21 => arg == 0,
         14 | 27 => village(arg),
         28 => (0..=3).contains(&arg),
+        30 | 31 => matches!(arg, 1 | 2),
         29 => (0..=3).contains(&arg),
         22 | 23 => (1..=5).contains(&arg),
         24 => (1..=500).contains(&arg),
@@ -388,6 +389,19 @@ impl World {
             })
             .collect()
     }
+    pub fn homage_offers(&self, tag: i32) -> Vec<u8> {
+        self.homage
+            .sent
+            .iter()
+            .filter(|l| {
+                l.tag == tag
+                    && matches!(l.kind, 1 | 2)
+                    && self.tick < l.at.saturating_add(TERM)
+                    && !self.has_bond(tag)
+            })
+            .map(|l| l.kind)
+            .collect()
+    }
     pub fn homage_inbox(&self) -> Vec<i32> {
         self.homage
             .inbox
@@ -456,12 +470,34 @@ impl World {
                     19 => l.kind == 18,
                     20 => l.kind == 5,
                     26 => l.kind == 25 && l.arg == arg,
+                    30 => i32::from(l.kind) == arg,
                     _ => false,
                 }
         });
+        let offer_open =
+            |l: &Letter| matches!(l.kind, 1 | 2) && self.tick < l.at.saturating_add(TERM);
+        let outgoing = self
+            .homage
+            .sent
+            .iter()
+            .any(|l| l.tag == tag && offer_open(l));
+        let outstanding_liege = self
+            .homage
+            .sent
+            .iter()
+            .any(|l| l.kind == 1 && l.arg & 16384 == 0 && offer_open(l));
         let allowed = match kind {
-            1 | 2 => self.can_add_bond(tag, kind == 1, arg),
-            3 | 4 => reply.is_some() && self.can_add_bond(tag, kind == 4, arg),
+            1 | 2 => {
+                !outgoing
+                    && !(kind == 1 && arg & 16384 == 0 && outstanding_liege)
+                    && self.can_add_bond(tag, kind == 1, arg)
+            }
+            3 | 4 => {
+                reply.is_some()
+                    && !outgoing
+                    && !(kind == 4 && arg & 16384 == 0 && outstanding_liege)
+                    && self.can_add_bond(tag, kind == 4, arg)
+            }
             5 => bond.is_some_and(|b| {
                 !b.lord
                     && b.release == 0
@@ -504,7 +540,14 @@ impl World {
                         .any(|f| f.site == arg as u32 && f.holder == tag)
             }
             18 => bond.is_some_and(|b| b.lord),
-            19 => reply.is_some(),
+            19 | 30 => reply.is_some(),
+            31 => {
+                self.homage
+                    .sent
+                    .iter()
+                    .any(|l| l.tag == tag && i32::from(l.kind) == arg && offer_open(l))
+                    && !self.has_bond(tag)
+            }
             20 => {
                 reply.is_some()
                     && self.away_to.iter().any(|a| {
@@ -628,6 +671,10 @@ impl World {
                 }
                 self.honour = (self.honour + 1).min(100);
             }
+            31 => self
+                .homage
+                .sent
+                .retain(|l| l.tag != tag || i32::from(l.kind) != arg),
             28 => {
                 if let Some(b) = self.homage.bonds.iter_mut().find(|b| b.tag == tag) {
                     b.rank_reported = arg as u8;
@@ -814,6 +861,22 @@ impl World {
             23 if self.homage.wards.contains(&(tag, arg as u8, false)) => {
                 self.homage.wards.retain(|w| *w != (tag, arg as u8, false));
                 self.army[0] = self.army[0].saturating_add(arg as u32).min(ARMY_MAX);
+            }
+            30 => self
+                .homage
+                .sent
+                .retain(|l| l.tag != tag || i32::from(l.kind) != arg),
+            31 => {
+                if self.homage.sent.iter().any(|l| {
+                    l.tag == tag
+                        && i32::from(l.kind) == arg + 2
+                        && self.tick < l.at.saturating_add(TERM)
+                }) {
+                    self.break_homage(tag);
+                }
+                self.homage
+                    .inbox
+                    .retain(|l| l.tag != tag || i32::from(l.kind) != arg);
             }
             28 if b.is_some() && !lord => self.homage.bonds[b.unwrap()].rank_reported = arg as u8,
             29 if b.is_some_and(|i| {

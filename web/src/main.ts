@@ -997,6 +997,13 @@ function onTrade(r: Rival, c: Cmd, res?: number[]): number | undefined {
       const lawful = kind === JK.WAR && r.village.world.war_lawful(myTag()) !== 0;   // (read off our copy of their village: their word is not needed)
       if (w.hear(kind, their, lawful) === 0) { commit({ op: 'heard', kind, idx: their, x: lawful ? 1 : 0 }); afterLocalChange(); }
       ui.toast(heardText(kind, r.name, lawful), 'bad');
+    } else if (kind === JK.MARRIAGE) {
+      if (!r.village.world.married_to(myTag())) return;
+      if (!w.married_to(their) && w.hear(kind, their, false) === 0) {
+        commit({ op: 'heard', kind, idx: their, x: 0 });
+        afterLocalChange();
+      }
+      ui.toast(arrivedText(kind, r.name, 'you', false), 'good');
     } else if (kind === JK.RECLAIM) {   // their bailiff demands runaway villeins back: we decide in the Manor section
       if (!pendingReclaims.some(p => p.tag === their)) pendingReclaims.push({ from: r.key, tag: their, name: r.name, n: c.x ?? 0 });
       ui.toast(`${arrivedText(kind, r.name, 'you', false)} Answer in the Manor section of your town hall.`, 'info'); sound.alert();
@@ -3066,6 +3073,8 @@ function feudalRealmHtml(): string {
       if (w.liege_tag() === -1 && their.liege_tag() !== myTag()) actions += button('Offer homage', 1, tag, standardHomage);
       if (their.liege_tag() === -1 && w.liege_tag() !== tag) actions += button('Invite to do homage', 2, tag, standardHomage);
       actions += button('Offer simple homage', 1, tag, standardHomage + 16384);
+      const pending = w.homage_offers(tag);
+      for (const kind of pending) actions += button(kind === 1 ? 'Withdraw offer' : 'Withdraw invitation', 31, tag, kind);
     } else {
       description = ` · ${b[1] ? 'Lord' : 'Vassal'} · ${b[2] & 63} service days, ${(b[2] >> 6) & 127} soldiers · ${b[4]} days served`;
       if (b[1] && w.battle_active()) actions += button('Ask for protection', 8, tag);
@@ -3100,7 +3109,7 @@ function feudalRealmHtml(): string {
     if (hostage) description += ` · ${hostage[1]} hostage(s) pledged`;
     else if (w.has_treaty(tag, 1)) actions += button('Pledge one soldier as a hostage', 22, tag, 1);
     for (const [, kind, arg] of inbox.filter(row => row[0] === tag)) {
-      if (kind === 1 || kind === 2) actions += button('Accept homage terms', kind + 2, tag, arg);
+      if (kind === 1 || kind === 2) actions += button('Accept homage terms', kind + 2, tag, arg) + button('Decline homage', 30, tag, kind);
       if (kind === 5) actions += button(`Pay ${2 * (arg & 63) * (arg >> 6)} gold scutage (+1 honour)`, 6, tag) + button('Refuse summons (−15 honour)', 7, tag);
       if (kind === 8) actions += '<p>Protection requested. Send an army as guests from the village list.</p>';
       if (kind === 9) actions += button(`Pay aid of ${arg} gold (+1 honour)`, 13, tag, arg);

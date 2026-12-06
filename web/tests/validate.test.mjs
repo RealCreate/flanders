@@ -14,8 +14,8 @@ test('every op the client sends is accepted', () => {
   for (const op of PEER_OPS) assert.ok(ok({ op, ...required[op] }), op);
 });
 
-test('hearing of a war or a defiance: only those two kinds, a village, and a lawful flag of 0 or 1', () => {
-  assert.ok(ok({ op: 'heard', kind: 5, idx: 9, x: 1 })); assert.ok(ok({ op: 'heard', kind: 7, idx: -4 }));
+test('hearing of a marriage, war or defiance needs a village and a lawful flag of 0 or 1', () => {
+  assert.ok(ok({ op: 'heard', kind: 4, idx: 9 })); assert.ok(ok({ op: 'heard', kind: 5, idx: 9, x: 1 })); assert.ok(ok({ op: 'heard', kind: 7, idx: -4 }));
   for (const bad of [{ kind: 3, idx: 9 }, { kind: 8, idx: 9 }, { kind: 5, idx: 0 }, { kind: 5 }, { idx: 9 }, { kind: 5, idx: 9, x: 2 }, { kind: 5, idx: 9, x: 0.5 }]) assert.equal(ok({ op: 'heard', ...bad }), null, JSON.stringify(bad));
 });
 test('the Crown: a cart of a known good (or a gift) with a sane amount, what is wanted, a price and an escort; or the licence; an army against it, the siege\'s end, the punitive army turned back', () => {

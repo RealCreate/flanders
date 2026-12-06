@@ -357,3 +357,21 @@ fn a_robbed_scutage_cart_cannot_be_credited() {
     vassal.tick += DAY;
     assert!(vassal.homage_letters(1, 1).is_empty());
 }
+
+#[test]
+fn crossed_offers_cannot_make_each_village_the_lord_of_the_other() {
+    let (mut a, mut b) = (world(), world());
+    assert!(a.homage_send(2, 1, 680, 0.0));
+    assert!(b.homage_send(1, 1, 680, 0.0));
+    assert!(!b.homage_send(3, 1, 680, 0.0));
+    deliver_feudal(&mut a, 1, &mut b, 2);
+    deliver_feudal(&mut b, 2, &mut a, 1);
+    assert!(!a.homage_send(2, 3, 680, 0.0));
+    assert!(!b.homage_send(1, 3, 680, 0.0));
+    assert!(a.homage_send(2, 31, 1, 0.0));
+    deliver_feudal(&mut a, 1, &mut b, 2);
+    assert!(a.homage_send(2, 3, 680, 0.0));
+    deliver_feudal(&mut a, 1, &mut b, 2);
+    assert_eq!(b.liege_tag(), 1);
+    assert_eq!(a.liege_tag(), CROWN);
+}

@@ -133,7 +133,7 @@ export function sanitizeCmd(raw: unknown, allowTesting = false): WireCmd | null 
     if (r.op === 'host' && !(out.from && isInt(out.tag))) return null;
     if (r.op === 'unhost' && !(out.to && isInt(out.tag))) return null;
   }
-  if (r.op === 'heard' && !(isInt(out.kind) && (out.kind === 5 || out.kind === 7) && isInt(out.idx) && out.idx !== 0 && (out.x === undefined || out.x === 0 || out.x === 1))) return null;   // another village's declaration of war (5) or defiance (7) reached us: idx their tag, x 1 when the war was lawful (feudal.rs)
+  if (r.op === 'heard' && !(isInt(out.kind) && [4, 5, 7].includes(out.kind) && isInt(out.idx) && out.idx !== 0 && (out.x === undefined || out.x === 0 || out.x === 1))) return null;   // another village's marriage (4), war (5) or defiance (7) reached us: idx their tag, x 1 when the war was lawful (feudal.rs)
   if (r.op === 'crown') {   // the Crown (crown.rs): kind 1 a cart to it (idx the goods, gift flag 64 allowed; x the amount; y what we want: a good 0-16 or 200 the licence; rot the price asked a unit in hundredths, 0 its price; ax the escort), kind 2 buy the licence to crenellate; kinds 3-5 the siege of the Crown (below)
     if (out.kind === 1) {
       if (!(isInt(out.idx) && out.idx >= 0 && out.idx < 128 && (out.idx & 63) < 17 && isInt(out.x) && out.x >= 1 && out.x <= 500 && isInt(out.y) && ((out.y >= 0 && out.y < 17) || out.y === 200))) return null;
@@ -163,6 +163,7 @@ export function sanitizeCmd(raw: unknown, allowTesting = false): WireCmd | null 
       : kind === 10 ? x >= 1 && x <= 3
       : [11, 14, 27].includes(kind) ? x > 0 && x !== idx
       : [28, 29].includes(kind) ? x >= 0 && x <= 3
+      : [30, 31].includes(kind) ? x === 1 || x === 2
       : kind === 22 || kind === 23 ? x >= 1 && x <= 5
       : [16, 17, 25, 26].includes(kind) ? x >= 0 && x < 4096
       : [7, 8, 12, 15, 18, 19, 20, 21].includes(kind) && x === 0;

@@ -684,7 +684,7 @@ Each phase is playable on its own and ends with tests (core unit tests in a new 
 * Marriage consent uses an exchange of heralds. A married house can send a gold dowry, and a peace can be backed by pledged soldiers. Kin and fellow vassals share a peace.
 * The bishop reacts to abbey tithes, chapels, the piety charter and Sunday hostilities. Excommunication removes chapel happiness and lowers other villages' opinions until penance.
 * A multiplayer Duke can choose the crown after winning the existing royal siege with three vassals, including two Counts. After the keep falls, the claimant must defeat two loyalist counterattacks. Single-player siege outcomes follow the existing rules.
-* State uses snapshot layout N, rules revision 16 and sync protocol 11. Layouts through M still load without feudal bonds or holdings.
+* State uses snapshot layout N, rules revision 17 and sync protocol 12. Layouts through M still load without feudal bonds or holdings.
 
 ### Balance targets
 
