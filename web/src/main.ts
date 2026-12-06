@@ -26,7 +26,8 @@ import { CATS, DEPOSIT, EVENT_TEXT, PLACE_ERRORS, RES, resIcon, STATUS, defs, FO
 import { PaintTool } from './painttool';
 import { GrassTufts } from './render/grasstufts';
 import { BATTLE_STRIDE, parseBoss, bossLine, bossTitle, hpFraction, raidAnnouncement, lairAnnouncement, reportBoss, reportLine } from './bosses';
-import { PenPreview } from './render/pen';
+import { PenPreview, type PenLook } from './render/pen';
+import { WALL_TOP } from './render/wallposts';
 import { AnchorGhost, anchorShape, doorInWorld } from './render/anchorghost';
 import { SelectionMark } from './render/selection';
 import { connectedWalls, planUpgrade } from './multiselect';
@@ -3028,11 +3029,21 @@ function penOutline(a: P | null, to: P, free: boolean): { pts: P[]; closed: bool
   return { pts: [a, free ? to : snap45(a, to)], closed: false };
 }
 
+/** How the pen's preview draws a stroke of this kind: walls and fences as the joined run that will stand (a new wall piece is a palisade), moats and rivers as the
+ *  band of the cut (the floor and its bank, as the core digs it), anything else as a post for each piece. */
+function penLook(kind: number): PenLook {
+  if (kind === 2) return { kind: 'wall', h: WALL_TOP[0], thick: 0.8 };
+  if (kind === 21) return { kind: 'wall', h: 1.3, thick: 0.35 };
+  if (kind === 24) return { kind: 'ditch', width: 2 * (3.0 * (1 + 0.13 * moatWidth) + 1.6) };
+  if (kind === 32) return { kind: 'ditch', width: 2 * (2.0 + 1.6) };
+  return { kind: 'posts' };
+}
+
 function penPreviewUpdate(kind: number, o: { pts: P[]; closed: boolean }) {
   const pieces = penBuild(kind, o.pts, o.closed).slice(0, 400), w = lv.world, stocks = Array.from(w.stocks());
   const afford = Math.min(...defs[kind].cost.map(([r, n]) => Math.floor(stocks[r] / Math.max(1, n))), 9999);
   let good = 0; const view = pieces.map((p, i) => { const ok = i < afford && placementCheck(w, kind, p.dx, p.dy) === 0; if (ok) good++; return { x: p.x, z: p.z, ok }; });
-  penPreview.set(view, o.closed ? [...o.pts, o.pts[0]] : o.pts);
+  penPreview.set(view, o.closed ? [...o.pts, o.pts[0]] : o.pts, penLook(kind), o.closed);
   const cost = defs[kind].cost.map(([r, n]) => `${n * good} ${RES[r].name.toLowerCase()}`).join(', ');
   ui.hint(`${defs[kind].name}: ${good} of ${pieces.length} pieces can be laid${good ? ' · ' + cost : ''} · ${penShape === 'path' ? 'double-click or Enter to build' : 'release to build'} · Alt = any angle`, good === 0);
 }

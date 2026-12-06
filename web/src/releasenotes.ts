@@ -6,6 +6,7 @@ export const RELEASES: Release[] = [
   {
     version: '0.10.0', date: '2026-12-03', title: 'Paint the ground, tall grass and a camera at eye height',
     added: [
+      'The wall pen shows what you will build: while you draw, a see-through wall (or fence) follows your stroke, joined from piece to piece, as tall and thick as the wall that will stand and stepping with the ground. Moats and rivers show the band they will cut. Green parts can be laid, red ones cannot.',
       'Split by pace (Split, By pace, the army\'s right-click menu, or T): one press makes an army of the foot soldiers, one of the knights and one of the siege engines. Each goes on with the orders it had, at its own speed, so the knights can ride ahead when you want them to.',
       'J merges the selected armies into one (a single army: with the nearest). Both keys can be changed in Settings, under Controls and keys.',
       'Crossbowmen: post archers from the barracks on stone wall pieces (two on a stone wall, three on a battlement, two more on a rampart). Each takes a crossbow (1 iron, 1 tools), handed back to the stores when he is taken down. They stand on the walk, wear the armour your armoury has researched, and in a raid their bolts go straight through mail and plate, so they are the answer to knights and armoured bosses.',
