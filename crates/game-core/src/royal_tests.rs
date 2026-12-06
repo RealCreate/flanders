@@ -118,7 +118,8 @@ fn the_royal_city_is_laid_out_the_same_every_time_on_dry_ground() {
     for b in &a.buildings {
         if matches!(b.kind, MOAT | RIVER | LOWER | RAISE | DRAWBRIDGE | BRIDGE | ROAD) { continue; }
         let h = a.height_ground(b.x, b.y);
-        assert!(h > 3.0 && !a.ground_is_wet(b.x, b.y, h), "{} at ({:.0}, {:.0}) on wet or low ground: {h}", DEFS[b.kind as usize].name, b.x, b.y);
+        let low_ok = matches!(b.kind, WALL | TOWER) && (b.x - cx).hypot(b.y - cy) > 330.0;   // (the walls across the land bridge run down the beach to the water's edge)
+        assert!(h > if low_ok { 0.5 } else { 3.0 } && !a.ground_is_wet(b.x, b.y, h), "{} at ({:.0}, {:.0}) on wet or low ground: {h}", DEFS[b.kind as usize].name, b.x, b.y);
         assert!(b.pad_h.is_finite() && b.hp > 0.0);
     }
     // every wall of the top tier carries the rampart with crossbows and guns; the inner castle stands on its hill above the town, the town above the lists
@@ -216,4 +217,64 @@ fn an_old_fog_map_moves_into_the_wider_grid() {
     assert_eq!(back.state_hash(), hash);
     // and the March can be seen
     let mut v = back; v.reveal(2300.0, 0.0, 100.0); assert!(v.is_seen(2300.0, 0.0));
+}
+
+/// The castle stands on its hill: the courtyard, the palace and the keep are at the hill's height, not down at the town's (the palace's pad once
+/// pinned the middle of the hill to the town's height, so the castle stood in a pit).
+#[test]
+fn the_castle_stands_on_its_hill_not_in_a_pit() {
+    for seed in [1u64, 1337] {
+        let w = World::royal_city(seed);
+        let (cx, cy) = terrain::ROYAL_CITY;
+        for r in [0.0f32, 20.0, 40.0, 60.0, 85.0] {
+            for a in [0.0f32, 1.6, 3.1, 4.7] {
+                let h = w.height_at(cx + a.cos() * r, cy + a.sin() * r);
+                assert!((h - royal::MOUND_H).abs() < 1.5, "seed {seed}: ground at r {r} a {a} is {h}, the hill is {}", royal::MOUND_H);
+            }
+        }
+        let town = w.height_at(cx + 150.0, cy);
+        assert!(royal::MOUND_H - town > 6.0, "the hill stands well above the town ({town})");
+        for b in w.buildings.iter().filter(|b| matches!(b.kind, TOWN_HALL | KEEP)) { assert!((b.pad_h - royal::MOUND_H).abs() < 1.5, "kind {} pad {}", b.kind, b.pad_h); }
+    }
+}
+
+/// The land bridge is held: two walls cross it from shore to shore, each with a gate on the king's road (so an army can pass) and towers.
+#[test]
+fn the_land_bridge_is_walled_across_with_a_gate_on_the_road() {
+    for seed in [1u64, 1337, 2026] {
+        let w = World::royal_city(seed);
+        let m = terrain::march(seed);
+        let on_road = |x: f32, y: f32| m.road.iter().any(|p| (p.0 - x).hypot(p.1 - y) < 3.0);
+        // the bridge's gates: gates west of the city's own works, standing on the road
+        let (cx, cy) = terrain::ROYAL_CITY;
+        let gates: Vec<&Building> = w.buildings.iter().filter(|b| b.kind == GATE && (b.x - cx).hypot(b.y - cy) > 330.0 && (b.x - m.deck[2] - 12.0).hypot(b.y - m.deck[3]) > 20.0).collect();
+        assert!(gates.len() >= 2, "seed {seed}: {} gates on the land bridge; all gates {:?}; spine {:?} .. {:?}; deck {:?}", gates.len(), w.buildings.iter().filter(|b| b.kind == GATE).map(|b| (b.x as i32, b.y as i32)).collect::<Vec<_>>(), m.spine.first(), m.spine.last(), m.deck);
+        for g in &gates {
+            assert!(on_road(g.x, g.y), "seed {seed}: the gate at ({}, {}) stands on the king's road", g.x, g.y);
+            // the line it belongs to: wall and tower pieces within 230 of it, roughly square to the road; it must reach near the water on both sides
+            let line: Vec<&Building> = w.buildings.iter().filter(|b| matches!(b.kind, WALL | TOWER) && (b.x - g.x).hypot(b.y - g.y) < 230.0 && (b.x - g.x).abs() < 12.0 + (b.y - g.y).abs() * 0.6).collect();
+            assert!(line.iter().filter(|b| b.kind == TOWER).count() >= 4, "seed {seed}: towers on the line at ({}, {})", g.x, g.y);
+            for side in [-1.0f32, 1.0] {
+                let far = line.iter().filter(|b| (b.y - g.y) * side > 0.0).max_by(|a, b| (a.y - g.y).abs().total_cmp(&(b.y - g.y).abs())).expect("the wall runs out both ways");
+                let (dx, dy) = (far.x - g.x, far.y - g.y); let l = dx.hypot(dy);
+                let beyond = w.height_at(far.x + dx / l * 14.0, far.y + dy / l * 14.0);
+                assert!(beyond < 1.5 || w.ground_is_wet(far.x + dx / l * 14.0, far.y + dy / l * 14.0, beyond), "seed {seed}: the wall ends at the water (ground {beyond} just past its end at ({}, {}))", far.x, far.y);
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore]
+fn dump_bridge_width() {
+    for seed in [1u64, 7, 42, 1337, 2026, 99999] {
+        let w = World::royal_city(seed); let m = terrain::march(seed); let sp = &m.spine;
+        let total: f32 = sp.windows(2).map(|p| (p[1].0 - p[0].0).hypot(p[1].1 - p[0].1)).sum();
+        let mut row = vec![];
+        for i in 0..=20 { let at = i as f32 / 20.0; let (mut left, mut p) = (total * at, sp[0]);
+            for q in sp.windows(2) { let l = (q[1].0 - q[0].0).hypot(q[1].1 - q[0].1); if left <= l { let t = left / l.max(1e-3); p = (q[0].0 + (q[1].0 - q[0].0) * t, q[0].1 + (q[1].1 - q[0].1) * t); break; } left -= l; p = q[1]; }
+            let mut wsum = 0; for s in [-1.0f32, 1.0] { let mut r = 0; while r < 400 && w.height_at(p.0, p.1 + s * r as f32) >= 3.6 { r += 2; } wsum += r; }
+            row.push(format!("{at:.2}:{}@{:.0}", wsum, p.0)); }
+        println!("seed {seed}: {}", row.join(" "));
+    }
 }

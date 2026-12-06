@@ -355,6 +355,11 @@ is no room for a city of this size far from the players without touching the lan
   grid (`march::nav_static`, built for the new strip only when an army or cart first needs it), the fog of war (`FOG_N` × a wider strip, with a snapshot migration), the
   minimap, camera bounds and the realm map. Village sites (`terrain::sites`) do not change.
 
+*Land bridge defences (added after the owner asked):* two walls cross the land bridge from water to water (at 40% and 85% of the way from the old land to the
+neck, where it is narrow, about 90 wide), each with a gatehouse on the king's road and towers at the shores and every few pieces (`royal_barrier` in royal.rs). The royal
+city's palace pad was also fixed so the castle stands on its hill instead of in a pit. These walls belong to the royal city's world: a player's army marching over the bridge
+in its own world is not stopped by them until the siege rules of phase 2c bring the Crown's works into a battle.
+
 #### 3.4.7 The royal castle: laid out like the strongest late-medieval fortresses
 
 **What the research says**:

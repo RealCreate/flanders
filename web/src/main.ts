@@ -2136,7 +2136,14 @@ function refreshTerrain(w: World, box: [number, number, number, number] | null =
   atmo.invalidateShadows();
   terrain.scorch = allScorch();
   syncPaint();
-  if (royal && w === royal.world) { terrain.refreshBox(w, ROYAL_BOX[0], ROYAL_BOX[1], ROYAL_BOX[2], ROYAL_BOX[3], 2300, 0); return; }   // (the whole city and its bridge-head: far from every village)
+  if (royal && w === royal.world) {   // (the whole city and its bridge-head: far from every village)
+    terrain.refreshBox(w, ROYAL_BOX[0], ROYAL_BOX[1], ROYAL_BOX[2], ROYAL_BOX[3], 2300, 0);
+    // the walls across the land bridge stand west of that box: the ground round each of them, in tiles
+    const b = w.buildings_flat(), tiles = new Set<string>();
+    for (let i = 0; i + 9 < b.length; i += 10) if (b[i + 2] < ROYAL_BOX[0]) tiles.add(Math.floor(b[i + 2] / REMOTE_TILE) + ',' + Math.floor(b[i + 3] / REMOTE_TILE));
+    for (const key of tiles) { const [ix, iz] = key.split(',').map(Number); terrain.refreshBox(w, ix * REMOTE_TILE - 8, iz * REMOTE_TILE - 8, (ix + 1) * REMOTE_TILE + 8, (iz + 1) * REMOTE_TILE + 8, 2300, 0); }
+    return;
+  }
   const ox = w.origin_x(), oz = w.origin_y();
   const others = [...rivals.values()].map(r => ({ x: r.village.ox, z: r.village.oz })).concat(lv ? [{ x: lv.ox, z: lv.oz }] : []).filter(p => Math.hypot(p.x - ox, p.z - oz) > 1);
   if (box) terrain.refreshBox(w, box[0], box[1], box[2], box[3], ox, oz, others);

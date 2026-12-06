@@ -44,10 +44,42 @@ const GATE_OPTS: u16 = 1 | (1 << 2) | (1 << 3);   // banners, spikes, guard hut
 const KEEP_OPTS: u16 = 1 | (1 << 1) | (1 << 2) | (1 << 3);   // banner, hoarding, turrets, beacon
 
 /// The turn (0..7) whose door faces the direction (dx, dy).
+/// Where the walls across the land bridge stand, as a share of the way from the old land to the neck: one well out on the bridge, one where it nears the neck (both where it is narrow, about 90 wide: past 0.9 it opens out into the March).
+const BRIDGE_LINES: [f32; 2] = [0.40, 0.85];
+/// The pieces of a wall across the land bridge stand this far apart (the gate's flanking towers two pieces out), and it runs at most this far each way.
+const BARRIER_STEP: f32 = 7.0;
+const BARRIER_MAX: f32 = 220.0;
+const BARRIER_TOWER_EVERY: usize = 5;
 fn facing(dx: f32, dy: f32) -> u8 { ((((dx.atan2(dy) / FRAC_PI_4).round() as i32) % 8 + 8) % 8) as u8 }
 
 impl World {
     /// Put up a finished building of the royal city: no checks and no cost (the Crown laid it out); its tier, design options and hit points as given.
+    /// A wall right across the land bridge at `at` (0 where it leaves the old land, 1 at the neck): a gatehouse where the king's road crosses the line, the wall
+    /// running out on both sides to the water's edge, a tower at each shore and every `BARRIER_TOWER_EVERY` pieces (the first pair flanking the gate).
+    fn royal_barrier(&mut self, m: &terrain::royal_march::March, at: f32) {
+        let sp = &m.spine;
+        let total: f32 = sp.windows(2).map(|p| (p[1].0 - p[0].0).hypot(p[1].1 - p[0].1)).sum();
+        let (mut left, mut p) = (total * at, sp[0]);
+        for q in sp.windows(2) { let l = (q[1].0 - q[0].0).hypot(q[1].1 - q[0].1); if left <= l { let t = left / l.max(1e-3); p = (q[0].0 + (q[1].0 - q[0].0) * t, q[0].1 + (q[1].1 - q[0].1) * t); break; } left -= l; p = q[1]; }
+        // the gate stands where the road comes nearest that point, the line square to the road there
+        let k: usize = (0..m.road.len()).min_by(|&a, &b| { let d = |i: usize| (m.road[i].0 - p.0).hypot(m.road[i].1 - p.1); d(a).total_cmp(&d(b)) }).unwrap_or(0);
+        let (a, b) = (m.road[k.saturating_sub(1)], m.road[(k + 1).min(m.road.len() - 1)]);
+        let (dx, dy) = (b.0 - a.0, b.1 - a.1); let l = dx.hypot(dy).max(1e-3); let (ux, uy) = (dx / l, dy / l);
+        let g = m.road[k];
+        self.royal_put(GATE, g.0, g.1, facing(ux, uy), 3, GATE_OPTS);
+        for side in [-1.0f32, 1.0] {
+            let (nx, ny) = (-uy * side, ux * side);
+            // how far the dry ground runs out that way (to the water's edge: the low beach too, or an army would walk round the end), at most `BARRIER_MAX`
+            let mut reach = BARRIER_STEP;
+            while reach < BARRIER_MAX { let (x, y) = (g.0 + nx * (reach + 4.0), g.1 + ny * (reach + 4.0)); let h = self.height_at(x, y); if h < 0.9 || self.ground_is_wet(x, y, h) { break; } reach += 1.0; }
+            let n = (reach / BARRIER_STEP).floor() as usize;
+            for i in 1..=n {
+                let (x, y) = (g.0 + nx * BARRIER_STEP * i as f32, g.1 + ny * BARRIER_STEP * i as f32);
+                if i == n || i % BARRIER_TOWER_EVERY == 2 { self.royal_put(TOWER, x, y, 0, 3, TOWER_OPTS); } else { self.royal_put(WALL, x, y, 0, 3, WALL_OPTS); }
+            }
+        }
+    }
+
     fn royal_put(&mut self, kind: u8, x: f32, y: f32, rot: u8, tier: u8, opts: u16) -> usize {
         let i = self.place_checked(kind, x, y, rot, None, -1) as usize;
         let b = &mut self.buildings[i]; b.tier = tier.min(max_tier(kind)); b.opts = opts; b.hp = battle::max_hp(kind, b.tier);
@@ -108,7 +140,7 @@ impl World {
         w.levels.push([cx, cy, R_MOUND, MOUND_H]);
         w.terrain_ver += 1;
         // the citadel: the palace castle in the middle (the town hall at the top tier: a whole concentric fortress, its gate to the south) and the keep behind it
-        { let p = w.height_at(cx, cy); let hall = &mut w.buildings[0]; hall.tier = 3; hall.opts = 1 | (1 << 1) | (1 << 2); hall.hp = battle::max_hp(TOWN_HALL, 3); hall.pad_h = p; }
+        { let p = MOUND_H; let hall = &mut w.buildings[0]; hall.tier = 3; hall.opts = 1 | (1 << 1) | (1 << 2); hall.hp = battle::max_hp(TOWN_HALL, 3); hall.pad_h = p; w.terrain_ver += 1; }   // (the hill's height, not `height_at`: that would read the hall's own old pad, at the town's height, and pin the courtyard down to it)
         w.royal_put(KEEP, cx, cy - 46.0, 0, 3, KEEP_OPTS);
         // the dry neck ditch where the hill faces the town's main (west) gate
         for k in 0..46 { let a = PI * 0.75 + k as f32 / 45.0 * PI * 0.5; w.royal_earthwork(LOWER, cx + a.cos() * 101.0, cy + a.sin() * 101.0, 9.0); }
@@ -139,6 +171,8 @@ impl World {
             w.royal_put(TOWER, fx - uy * s * 25.0, fy + ux * s * 25.0, 0, 3, TOWER_OPTS);
             w.royal_put(TOWER, d[0] - 6.0 - uy * s * 7.0, d[1] + ux * s * 7.0, 0, 2, TOWER_OPTS);
         }
+        // the land bridge is held too: two walls across it from shore to shore, each with a gatehouse on the king's road and towers, so an army must pass a gate
+        for at in BRIDGE_LINES { w.royal_barrier(&m, at); }
         // the king's road: from where it leaves the old land, over the bridge, to the drawbridge before the west gate; then on through the town to the castle
         let mut road = m.road.clone();
         road.pop();
