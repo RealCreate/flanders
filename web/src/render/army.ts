@@ -10,6 +10,7 @@ import { SiegeWorks } from './siegeworks';
 import { standHeight, onWater, chase } from './wading';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { wallAlong, wallSig, WALL_TOP, WALL_POST_GAP } from './wallposts';
+import { wallTowers } from './wallgraph';
 /** How long a crossbowman is drawn spanning his bow after a shot (a little under the core's reload, `cd` 3.2, so he is levelled again before he looses). */
 const CROSSBOW_RELOAD = 2.6;
 
@@ -78,7 +79,7 @@ export class ArmyView {
   private guards: Guard[] = [];
   private wallGuards: WallGuard[] = [];
   private wallSig = '';
-  private towers: { x: number; z: number; tier: number; keep?: boolean }[] = [];
+  private towers: { x: number; z: number; tier: number; keep?: boolean; lift?: number }[] = [];
   private legs = new Map<string, number[]>();
   /** Route finder from the village's pathfinding: [ax, az, bx, bz] -> [x, z, mode, ...] or null when there is no plain walking route. */
   plan: (ax: number, az: number, bx: number, bz: number) => number[] | null = () => null;
@@ -94,7 +95,9 @@ export class ArmyView {
     const sig = [...army, guards, buildings.length, ...garrison].join(',') + ':' + wallSig(buildings, garrison);
     const barr: number[] = []; const towers: number[] = [];
     for (let i = 0; i < buildings.length; i += S) { if (buildings[i] === 19) barr.push(i); if (buildings[i] === 3 || buildings[i] === 26) towers.push(i); }
-    const sig2 = sig + '|' + barr.concat(towers).join('.') + '|' + buildings[1] + '|' + towers.map(i => buildings[i + 1]).join('.');   // the hall and tower tiers change patrols and where archers stand
+    // (with archers in a tower, the wall pieces matter too: a tower in a wall is raised onto it, and its archers with it)
+    const manned = towers.some(i => (garrison[i / S] ?? 0) > 0), wallKey = manned ? buildings.reduce((a, v, j) => j % S === 0 && (v === 2 || v === 22) ? a + `${j}:${buildings[j + 1]},` : a, '') : '';
+    const sig2 = sig + '|' + barr.concat(towers).join('.') + '|' + buildings[1] + '|' + towers.map(i => buildings[i + 1]).join('.') + '|' + wallKey;   // the hall and tower tiers change patrols and where archers stand
     if (sig2 === this.sig) return; this.sig = sig2;
     const posts: Post[] = [];
     const hall = { x: buildings[2], z: buildings[3] };
@@ -119,9 +122,11 @@ export class ArmyView {
     }
     // tower archers
     this.towers = [];
+    const inWall = manned ? wallTowers(buildings) : new Map<number, { tier: number }>();
     for (const i of towers) {
-      const tier = buildings[i + 1], n = garrison[i / S] ?? 0, tx = buildings[i + 2], tz = buildings[i + 3], keep = buildings[i] === 26, ring = keep ? KEEP_RING : TOWER_RING, top = keep ? KEEP_TOP : TOWER_TOP;
-      this.towers.push({ x: tx, z: tz, tier, keep });
+      const tier = buildings[i + 1], n = garrison[i / S] ?? 0, tx = buildings[i + 2], tz = buildings[i + 3], keep = buildings[i] === 26, ring = keep ? KEEP_RING : TOWER_RING;
+      const wt = inWall.get(i / S), lift = wt ? WALL_TOP[wt.tier] : 0, top = (keep ? KEEP_TOP : TOWER_TOP).map(h => h + lift);   // (a tower in a wall stands on it: its walk is raised by the wall's height)
+      this.towers.push({ x: tx, z: tz, tier, keep, lift });
       for (let j = 0; j < n; j++) { const a = (j / n) * Math.PI * 2 + 0.4; posts.push({ kind: 1, x: tx + Math.cos(a) * ring[tier], z: tz + Math.sin(a) * ring[tier], y: top[tier], yaw: Math.PI / 2 - a, row: 0, mode: 'tower', tw: { cx: tx, cz: tz, R: ring[tier], a0: a, amp: n > 1 ? Math.min(0.9, (Math.PI / n) * 0.7) : 1.4, w: 0.22 + 0.05 * ((j * 7) % 3), ph: j * 2.3 + tx * 0.1 } }); }
     }
     // crossbowmen posted on stone wall pieces stand on the walk, spread along the piece and looking out (away from the hall)
@@ -434,7 +439,7 @@ export class ArmyView {
    *  (a wall walk, for archers and crossbowmen on a wall), so a bolt leaves the crossbow whatever the wall's tier. */
   shooterHeight(x: number, z: number): number {
     const tw = this.towers.find(q => (q.x - x) ** 2 + (q.z - z) ** 2 < 2.6 * 2.6);
-    if (tw) return (tw.keep ? KEEP_TOP : TOWER_TOP)[tw.tier] + 1.4;
+    if (tw) return (tw.keep ? KEEP_TOP : TOWER_TOP)[tw.tier] + (tw.lift ?? 0) + 1.4;
     let elev = 0, d2 = 0.36;
     for (const f of this.field) { const d = (f.tx - x) ** 2 + (f.tz - z) ** 2; if (f.alive && d < d2) { d2 = d; elev = f.telev; } }
     return elev + 1.5;
@@ -494,7 +499,7 @@ export class ArmyView {
         if (f.flash > 0 && l.body !== undefined) l.body = mix(l.body, 0xff3a2a, Math.min(0.75, f.flash / 0.3 * 0.75));
         if (f.side === 0 && f.kind === 1) {   // archers stationed in a tower shoot from its walkway
           const tw = this.towers.find(q => (q.x - f.x) ** 2 + (q.z - f.z) ** 2 < 2.6 * 2.6);
-          if (tw) { const a = Math.atan2(f.z - tw.z, f.x - tw.x), R = (tw.keep ? KEEP_RING : TOWER_RING)[tw.tier], x = tw.x + Math.cos(a) * R, z = tw.z + Math.sin(a) * R; crowd.add({ x, y: this.terrain.walkAt(tw.x, tw.z) + (tw.keep ? KEEP_TOP : TOWER_TOP)[tw.tier], z, yaw: f.anim > 0 ? f.yaw : Math.PI / 2 - a, pose: 3, phase: t + f.seed, swing: f.anim > 0 ? Math.min(1, f.anim / 0.4) : 0, skin: 0xd9a877, ...l } as Draw); continue; }
+          if (tw) { const a = Math.atan2(f.z - tw.z, f.x - tw.x), R = (tw.keep ? KEEP_RING : TOWER_RING)[tw.tier], x = tw.x + Math.cos(a) * R, z = tw.z + Math.sin(a) * R; crowd.add({ x, y: this.terrain.walkAt(tw.x, tw.z) + (tw.keep ? KEEP_TOP : TOWER_TOP)[tw.tier] + (tw.lift ?? 0), z, yaw: f.anim > 0 ? f.yaw : Math.PI / 2 - a, pose: 3, phase: t + f.seed, swing: f.anim > 0 ? Math.min(1, f.anim / 0.4) : 0, skin: 0xd9a877, ...l } as Draw); continue; }
         }
         const flinch = f.flash / 0.3;
         const lg = (f.kind !== 1 ? lunge(f.anim, 0.55, 0.36) : 0) - flinch * 0.16;

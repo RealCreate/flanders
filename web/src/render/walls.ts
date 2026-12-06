@@ -4,7 +4,7 @@ import { wallMats, metalMat, ivyMat, stairMat } from './buildings';
 import { growIvy } from './ivy';
 import { batteryParts } from './battery';
 import { addSnow } from './snow';
-import { linkWalls, towerPosts, insideSide, GATE_HALF } from './wallgraph';
+import { linkWalls, towerPosts, insideSide, GATE_HALF, towerBaseHalf } from './wallgraph';
 import { WALL_TOP } from './wallposts';
 import type { OBox } from './pen';
 
@@ -25,8 +25,8 @@ const distToSegment = (px: number, pz: number, ax: number, az: number, bx: numbe
 const GATE_TRIM = GATE_HALF + 0.7;        // wall runs stop at the outer face of a pillar
 
 const WALL = 2, FENCE = 21, GATE = 22, TOWER = 3;
-/** A run that joins a tower (wallgraph.ts TOWER_REACH) stops this far from its middle, inside the tower's own wall, so the joint never shows. */
-export const TOWER_TRIM = 1.6;
+/** A run that joins a tower (wallgraph.ts TOWER_REACH) stops this far inside the face of the wall base the tower stands on, so the joint never shows. */
+export const towerTrim = (tier: number) => towerBaseHalf(tier) - 0.25;
 const PARAPET = [0, 0.5, 0.7, 0.9];       // height of the parapet on each side of the wall walk
 const PARA_W = 0.24;                     // thickness of a parapet
 const FLOOR = [0.74, 0.68, 0.6];          // colour of the flagstones of the wall walk, darker than the stone round them
@@ -122,8 +122,8 @@ export class Walls {
       const L = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / (L || 1), uz = (bz - az) / (L || 1);
       if (A.kind === GATE) [ax, az] = trim(i, B);
       if (B.kind === GATE) [bx, bz] = trim(j, A);
-      if (A.kind === TOWER) { ax += ux * TOWER_TRIM; az += uz * TOWER_TRIM; }
-      if (B.kind === TOWER) { bx -= ux * TOWER_TRIM; bz -= uz * TOWER_TRIM; }
+      if (A.kind === TOWER) { ax += ux * towerTrim(A.tier); az += uz * towerTrim(A.tier); }
+      if (B.kind === TOWER) { bx -= ux * towerTrim(B.tier); bz -= uz * towerTrim(B.tier); }
       const half = this.thk(Math.min(3, end(A) ? B.tier : end(B) ? A.tier : Math.min(A.tier, B.tier))) / 2 * (A.kind === WALL && B.kind === WALL && (A.opts & RAMPART) !== 0 && (B.opts & RAMPART) !== 0 ? RAMPART_WIDE : 1);
       // the mitre: at a bent plain joint the end is cut on the slant, the outer face carried on and the inner one cut short by half the thickness times
       // tan(bend / 2), so the faces of the two runs meet; the sign says which side the other run (the inside of the bend) lies on
@@ -161,7 +161,14 @@ export class Walls {
     }
     nodes.forEach((n, i) => {
       const th = n.tier;
-      if (n.kind === TOWER) return;   // (the tower is drawn as a building of its own)
+      if (n.kind === TOWER) {   // a tower in a wall stands on a solid block of that wall (the highest tier it joins), as wide as its footing; its own top is raised onto it (buildings.ts, wallTowers)
+        if (!adj[i].size) return;   // (one standing alone is the building as it always was)
+        const nb = [...adj[i]].map(j => nodes[j]), t = Math.min(3, Math.max(...nb.map(m => m.tier))), d = Math.hypot(nb[0].x - n.x, nb[0].z - n.z) || 1;
+        const start = b[t].pos.length / 9;
+        this.pillar(b[t], n.x, n.z, towerBaseHalf(n.tier), HEIGHT[t], t, false, undefined, [(nb[0].x - n.x) / d, (nb[0].z - n.z) / d]);
+        b[t].ranges.push({ start, end: b[t].pos.length / 9, idx: n.idx });
+        return;
+      }
       if (n.kind === FENCE) { if (degree[i] === 0) { const a = n.rot * Math.PI / 4, dx = Math.cos(a) * 1.8, dz = -Math.sin(a) * 1.8; this.fenceRun(b[0], n.x - dx, n.z - dz, n.x + dx, n.z + dz, n.idx); } return; }
       if (n.kind === GATE) {
         const [ux, uz] = axis[i]!;

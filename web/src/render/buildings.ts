@@ -15,6 +15,8 @@ import { growIvy, type IvyFace } from './ivy';
 import { chamferBox, bevelFor } from './chamfer';
 import { addSnow, keepSnow, type PatchFn } from './snow';
 import { groundMaterial } from './groundtex';
+import { wallTowers } from './wallgraph';
+import { WALL_TOP } from './wallposts';
 
 // ---------- procedural textures & materials ----------
 const TILE = 2; // one texture repeat covers 2 world units
@@ -2260,6 +2262,8 @@ export class VillageView {
   /** New buildings pop into place with a little overshoot once the village has finished loading. */
   animateNew = false;
   private items = new Map<number, Item>();
+  /** How far each tower standing in a wall is raised (by building index): the height of the wall it stands on. */
+  private lifts = new Map<number, number>();
   get isBatched() { return this.dirtyCells.size === 0; }
   constructor(private banner: number, private shoreWater?: (x: number, z: number, rot: number) => number,
     private groundAt?: (x: number, z: number) => number) {}
@@ -2292,6 +2296,8 @@ export class VillageView {
 
   /** flat = World.buildings_flat() (stride 8). Returns discs [x, z, r] that should be cleared of trees. */
   sync(flat: Float32Array, radii: number[], health?: Float32Array, options?: ArrayLike<number>) {
+    // a tower in a wall stands on a block of that wall (render/walls.ts): the tower itself is raised onto it by the wall's height, so its top sits on the wall
+    this.lifts.clear(); for (const [i, t] of wallTowers(flat)) this.lifts.set(i, WALL_TOP[t.tier]);
     const n = flat.length / 10, clear: { x: number; z: number; r: number }[] = [];
     // A building is told from the others by what it is (kind, tier, place, turn), not by its index: the core's list shifts when one is pulled down, burnt or lost in a raid, and every later
     // building would otherwise look new and play its build animation again. Each existing item is claimed by a building with the same signature (the one at its old index first).
@@ -2328,7 +2334,7 @@ export class VillageView {
         if (shoreClearance !== undefined) model?.fitShore(shoreClearance);
         const g = model ? model.group : Object.assign(new THREE.Group(), { userData: { smoke: [], spin: [] } });
         g.userData.variant = Math.floor(Math.abs(x * 7.3 + z * 13.1)) % 4;
-        g.position.set(x, pad, z); g.rotation.y = rot * Math.PI / 4;
+        g.position.set(x, pad + (this.lifts.get(i) ?? 0), z); g.rotation.y = rot * Math.PI / 4;
         g.userData.idx = i; g.userData.kind = kind;
         this.root.add(g); it = { sig, opt, tier, rotation: rot, model, group: g, status, cell: cellOf(x, z), shoreClearance };
         this.items.set(i, it); this.touch(it.cell);
@@ -2371,7 +2377,8 @@ export class VillageView {
   private status(it: Item, status: number, pad: number, health: Float32Array | undefined, i: number) {
     const g = it.group;
     it.status = status; g.userData.status = status;
-    if (g.position.y !== pad) { this.touch(it.cell); g.position.y = pad; g.updateMatrix(); }
+    const y = pad + (this.lifts.get(i) ?? 0);
+    if (g.position.y !== y) { this.touch(it.cell); g.position.y = y; g.updateMatrix(); }
     if (health) {
       const charred = health[i * 3 + 2] > 0 || (health[i * 3 + 1] > 0 && health[i * 3] / health[i * 3 + 1] < 0.4);
       if (!!g.userData.charred !== charred) { this.touch(it.cell); g.userData.charred = charred; setCharred(g, charred, g.userData.variant ?? 0); }

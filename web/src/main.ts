@@ -26,9 +26,9 @@ import { CATS, DEPOSIT, EVENT_TEXT, PLACE_ERRORS, RES, resIcon, STATUS, defs, FO
 import { PaintTool } from './painttool';
 import { GrassTufts } from './render/grasstufts';
 import { BATTLE_STRIDE, parseBoss, bossLine, bossTitle, hpFraction, raidAnnouncement, lairAnnouncement, reportBoss, reportLine } from './bosses';
-import { PenPreview, BoxGhost, type PenLook } from './render/pen';
-import { linkWalls, TOWER_REACH, GATE_HALF } from './render/wallgraph';
-import { WALL_THICK, TOWER_TRIM } from './render/walls';
+import { PenPreview, BoxGhost, type PenLook, type OBox } from './render/pen';
+import { linkWalls, TOWER_REACH, GATE_HALF, towerBaseHalf } from './render/wallgraph';
+import { WALL_THICK, towerTrim } from './render/walls';
 import { WALL_TOP } from './render/wallposts';
 import { AnchorGhost, anchorShape, doorInWorld } from './render/anchorghost';
 import { SelectionMark } from './render/selection';
@@ -3039,7 +3039,7 @@ function autoBridge(gx: number, gy: number) {
  *  and the run closes up to it: the core joins the pieces either side to it (wallnet.rs: a gate's doorway lies square to them, a tower is joined from within
  *  TOWER_REACH). The pieces it would be joined to come from the same linking the drawn wall uses (wallgraph.ts), with the spans of wall that would meet it
  *  (from each neighbour's post to the tower's face or the gate's pillar) for the preview. Null when no wall piece is near enough. */
-interface WallSnap { idx: number; x: number; z: number; rot: number; spans: { ax: number; az: number; bx: number; bz: number; ok: boolean }[]; look: Extract<PenLook, { kind: 'wall' }> }
+interface WallSnap { idx: number; x: number; z: number; rot: number; spans: { ax: number; az: number; bx: number; bz: number; ok: boolean }[]; look: Extract<PenLook, { kind: 'wall' }>; lift: number; base: OBox[] }
 let wallSnapCache: { key: string; snap: WallSnap | null } | null = null;
 function wallSnap(kind: number, x: number, z: number): WallSnap | null {
   const w = lv.world, f = w.buildings_flat();
@@ -3054,14 +3054,17 @@ function wallSnap(kind: number, x: number, z: number): WallSnap | null {
   const nb = [...linkWalls(nodes).adj[me]].map(j => nodes[j]).filter(n => (n.kind === 2 || (n.kind === 22 && kind === 3) || (n.kind === 3 && kind === 22)) && (kind !== 3 || Math.hypot(n.x - px, n.z - pz) <= TOWER_REACH));
   let ang = f[o + 4] * Math.PI / 4;
   if (nb.length >= 2) ang = Math.atan2(-(nb[1].z - nb[0].z), nb[1].x - nb[0].x); else if (nb.length === 1) ang = Math.atan2(-(nb[0].z - pz), nb[0].x - px);
-  const trim = kind === 3 ? TOWER_TRIM : GATE_HALF + 0.7, spans: WallSnap['spans'] = [];
+  const trim = kind === 3 ? towerTrim(0) : GATE_HALF + 0.7, spans: WallSnap['spans'] = [];
   for (const n of nb) {
     if (n.kind !== 2) continue;
     const d = Math.hypot(px - n.x, pz - n.z) || 1, ux = (px - n.x) / d, uz = (pz - n.z) / d;
     if (d - trim > 0.3) spans.push({ ax: n.x, az: n.z, bx: px - ux * trim, bz: pz - uz * trim, ok: true });
   }
-  const tier = Math.min(3, nb.find(n => n.kind === 2)?.tier ?? f[o + 1]);
-  const snap = { idx: best, x: px, z: pz, rot: ((Math.round(ang / (Math.PI / 4)) % 8) + 8) % 8, spans, look: { kind: 'wall' as const, h: WALL_TOP[tier], thick: WALL_THICK[tier] } };
+  const tier = Math.min(3, nb.length ? Math.max(...nb.map(n => n.tier)) : f[o + 1]);
+  // a tower in a wall stands on a block of that wall (render/walls.ts) with its own top raised onto it: the preview shows both
+  const base: OBox[] = [], lift = kind === 3 && nb.length ? WALL_TOP[tier] : 0;
+  if (lift) { const g = terrain.heightAt(px, pz), d = nb.length ? Math.hypot(nb[0].x - px, nb[0].z - pz) || 1 : 1, half = towerBaseHalf(0); base.push({ cx: px, cz: pz, ux: nb.length ? (nb[0].x - px) / d : 1, uz: nb.length ? (nb[0].z - pz) / d : 0, hl: half, hw: half, y0: g - 0.3, y1: g + lift }); }
+  const snap = { idx: best, x: px, z: pz, rot: ((Math.round(ang / (Math.PI / 4)) % 8) + 8) % 8, spans, look: { kind: 'wall' as const, h: WALL_TOP[tier], thick: WALL_THICK[tier] }, lift, base };
   wallSnapCache = { key, snap };
   return snap;
 }
@@ -4369,7 +4372,7 @@ function updateGhost(e: { clientX: number; clientY: number }) {
   if (snap) { gx = Math.round(snap.x - lv.ox); gy = Math.round(snap.z - lv.oz); grot = snap.rot; code = w.can_place_replacing(selectedKind, gx, gy, snap.idx); }
   else if (selectedKind === 22) code = -3;
   const x = lv.ox + gx, z = lv.oz + gy, d = defs[selectedKind];
-  if (snap) snapGhost.setSpans(snap.spans.map(sp => ({ ...sp, ok: code === 0 })), snap.look); else snapGhost.clear();
+  if (snap) snapGhost.setSpans(snap.spans.map(sp => ({ ...sp, ok: code === 0 })), snap.look, snap.base, code === 0); else snapGhost.clear();
   blockRings.forEach(r => (r.visible = false));
   if ((code === -3 || code === -17) && !snap) {
     const blockers = w.placement_obstructions(selectedKind, gx, gy);
@@ -4395,7 +4398,7 @@ function updateGhost(e: { clientX: number; clientY: number }) {
       (levelDisc.material as THREE.MeshBasicMaterial).color.setHex(selectedKind === 33 ? 0x5fb3ff : 0xffa940);
     }
   }
-  ghost.visible = true; ghost.position.set(x, h, z); ghost.rotation.y = grot * Math.PI / 4; covGhost({ x, z });
+  ghost.visible = true; ghost.position.set(x, h + (snap?.lift ?? 0), z); ghost.rotation.y = grot * Math.PI / 4; covGhost({ x, z });
   { const di = selectedKind !== 23 ? door_info(selectedKind, 0) : null; showAnchors(`${selectedKind}:${x}:${z}:${grot}:${code}`, Array.from(w.node_preview(selectedKind, 0, x, z, grot & 7)), di ? doorInWorld(di, x, z, grot) : null, code === 0); }
   ghostRing.visible = true; ghostRing.position.set(x, h + 0.14, z); if (selectedKind === 23) { ghostRing.scale.set(2.4, 1, 7.4); ghostRing.rotation.y = grot * Math.PI / 4; } else { ghostRing.scale.setScalar(d.r * 1.05); ghostRing.rotation.y = 0; }   // (a drawbridge's outline is long: it covers the whole deck)
   builderRangeRing.visible = selectedKind === 20; builderRangeRing.position.set(x, h + 0.12, z); builderRangeRing.scale.setScalar(70);

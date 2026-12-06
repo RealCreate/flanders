@@ -100,3 +100,24 @@ export function insideSide(px: number, pz: number, nx: number, nz: number, segs:
   }
   return vote > 1 ? 1 : vote < -1 ? -1 : 0;
 }
+
+/** Half the width of the square wall base a tower in a wall stands on, by the tower's tier: as wide as the tower's own footing, so the wall reads as one piece through it. */
+export const towerBaseHalf = (tier: number) => [2.0, 2.3, 2.4, 2.7][Math.max(0, Math.min(3, tier))];
+
+/** The towers that stand in a wall (joined to a wall or gate piece by `linkWalls`, the core's rule in wallnet.rs), by building index: the tier of the wall base they stand on
+ *  (the highest of the pieces they join) and the way the first run comes in. A tower in a wall stands on a base of that wall, its own top raised by the wall's height
+ *  (WALL_TOP); a tower standing alone is not in the map. `flat` is buildings_flat (kind, tier, x, z, ...). */
+export function wallTowers(flat: ArrayLike<number>): Map<number, { tier: number; ux: number; uz: number }> {
+  const out = new Map<number, { tier: number; ux: number; uz: number }>();
+  let any = false; for (let i = 0; i < flat.length; i += 10) if (flat[i] === TOWER) { any = true; break; }
+  if (!any) return out;
+  const nodes: (LinkNode & { tier: number; idx: number })[] = [];
+  for (let i = 0; i < flat.length; i += 10) { const k = flat[i]; if (k === 2 || k === FENCE || k === 22 || k === TOWER) nodes.push({ x: flat[i + 2], z: flat[i + 3], kind: k, tier: flat[i + 1], idx: i / 10 }); }
+  const { adj } = linkWalls(nodes);
+  nodes.forEach((n, i) => {
+    if (n.kind !== TOWER || !adj[i].size) return;
+    const nb = [...adj[i]].map(j => nodes[j]), d = Math.hypot(nb[0].x - n.x, nb[0].z - n.z) || 1;
+    out.set(n.idx, { tier: Math.min(3, Math.max(...nb.map(m => m.tier))), ux: (nb[0].x - n.x) / d, uz: (nb[0].z - n.z) / d });
+  });
+  return out;
+}

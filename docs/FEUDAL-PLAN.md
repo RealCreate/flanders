@@ -611,7 +611,7 @@ the noble's visit with a feast. Bergfried has nothing on economy, trade, multipl
    * towers and gates dropped onto a wall run **snap onto it**: they take the place of the wall piece nearest the pointer (pulled down, then the new building placed where it
      stood, turned along the run; main.ts `wallSnap`), and a see-through wall shows the runs closing up to the tower's face or the gate's pillars. A tower standing in the line
      of a wall is now a node of the run in the core (wallnet.rs: a tower joins wall and gate pieces within `TOWER_REACH` 7.2, never another tower; RULES_REVISION 11) and in the
-     drawn wall (wallgraph.ts, walls.ts), so the wall really closes up to it and nobody slips past. The check is the build's own: `World.can_place_replacing` answers what
+     drawn wall (wallgraph.ts, walls.ts), so the wall really closes up to it and nobody slips past. Such a tower is drawn on a solid block of the wall it joins (the highest tier, as wide as its footing; walls.ts) with its own model raised by WALL_TOP onto it (buildings.ts VillageView, wallgraph.ts `wallTowers`), and its posted archers are raised with it (army.ts); a tower standing alone keeps its old look. Render only: the core's tower rules are unchanged. The check is the build's own: `World.can_place_replacing` answers what
      `place` would say right after the demolition (the ground without the piece's heap, its refund in the stores);
    * the wall designer's stairs brush shows a ghost of the flight on the piece under the pointer (and along a drag) on the village side, green or red, from the same step
      geometry the wall draws (walls.ts `stairGhost`, STEP_RUN, the landing at the wall walk);

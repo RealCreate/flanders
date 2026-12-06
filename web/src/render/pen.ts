@@ -91,9 +91,9 @@ export class PenPreview {
   }
 
   /** Separate stretches of wall, each from (ax, az) to (bx, bz): the short joining spans of a tower or gate dropped onto a wall run (nothing else is shown). */
-  setSpans(spans: { ax: number; az: number; bx: number; bz: number; ok: boolean }[], look: Extract<PenLook, { kind: 'wall' }>) {
+  setSpans(spans: { ax: number; az: number; bx: number; bz: number; ok: boolean }[], look: Extract<PenLook, { kind: 'wall' }>, boxes: OBox[] = [], boxOk = true) {
     this.mesh.count = 0; this.line.visible = false;
-    this.buildRun(spans, look, false);
+    this.buildRun(spans, look, false, boxes, boxOk);
   }
 
   /** The footprint of each building of the stroke: a see-through box as wide, deep and tall as the building, turned as it will be built. */
@@ -111,8 +111,9 @@ export class PenPreview {
   /** The ghost of the joined run: a wall is a box between each pair of neighbouring pieces, cut into short steps that follow the ground (its foot a little below it,
    *  its top at the wall's height above the ground there); a ditch is a flat band laid on the ground. A span is red if either of its pieces cannot be laid.
    *  `single`: the stroke is one piece alone (a span of no length, drawn as a stub). */
-  private buildRun(spans: { ax: number; az: number; bx: number; bz: number; ok: boolean }[], look: Extract<PenLook, { kind: 'wall' | 'ditch' }>, single = spans.length === 1) {
+  private buildRun(spans: { ax: number; az: number; bx: number; bz: number; ok: boolean }[], look: Extract<PenLook, { kind: 'wall' | 'ditch' }>, single = spans.length === 1, boxes: OBox[] = [], boxOk = true) {
     const g = new GhostBuf();
+    for (const b of boxes) g.box(b, boxOk ? OK : BAD);   // (the wall base under a tower dropped onto a run)
     const wall = look.kind === 'wall', half = (wall ? look.thick : look.width) / 2, h = wall ? look.h : 0;
     for (const sp of spans) {
       let dx = sp.bx - sp.ax, dz = sp.bz - sp.az; const L = Math.hypot(dx, dz);
