@@ -5372,9 +5372,24 @@ function royalCampRoad(): [boolean, boolean] {
 }
 
 /** The royal city's tick, with the village's: the fight there, the next wave, and in quiet times its repairs. Then our armies before its walls go in, and a siege that nobody keeps up is lost. */
+function observedMonarch(): { tag: number; name: string } | undefined {
+  const claimant = lv.world.crown_war_flat()[8] ? [{ tag: myTag(), name: myName }] : [];
+  for (const r of rivals.values()) {
+    if (!r.loading && !r.broken && !r.forked && r.versionOk && r.village.world.crown_war_flat()[8])
+      claimant.push({ tag: tagOf(r.key), name: r.name });
+  }
+  return claimant.sort((a, b) => a.tag - b.tag)[0];
+}
+
 function stepRoyal() {
   const v = royal; if (!v || replay?.target === lv) return;
   const w = v.world, [camp, road] = royalCampRoad();
+  if (!pveMode && !w.battle_active() && !lv.world.crown_war_flat()[0]) {
+    const monarch = observedMonarch();
+    if (monarch && w.royal_status()[2] !== monarch.tag) {
+      w.royal_set_king(monarch.tag); v.afterTick(); saveRoyal();
+    }
+  }
   w.royal_watch(camp, road); w.royal_step();
   const ev = w.take_events(), ours = w.battle_active() && w.battle_tag() === myTag();
   for (let i = 0; i + 3 < ev.length; i += 4) if (ev[i] === 31 && ev[i + 1] === 23 && ours) { const e = EVENT_TEXT(ev[i], ev[i + 1], ev[i + 2]); ui.log(e.text, e.tone, Number(lv.world.tick())); ui.toast(e.text, e.tone); }
@@ -5481,6 +5496,8 @@ function crownWarHtml(): string {
   let h = round ? `<p><b>Royalist resistance · wave ${round} of 2</b>. Defend your village to secure the crown.</p>` : '';
   if (on && round) h += `<p>${men} loyalists arrive in ${Math.max(1, Math.ceil(left / DAY_TICKS))} day(s).</p>`;
   if (on && !round) h += `<p><b class="bad">The Crown's punitive army (${men} men) is on the king's road: it reaches you in ${Math.max(1, Math.ceil(left / DAY_TICKS))} day${left > DAY_TICKS ? 's' : ''}.</b> Pay what is owed and a fine to turn it back.</p><div class="btnrow"><button class="pbtn primary" data-act="crown:turnback">Pay ${goodsList([pg, pi, pc])} to turn it back</button></div>`;
+  const monarch = !pveMode ? observedMonarch() : undefined;
+  if (monarch && monarch.tag !== myTag()) return h + `<p><b>${esc(monarch.name)} holds the royal city.</b></p>`;
   if (king) return h + '<p><b>You are the king.</b> The Crown asks nothing of you; the royal city pays you its income every day.</p>';
   if (paused) h += `<p>The ransomed Crown asks nothing of you for ${paused} more day${paused === 1 ? '' : 's'}.</p>`;
   const st = royal ? Array.from(royal.world.royal_status()) : [];
