@@ -67,6 +67,13 @@ export function applyCmd(w: World, c: Cmd): number[] | undefined {
       else if (c.kind === 5) w.crown_turn_back();
       else w.crown_trade(c.idx ?? 0, c.x ?? 0, c.y ?? 8, c.rot ?? 0, c.ax ?? 0);
       break;
+    case 'manor':   // runaway villeins (manor.rs): 1 ours went to town idx, 2 our town took in idx's, 3 we gave idx's back, 4 ours came back from idx, 5 we kept idx's (x how many)
+      if (c.kind === 1) w.manor_flee(c.idx ?? 0, c.x ?? 0);
+      else if (c.kind === 2) w.manor_harbour(c.idx ?? 0, c.x ?? 0);
+      else if (c.kind === 3) w.manor_give_back(c.idx ?? 0, c.x ?? 0);
+      else if (c.kind === 4) w.manor_got_back(c.idx ?? 0, c.x ?? 0);
+      else if (c.kind === 5) w.manor_keep(c.idx ?? 0, c.x ?? 0);
+      break;
     case 'heard': w.hear(c.kind ?? 0, c.idx ?? 0, (c.x ?? 0) === 1); break;   // another village's war (5) or defiance (7) reached us: our treaties with them end and we remember it (feudal.rs)
     case 'arrive': break;   // a notice that an errand reached its village: the receiver answers it (see onTrade), nothing to replay
     case 'clear': w.clear_deposit(c.idx!); break;

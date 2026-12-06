@@ -3,7 +3,7 @@
 // This file has no imports so it can be tested under plain node (tests/validate.test.mjs).
 
 /** Commands a peer may send. `cheat`, `flatten` and `demo` are testing tools: they exist in your own game on localhost but are never accepted from the network (nor is the legacy `attack`, see LEGACY). */
-export const PEER_OPS = ['place', 'upgrade', 'demolish', 'train', 'untrain', 'raid', 'refuse', 'return', 'form', 'march', 'recall', 'split', 'merge', 'halt', 'sendatk', 'repair', 'rebuild', 'garrison', 'bridge', 'option', 'treaty', 'caravan', 'choose', 'visit', 'batch', 'road', 'goods', 'accept', 'settle', 'turnback', 'carhome', 'hero', 'style', 'gate', 'field', 'envoy', 'marriage', 'war', 'clear', 'link', 'journey', 'arrive', 'defend', 'retreat', 'reinforce', 'buy', 'level', 'restart', 'workers', 'bribe', 'research', 'armybridge', 'battleorder', 'coorder', 'reserve', 'plant', 'zone', 'rally', 'sendaid', 'host', 'unhost', 'recallaid', 'ask', 'wild', 'realm', 'paint', 'heard', 'crown'] as const;
+export const PEER_OPS = ['place', 'upgrade', 'demolish', 'train', 'untrain', 'raid', 'refuse', 'return', 'form', 'march', 'recall', 'split', 'merge', 'halt', 'sendatk', 'repair', 'rebuild', 'garrison', 'bridge', 'option', 'treaty', 'caravan', 'choose', 'visit', 'batch', 'road', 'goods', 'accept', 'settle', 'turnback', 'carhome', 'hero', 'style', 'gate', 'field', 'envoy', 'marriage', 'war', 'clear', 'link', 'journey', 'arrive', 'defend', 'retreat', 'reinforce', 'buy', 'level', 'restart', 'workers', 'bribe', 'research', 'armybridge', 'battleorder', 'coorder', 'reserve', 'plant', 'zone', 'rally', 'sendaid', 'host', 'unhost', 'recallaid', 'ask', 'wild', 'realm', 'paint', 'heard', 'crown', 'manor'] as const;
 export type PeerOp = typeof PEER_OPS[number];
 
 export interface WireCmd {
@@ -145,6 +145,14 @@ export function sanitizeCmd(raw: unknown, allowTesting = false): WireCmd | null 
       if (!(isInt(out.x) && out.x >= 0 && out.x <= 2)) return null;
     } else if (out.kind !== 2 && out.kind !== 5) return null;   // kind 2 the licence bought, kind 5 the punitive army turned back by paying
   }
+  if (r.op === 'realm' && out.kind !== undefined && out.kind >= 6) {   // the manor's decrees (manor.rs): 6 the demesne 0-3, 7 the dues (a mask 0-15), 8 call the boon-work (1), 9 manumission (0)
+    const v = out.idx ?? 0, ok = out.kind === 6 ? v >= 0 && v <= 3 : out.kind === 7 ? v >= 0 && v <= 15 : out.kind === 8 ? v === 1 : out.kind === 9 ? v === 0 : false;
+    if (!ok) return null;
+  }
+  if (r.op === 'manor') {   // runaway villeins (manor.rs): kind 1 ours went to town idx, 2 our town took in idx's, 3 we gave idx's back, 4 ours came back from idx, 5 we kept idx's; x how many (1-1000, 0-1000 for 5)
+    if (!(isInt(out.kind) && out.kind >= 1 && out.kind <= 5 && isInt(out.idx) && out.idx !== 0 && isInt(out.x) && out.x >= (out.kind === 5 ? 0 : 1) && out.x <= 1000)) return null;
+  }
+  if (r.op === 'journey' && out.kind === 10 && !(isInt(out.idx) && out.idx !== 0 && isInt(out.x) && out.x >= 1 && out.x <= 1000)) return null;   // a bailiff sent for x runaway villeins (JK_RECLAIM)
   if (r.op === 'recallaid' && !out.to) return null;   // ask an ally to send our soldiers home
   if (r.op === 'ask' && !(out.to && isInt(out.kind) && out.kind >= 1 && out.kind <= 3)) return null;   // a request for help: 1 defence, 2 a raid, 3 work
   if (out.op === 'return' && out.kind === 1 && (out.loot !== undefined || !out.units || out.units.length > 6 || out.units.some(n => n < 0))) return null;

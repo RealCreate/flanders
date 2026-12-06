@@ -8,7 +8,7 @@ enum C {
     Place(u8, i32, i32, u8), Upgrade(u32), Demolish(u32), Train(u8, u32), Cheat(u8, i32, i32), Form([u32; 5]), March(u32, f32, f32), Recall(u32), Halt(u32),
     Link(f32, f32), Bridge(u32, bool), Gate(u32, bool), Raid(f32, [u32; 5], i32), Batch(Vec<i32>), Split(u32, [u32; 5]), Defend(u32), Choose(u8),
     Buy(u8, i32), Road(Vec<i32>), Rel(i32, i32), Journey(u8, i32, i32, f32), Caravan(u8, i32, i32, f32, u32), Restart, Workers(u32, i32), Bribe,
-    Level(i32, i32, i32, f32), Flatten(u32, f32), Paint(i32, i32, i32, i32, i32, i32), Crown(u8, i32, u8, i32), Licence,
+    Level(i32, i32, i32, f32), Flatten(u32, f32), Paint(i32, i32, i32, i32, i32, i32), Crown(u8, i32, u8, i32), Licence, Realm(u8, i32),
 }
 
 fn apply(w: &mut World, c: &C) {
@@ -43,6 +43,7 @@ fn apply(w: &mut World, c: &C) {
         C::Paint(k, x, y, a, b, t) => { w.paint_ground(*k, *x, *y, *a, *b, *t); }
         C::Crown(r, a, want, ask) => { w.crown_trade(*r, *a, *want, *ask, 0); }
         C::Licence => { w.buy_licence(); }
+        C::Realm(a, v) => { w.realm_act(*a, *v); }
     }
 }
 
@@ -71,7 +72,7 @@ fn session(seed: u64, ox: i32, oy: i32, ticks: u64, mut rng: Rng, watch: bool) -
         if t % 25 == 0 { issue(&mut w, &mut log, C::Cheat(3, 0, 0)); }   // keep the store full: the test is about replay, not about the economy
         if t % 6 == 0 {
             let n = w.building_count().max(1) as u64;
-            let c = match rng.below(40) {
+            let c = match rng.below(42) {
                 0..=5 => { let ang = rng.below(628) as f32 / 100.0; let r = rng.range(10, 70) as f32; C::Place([0u8, 1, 4, 28, 19, 18, 1, 25, 2, 3][rng.below(10) as usize], (ang.cos() * r) as i32, (ang.sin() * r) as i32, rng.below(8) as u8) }
                 6 => C::Upgrade(rng.below(n) as u32),
                 7 => C::Demolish(rng.below(n) as u32 + 1),
@@ -96,6 +97,7 @@ fn session(seed: u64, ox: i32, oy: i32, ticks: u64, mut rng: Rng, watch: bool) -
                 36 => { let ang = rng.below(628) as f32 / 100.0; let r = rng.range(5, 45) as f32; C::Paint(rng.range(0, 9), (ang.cos() * r) as i32, (ang.sin() * r) as i32, rng.range(1, 12), [0, 0, 3, 9][rng.below(4) as usize], rng.range(0, 360)) }   // ground paint: discs and rectangles, wipes too
                 37 => { let r = [0u8, 2, 10, 8, 6][rng.below(5) as usize]; C::Crown(r, rng.range(10, 120), if r == 8 { [0u8, 2, 10][rng.below(3) as usize] } else { 8 }, [0, 0, 150, 400][rng.below(4) as usize]) }   // carts to the Crown (crown.rs): sold, bought, tribute
                 38 => if rng.below(2) == 0 { C::Licence } else { C::Choose(rng.below(3) as u8) },   // the licence, and the Crown's demands answered
+                39 => C::Realm(rng.range(6, 9) as u8, rng.range(0, 15)),   // the manor's decrees (manor.rs): demesne, dues, boon-work, manumission (some refused)
                 35 => C::Flatten(rng.range(10, 70) as u32, [-1.0, 2.0, 5.0, 11.5][rng.below(4) as usize]),
                 _ => C::Raid(rng.below(628) as f32 / 100.0, [3, 2, 1, 0, 0], 7),
             };

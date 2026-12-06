@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { Guard, Limiter, MAX_GIFT, MAX_CROWN_CART } from '../guardrails.mjs';
+import { Guard, Limiter, MAX_GIFT, MAX_CROWN_CART, TOOLS } from '../guardrails.mjs';
 
 let t = 0; const now = () => t;
 
@@ -71,6 +71,23 @@ let t = 0; const now = () => t;
   assert.match(g.check('attack_crown', { army_id: 1, confirm_attack: true }).error, /switched off/, 'rebellion is off unless the human allows attacks');
   const rebel = new Guard({ allowAttack: true, gapMs: 0 }, now);
   assert.match(rebel.check('attack_crown', { army_id: 1 }).error, /confirm_attack/); assert.equal(rebel.check('attack_crown', { army_id: 1, confirm_attack: true }), null);
+}
+// the manor: reading is free; decrees are checked for shape
+{
+  t = 0; const g = new Guard({ gapMs: 0, perMinute: 1000, lookGapMs: 0, lookPerMinute: 1000 }, now);
+  assert.equal(TOOLS.manor.mutating, false); assert.equal(TOOLS.manor_set.mutating, true);
+  assert.equal(g.check('manor'), null);
+  assert.equal(g.check('manor_set', { demesne: 2 }), null);
+  assert.equal(g.check('manor_set', { dues: ['merchet', 'Mill fee'] }), null);
+  assert.equal(g.check('manor_set', { dues: [] }), null, 'waive every due');
+  assert.equal(g.check('manor_set', { boon: true, manumit: true }), null);
+  assert.equal(g.check('manor_set', { reclaim: 'abc' }), null);
+  assert.match(g.check('manor_set', {}).error, /needs one of/);
+  for (const demesne of [-1, 4, 1.5, '2']) assert.match(g.check('manor_set', { demesne }).error, /demesne/);
+  assert.match(g.check('manor_set', { dues: ['tallage'] }).error, /dues/);
+  assert.match(g.check('manor_set', { boon: false }).error, /true or absent/);
+  assert.match(g.check('manor_set', { reclaim: 5 }).error, /village key/);
+  assert.match(g.check('manor_set', { give_back: 'a', keep: 'a' }).error, /not both/);
 }
 // a pause stops everything, and the session budget caps the total
 {

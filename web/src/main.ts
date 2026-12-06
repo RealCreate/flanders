@@ -121,6 +121,7 @@ import { cleanName, parseCmd, Sequence } from './net/validate';
 import { restartCmd, rebaseLog, restartBlocker, validArchive, type Archive, type Facts } from './restart';
 import { saveKept, loadKept, deleteKept } from './checkpoint';
 import { Village, type Shared } from './village';
+import { parseManor, manorHtml, villeinsAmong, villagerFor, nearestTown, manorEventText, type Reclaim, type TownHeld } from './manor';
 import { PathLine, STATE_TEXT } from './render/field';
 import { ArmyPicker } from './render/armypick';
 import { PIGSTY, isLivestockPen } from './pasture';
@@ -152,7 +153,7 @@ const ui: UI = new UI({
   setWorkers: (idx, n) => setWorkers(idx, n),
   workAll: a => workAll(a),
   setReserves: (grain, wood) => setReserves(grain, wood),
-  villagers: () => ({ rows: lv.people.roster(), sheltering: lv.people.hidden }),
+  villagers: () => { const rows = lv.people.roster(), v = villeinsAmong(rows.map(r => r.id), lv.world.manor_flat()[0], manorSalt()); return { rows: rows.map(r => ({ ...r, status: v.has(r.id) ? 'villein' : 'free tenant' })), sheltering: lv.people.hidden }; },
   followVillager: id => followVillager(id),
   goBuilding: i => { const f = lv.world.buildings_flat(); rig.focus(f[i * STRIDE + 2], f[i * STRIDE + 3]); selectBuilding(i); },
   goHome: () => { if (showroom) toggleShowroom(); rig.stopFollowing(); rig.focus(lv.ox, lv.oz, 75); },
@@ -541,7 +542,7 @@ function advanceReplica(r: Rival, tick: number): boolean {
 /** Bring the scenes of other villages up to date after their commands: at most every 400 ms per village, and their ground at most once a second. */
 /** Rival commands that change nothing syncFull rebuilds (trade, diplomacy, armies on the move, training, research): the per-tick afterTick() covers what they
  *  do show. Any op not listed here (including new ones) still gets the full rebuild. */
-const LIGHT_OPS: ReadonlySet<string> = new Set(['accept', 'arrive', 'ask', 'attack', 'battleorder', 'coorder', 'bribe', 'buy', 'caravan', 'carhome', 'choose', 'envoy', 'form', 'goods', 'halt', 'journey', 'march', 'marriage', 'merge', 'raid', 'rally', 'recall', 'recallaid', 'reinforce', 'research', 'reserve', 'retreat', 'return', 'sendaid', 'sendatk', 'split', 'train', 'treaty', 'turnback', 'untrain', 'visit', 'war', 'wild', 'realm', 'workers', 'heard', 'crown']);
+const LIGHT_OPS: ReadonlySet<string> = new Set(['accept', 'arrive', 'ask', 'attack', 'battleorder', 'coorder', 'bribe', 'buy', 'caravan', 'carhome', 'choose', 'envoy', 'form', 'goods', 'halt', 'journey', 'march', 'marriage', 'merge', 'raid', 'rally', 'recall', 'recallaid', 'reinforce', 'research', 'reserve', 'retreat', 'return', 'sendaid', 'sendatk', 'split', 'train', 'treaty', 'turnback', 'untrain', 'visit', 'war', 'wild', 'realm', 'workers', 'heard', 'crown', 'manor']);
 function flushRivals(now: number) {
   for (const r of rivals.values()) {
     if (!r.dirty || r.loading || r.broken || replay?.target === r.village || now - (r.flushedAt ?? -1e9) < 400) continue;
@@ -990,7 +991,19 @@ function onTrade(r: Rival, c: Cmd, res?: number[]): number | undefined {
       const lawful = kind === JK.WAR && r.village.world.war_lawful(myTag()) !== 0;   // (read off our copy of their village: their word is not needed)
       if (w.hear(kind, their, lawful) === 0) { commit({ op: 'heard', kind, idx: their, x: lawful ? 1 : 0 }); afterLocalChange(); }
       ui.toast(heardText(kind, r.name, lawful), 'bad');
+    } else if (kind === JK.RECLAIM) {   // their bailiff demands runaway villeins back: we decide in the Manor section
+      if (!pendingReclaims.some(p => p.tag === their)) pendingReclaims.push({ from: r.key, tag: their, name: r.name, n: c.x ?? 0 });
+      ui.toast(`${arrivedText(kind, r.name, 'you', false)} Answer in the Manor section of your town hall.`, 'info'); sound.alert();
     } else ui.toast(arrivedText(kind, r.name, 'you', false), 'good');
+  } else if (c.op === 'manor') {   // runaway villeins (manor.rs): each side's record is set by its own command; we check theirs on our copy of their village
+    const n = c.x ?? 0, mine = myTag();
+    if (c.idx !== mine || n <= 0) return;
+    if (c.kind === 1) {   // their runaways came to our chartered town: they settle as free folk
+      if (r.village.world.manor_sent_to(mine) >= w.manor_harboured(their) + n && w.manor_harbour(their, n) === 0) { commit({ op: 'manor', kind: 2, idx: their, x: n }); afterLocalChange(); }
+    } else if (c.kind === 3) {   // they gave ours back
+      const got = w.manor_sent_to(their) - w.manor_fled_to(their);
+      if (r.village.world.manor_gave_back(mine) >= got + n && w.manor_got_back(their, n) === 0) { commit({ op: 'manor', kind: 4, idx: their, x: n }); afterLocalChange(); }
+    } else if (c.kind === 5) ui.toast(`${r.name} keeps your runaway villeins and sends your bailiff home empty-handed.`, 'bad');
   } else if (c.op === 'war') {
     ui.toast(`${r.name} has declared war on you!`, 'bad');
   }
@@ -2058,6 +2071,12 @@ async function startGame(name: string, username: string, pve = false) {
     diplomacy: (key, action, res, amount) => doTrade(key, action, res, amount, 0),
     crownSiege: () => crownSiegeInfo(),
     attackCrown: id => { if (!detUnits(id) || !royal || lv.world.battle_active()) return false; void marchOnCrown([id], false); return true; },
+    manorTowns: () => { const f = lv.world.manor_towns_flat(), j = lv.world.journeys_flat(), out: { key: string; name: string; held: number; bailiff_riding: boolean }[] = [];
+      for (let i = 0; i + 2 < f.length; i += 3) { const r = [...rivals.values()].find(x => tagOf(x.key) === f[i]); let riding = false; for (let k = 0; k + 6 < j.length; k += 7) if (j[k] === JK.RECLAIM && j[k + 1] === f[i]) riding = true; if (r && f[i + 1] > f[i + 2]) out.push({ key: r.key, name: r.name, held: f[i + 1] - f[i + 2], bailiff_riding: riding }); }
+      return out; },
+    manorReclaims: () => pendingReclaims.map(p => ({ key: p.from, name: p.name, demands: p.n })),
+    manorAct: a => onAct(a),
+    tagOf: key => tagOf(key),
   }, agentPort, agentToken);
   setInterval(() => { save(); updatePeers(); checkpoint(); saveRoyal(); }, 8000);
   tutorial.begin(!saved); updateGoals();
@@ -2217,6 +2236,7 @@ const NOT_AT_WAR = (name: string) => `You are not at war with ${name}. Declare w
 const JK_DEFY = JK.DEFY, HEAR_TREACHERY = 8, HONOUR_WAR_COST = 25;
 /** The reasons of World.opinion_flat, in the core's order (OP_*), as the player reads them. */
 const OPINION_NAMES = ['Old feelings and other dealings', 'Gifts and envoys', 'Honest trade', 'Married into your house', 'Attacked you', 'Defied you', 'You defied them', 'Made war on you without defiance', 'Made war on others without defiance', 'At war', 'Their honour'];
+OPINION_NAMES[23] = 'You kept their runaway villeins';   // (OP_HARBOURED: set in the town that kept them)
 /** How a village and ours stand, as our village sees it: the relation with what their honour adds (read off our copy of their village), why, and whether a war on them now would be lawful. */
 function standing(r: Rival) {
   const tag = tagOf(r.key), w = lv.world, honour = r.village.world.honour(), f = w.opinion_flat(tag), why: { reason: string; value: number; days: number }[] = [];
@@ -2855,6 +2875,41 @@ function aiAnswers(r: Rival, kind: number, days: number) {
     else { lv.world.treaty_end(tag, kind); void commit({ op: 'treaty', idx: tag, kind, y: 0 }); ui.toast(`${r.name} turned the offer down.`, 'info'); }
   } else if (kind === JK.ENVOY || kind === JK.MARRIAGE || kind === JK_DEFY) w.hear(kind, mine, false);
   else if (kind === JK.WAR) w.hear(kind, mine, lv.world.war_lawful(tag) !== 0);
+  else if (kind === JK.RECLAIM) {   // our bailiff demands our runaways back from a computer town: it decides by its rule (manor_would_return)
+    const held = w.manor_harboured(mine) - w.manor_gave_back(mine), n = Math.min(days, held, lv.world.manor_fled_to(tag));
+    if (n > 0 && w.manor_would_return(mine) && w.manor_give_back(mine, n) === 0) { if (lv.world.manor_got_back(tag, n) === 0) void commit({ op: 'manor', kind: 4, idx: tag, x: n }); afterLocalChange(); }
+    else { w.manor_keep(mine, days); ui.toast(n > 0 ? `${r.name} keeps your runaway villeins and sends your bailiff home empty-handed.` : `Your runaway villeins are no longer in ${r.name}.`, n > 0 ? 'bad' : 'info'); }
+  }
+}
+
+/** The manor's runaways and the bailiffs of other lords waiting for our answer (see manor.ts). */
+const pendingReclaims: Reclaim[] = [];
+/** What mixes into each villager's status hash, so villages differ. */
+const manorSalt = () => Math.round(lv.ox) * 31 + Math.round(lv.oz);
+/** Our runaway villeins who wait for a town go to the nearest chartered town (a village with the market charter): a player's page takes them in when it sees our
+ *  command (onTrade), a computer town here and now. */
+function placeRunaways() {
+  const w = lv.world, n = w.manor_runaways(); if (!n || w.battle_active()) return;
+  const towns = [...rivals.values()].filter(r => (r.ai || r.online) && !r.broken && !r.loading).map(r => ({ tag: tagOf(r.key), x: r.village.ox, z: r.village.oz, market: Array.from(r.village.world.realm_flat()).slice(13).includes(0), r }));
+  const t = nearestTown(towns, lv.ox, lv.oz); if (!t || w.manor_flee(t.tag, n) !== 0) return;
+  if (t.r.ai) { void commit({ op: 'manor', kind: 1, idx: t.tag, x: n }); t.r.village.world.manor_harbour(myTag(), n); }
+  else void commit({ op: 'manor', kind: 1, idx: t.tag, x: n, to: t.r.key });
+  ui.log(`${n} runaway villein${n === 1 ? '' : 's'} found freedom in ${t.r.name}, a chartered town. You may send a bailiff to demand them back.`, 'bad', Number(w.tick()));
+}
+/** Name the villager a manor event is about: a villein for flight, the revolt and a return, a newly freed tenant for manumission. */
+function manorWho(a: number): string | null {
+  const villein = a === 2 || a === 10 || a === 15, free = a === 4; if (!villein && !free) return null;
+  return villagerFor(lv.people.roster(), lv.world.manor_flat()[0], villein, manorSalt());
+}
+/** The Manor section (town hall and Courthouse). */
+function manorCardHtml(): string {
+  const w = lv.world, m = parseManor(w.manor_flat()), f = w.manor_towns_flat(), j = w.journeys_flat(), towns: TownHeld[] = [];
+  for (let i = 0; i + 2 < f.length; i += 3) {
+    const tag = f[i], n = f[i + 1] - f[i + 2]; if (n <= 0) continue;
+    let riding = false; for (let k = 0; k + 6 < j.length; k += 7) if (j[k] === JK.RECLAIM && j[k + 1] === tag) riding = true;
+    towns.push({ tag, name: [...rivals.values()].find(x => tagOf(x.key) === tag)?.name ?? 'a distant town', n, riding });
+  }
+  return manorHtml(m, { season: w.season(), towns, reclaims: pendingReclaims, coin: resIcon(GOLD) });
 }
 
 function stepAwayFights() {
@@ -2871,7 +2926,7 @@ function stepLocal() {
   w.step();
   const ev = w.take_events();
   for (let i = 0; i < ev.length; i += 4) {
-    const e = EVENT_TEXT(ev[i], ev[i + 1], ev[i + 2]);
+    const e = ev[i] === 32 ? manorEventText(ev[i + 1], ev[i + 2], manorWho(ev[i + 1])) : EVENT_TEXT(ev[i], ev[i + 1], ev[i + 2]);
     ui.log(e.text, e.tone, ev[i + 3]);
     if (!watch.away) {
       ui.toast(e.text, e.tone);
@@ -2880,6 +2935,7 @@ function stepLocal() {
   }
   const t = Number(w.tick());
   if (t % 4 === 0) updateGoals();
+  if (t % 60 === 0) placeRunaways();
   { const l = newlyLent(w.buildings_flat(), lentBridges); lentBridges = l.now; if (l.fresh.length) ui.toast('Lowering the drawbridge for the army', 'info', 'drawbridge'); }
   pollTrade(); checkVisits(); checkArrivals(); checkJoinUps(); stepAwayFights(); stepRoyal(); stepAis(); updateDets();
   if (previewShown?.request.reinforce !== undefined && !previewWanted) {
@@ -3498,6 +3554,7 @@ function realmHtml(): string {
   h += `<p>Rations <span class="muted">(lean: 80% food, −6, no births · generous: 120%, +4)</span></p>${pick(2, rations, ['Normal', 'Lean', 'Generous'])}`;
   h += `<p>Long hours <span class="muted">(workplaces +15%, −6 happiness)</span></p>${pick(3, long, ['Off', 'On'])}`;
   h += `<p>Muster <span class="muted">(twice the militia in a raid, workplaces −10%)</span></p>${pick(4, muster, ['Off', 'On'])}</div>`;
+  h += manorCardHtml();
   h += `<div class="act-sec"><h3>${TITLES[title]}</h3><p>Renown <b>${renown}</b>${next ? ` · ${TITLES[title + 1]} at ${next}` : ''}. Renown comes from your people, your hall, camps and lairs cleared, mineshafts held and years survived. Bandits raid a titled village harder.</p>`;
   if (granted.length) h += `<p>${granted.map(c => `<b>${CHARTERS[c].name}</b> (${CHARTERS[c].effect})`).join(' · ')}</p>`;
   if (left > 0) h += `<p>You may grant ${left} charter${left > 1 ? 's' : ''}:</p><div class="btnrow wrap">${CHARTERS.map((c, i) => granted.includes(i) ? '' : `<button class="pbtn" data-act="realm:5:${i}" title="${c.effect}">${c.name}</button>`).join('')}</div>`;
@@ -3630,6 +3687,7 @@ function updateSelection() {
   html += reachHtml(kind, tier, selectedIdx);
   html += productionProblemsHtml(selectedIdx);
   if (kind === 15) html += realmHtml();
+  if (kind === 27) html += manorCardHtml();
   if (kind === LIBRARY_KIND) html += libraryHtml(stocks);
   if (kind === 0) html += houseNeedsHtml(tier);
   let repairHtml = '';   // damaged: offer repairs (shown with the other actions, below what the building does)
@@ -3937,8 +3995,25 @@ function onAct(a: string) {
   if (a.startsWith('realm:')) {   // a decree or a charter (see realm.rs)
     const [, act, val] = a.split(':').map(Number), code = lv.world.realm_act(act, val);
     if (code === 0) { commit({ op: 'realm', kind: act, idx: val }); afterLocalChange(); updateHud(); if (act === 5) ui.toast(`${CHARTERS[val].name} granted: ${CHARTERS[val].effect}.`, 'good'); }
-    else ui.toast(code === -2 ? 'Rise to a higher title to grant another charter.' : 'That cannot be decreed.', 'bad');
+    else ui.toast(code === -2 ? 'Rise to a higher title to grant another charter.' : code === -3 ? 'Build a Courthouse: the manor court frees villeins.' : code === -4 ? (act === 8 ? 'Boon-work is called in summer and autumn, and not while one is on.' : 'The manor court frees villeins once a week.') : code === -5 ? 'There are no villeins left to free.' : 'That cannot be decreed.', 'bad');
     updateSelection(); return;
+  }
+  if (a.startsWith('manor:')) {   // runaway villeins (manor.ts): send a bailiff for ours, or answer another lord's
+    const [, what, tagS, nS] = a.split(':'), tag = Number(tagS), n = Number(nS), r = [...rivals.values()].find(x => tagOf(x.key) === tag);
+    if (what === 'reclaim') {
+      if (!r) { ui.toast('That town is not in this world any more.', 'bad'); return; }
+      const dist = roadTo(r), code = lv.world.journey_start(JK.RECLAIM, tag, n, dist);
+      if (code === 0) { commit({ op: 'journey', kind: JK.RECLAIM, idx: tag, x: n, y: dist }); sound.click(); ui.toast(`Your bailiff rides to ${r.name} to demand ${n} runaway villein${n === 1 ? '' : 's'} back.`, 'info'); }
+      else ui.toast(code === -8 ? 'The embassy has all its parties out: wait for one to arrive, or upgrade the embassy.' : code === -7 ? 'A bailiff is already on his way there.' : 'You cannot send a bailiff now.', 'bad');
+    } else {
+      const i = pendingReclaims.findIndex(p => p.tag === tag); if (i < 0) return;
+      const p = pendingReclaims.splice(i, 1)[0], held = lv.world.manor_harboured(tag) - lv.world.manor_gave_back(tag), k = Math.min(n, held);
+      if (what === 'give') {
+        if (k > 0 && lv.world.manor_give_back(tag, k) === 0) commit({ op: 'manor', kind: 3, idx: tag, x: k, to: p.from });
+        else ui.toast(`None of ${p.name}'s runaways live here any more.`, 'info');
+      } else if (lv.world.manor_keep(tag, n) === 0) commit({ op: 'manor', kind: 5, idx: tag, x: n, to: p.from });
+    }
+    afterLocalChange(); updateHud(); updateSelection(); return;
   }
   if (selectedPlace !== null && a === 'deselect') { selectPlace(null); return; }
   if (selectedRuin !== null) {

@@ -6,7 +6,8 @@
 export const GIFT = 64;
 /** SUMMONS is the page's own: soldiers on the Crown's campaign marching to the royal city and home again (`World.crown_service_flat`, a = soldiers). */
 /** PUNITIVE is the page's own too: the Crown's punitive army on the king's road to the village (`World.crown_war_flat`, a = men; siege_crown.rs). */
-export const JK = { TRADE: 0, PEACE: 1, ALLIANCE: 2, ENVOY: 3, MARRIAGE: 4, WAR: 5, CARAVAN: 6, DEFY: 7, SUMMONS: 8, PUNITIVE: 9 } as const;
+/** RECLAIM is the core's: a bailiff sent to a chartered town to demand runaway villeins back (manor.rs JK_RECLAIM, a = how many). */
+export const JK = { TRADE: 0, PEACE: 1, ALLIANCE: 2, ENVOY: 3, MARRIAGE: 4, WAR: 5, CARAVAN: 6, DEFY: 7, SUMMONS: 8, PUNITIVE: 9, RECLAIM: 10 } as const;
 export const JOURNEY_STRIDE = 7;
 
 export interface Journey { kind: number; to: number; a: number; b: number; escort: number; start: number; arrive: number }
@@ -128,6 +129,7 @@ export function party(j: Journey): Unit[] {
       for (let k = 0; k < ranks; k++) for (const side of [-1.2, 0, 1.2]) u.push({ role: 'soldier', back: 6 + k * 2.2, side, n: k });
       return u;
     }
+    case JK.RECLAIM: return [{ role: 'herald', back: 0, side: 0 }, { role: 'walker-staff', back: 4, side: 0.9 }, { role: 'walker-staff', back: 4, side: -0.9 }];   // the bailiff on horseback and two men with staves
     case JK.MARRIAGE: return [{ role: 'outrider', back: 0, side: -1.1 }, { role: 'outrider', back: 0, side: 1.1 }, { role: 'carriage', back: 9, side: 0 }, { role: 'outrider', back: 19, side: -1.1 }, { role: 'outrider', back: 19, side: 1.1 }];
     default: return [{ role: 'war-rider', back: 0, side: 0 }];
   }
@@ -147,6 +149,7 @@ export function describe(j: Journey, from: string, to: string, resName = 'goods'
     case JK.MARRIAGE: return `Wedding party from ${from} to ${to}`;
     case JK.DEFY: return `Herald of defiance from ${from} to ${to}`;
     case JK.PUNITIVE: return `The Crown's punitive army, ${j.a} men, marches on ${to}`;
+    case JK.RECLAIM: return `The bailiff of ${from} rides to ${to} to demand ${j.a} runaway villein${j.a === 1 ? '' : 's'} back`;
     case JK.SUMMONS: return to === 'the Crown' ? `${j.a} soldiers of ${from} answer the Crown's summons` : `${j.a} soldiers come home to ${to} from the Crown's campaign`;
     default: return `Herald of war from ${from} to ${to}`;
   }
@@ -161,6 +164,7 @@ export function arrivedText(kind: number, from: string, to: string, sent: boolea
     case JK.ENVOY: return sent ? `Your envoy and his gifts reached ${who}.` : `An envoy from ${who} brings gifts.`;
     case JK.MARRIAGE: return sent ? `The wedding party reached ${who}: your houses are joined.` : `A royal marriage joins your house to ${who}'s.`;
     case JK.DEFY: return sent ? `Your herald reached ${who}: you have renounced your bonds with them.` : `${who} has formally defied you: your bonds are ended.`;
+    case JK.RECLAIM: return sent ? `Your bailiff reached ${who} and demands your runaway villeins back.` : `The bailiff of ${who} demands runaway villeins back.`;
     default: return sent ? `Your herald reached ${who}: war is declared.` : `${who} has declared war on you!`;
   }
 }

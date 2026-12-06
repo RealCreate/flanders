@@ -14,7 +14,12 @@ export const TOOLS = {
   crown: { mutating: false }, crown_trade: { mutating: true }, buy_licence: { mutating: true, costly: true },
   // the war with the Crown (siege_crown.rs): reading the siege is free; an army against the royal city is rebellion, fenced like an attack on a player
   crown_siege: { mutating: false }, attack_crown: { mutating: true, aggressive: true },
+  // the manor (manor.rs): reading is free; decrees on the demesne, the dues, boon-work, manumission and runaways are ordinary acts, checked for shape
+  manor: { mutating: false }, manor_set: { mutating: true },
 };
+
+/** The dues an agent may name in manor_set (the page's DUES, web/src/manor.ts). */
+export const MANOR_DUES = ['merchet', 'heriot', 'mill fee', 'oven fee'];
 
 /** The most goods one cart to the Crown may carry from an agent (the game itself allows 500). */
 export const MAX_CROWN_CART = 200;
@@ -52,6 +57,15 @@ export class Guard {
     if (spec.aggressive && args.confirm_attack !== true) return { error: 'attack needs confirm_attack: true' };
     if (spec.costly && args.confirm !== true) return { error: `${tool} needs confirm: true (it costs gold and cannot be undone)` };
     if (tool === 'gift' && !(Number.isInteger(args.amount) && args.amount >= 1 && args.amount <= MAX_GIFT)) return { error: `a gift carries 1 to ${MAX_GIFT} goods` };
+    if (tool === 'manor_set') {
+      const keys = ['demesne', 'dues', 'boon', 'manumit', 'reclaim', 'give_back', 'keep'];
+      if (!keys.some(k => args[k] !== undefined)) return { error: `manor_set needs one of ${keys.join(', ')}` };
+      if (args.demesne !== undefined && !(Number.isInteger(args.demesne) && args.demesne >= 0 && args.demesne <= 3)) return { error: 'demesne is a step from 0 to 3 (25% each)' };
+      if (args.dues !== undefined && !(Array.isArray(args.dues) && args.dues.length <= 4 && args.dues.every(d => MANOR_DUES.includes(String(d).toLowerCase())))) return { error: `dues is a list of ${MANOR_DUES.join(', ')} (empty: waive all)` };
+      if ((args.boon !== undefined && args.boon !== true) || (args.manumit !== undefined && args.manumit !== true)) return { error: 'boon and manumit are true or absent' };
+      for (const k of ['reclaim', 'give_back', 'keep']) if (args[k] !== undefined && !(typeof args[k] === 'string' && args[k].length > 0 && args[k].length <= 200)) return { error: `${k} is a village key from rivals` };
+      if (args.give_back !== undefined && args.keep !== undefined) return { error: 'give_back or keep, not both' };
+    }
     if (tool === 'crown_trade' && !(Number.isInteger(args.amount) && args.amount >= 1 && args.amount <= MAX_CROWN_CART)) return { error: `a cart to the Crown carries 1 to ${MAX_CROWN_CART} goods` };
     if (tool === 'crown_trade' && (typeof args.resource !== 'string' || !args.resource || args.resource.length > 20)) return { error: 'crown_trade needs a resource key (grain, wood, iron, gold, ...)' };
     if (['envoy', 'gift', 'alliance', 'marriage', 'defy', 'declare_war'].includes(tool) && (typeof args.key !== 'string' || !args.key || args.key.length > 200)) return { error: `${tool} needs the village's key (see rivals)` };

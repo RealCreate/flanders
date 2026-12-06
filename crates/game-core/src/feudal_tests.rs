@@ -161,10 +161,10 @@ fn opinions_honour_and_defiances_survive_a_snapshot_and_are_hashed() {
     }
 }
 
-/// Turn a snapshot of the newest layout into one of layout I: the siege's block (L), the Crown's block (K) and the opinions' block (J) are dropped.
+/// Turn a snapshot of the newest layout into one of layout I: the manor's block (M), the siege's block (L), the Crown's block (K) and the opinions' block (J) are dropped.
 fn as_layout_i(bytes: &[u8]) -> Vec<u8> {
     let strip = |b: &[u8]| { let n = b.len(); let len = u32::from_le_bytes(b[n - 4..].try_into().unwrap()) as usize; b[..n - 4 - len].to_vec() };
-    let mut v = strip(&strip(&strip(bytes))); v[..8].copy_from_slice(b"FLWORLDI"); v
+    let mut v = strip(&strip(&strip(&strip(bytes)))); v[..8].copy_from_slice(b"FLWORLDI"); v
 }
 
 #[test]

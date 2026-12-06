@@ -1634,6 +1634,7 @@ impl World {
         self.report.extend([b.boss as i32, b.bname as i32, boss_down as i32, lair as i32]);   // the boss that led the raid, its name, whether it fell, and whether this was a lair (see docs/BOSSES.md)
         self.report.extend([b.fled[1] as i32, b.fled[0] as i32]);   // attackers and defenders who ran away
         self.report_bought = b.bought;   // the raiders were paid to leave (see bribe.rs): not a victory, not a defeat (kept apart from `report`, whose fields are read from its end)
+        if self.manor.revolt.is_some() { self.manor_battle_over(b.bought, b.atk_dead, !won && b.pillage > 0.0); }   // (a peasants' revolt ends with its battle: manor.rs)
         if !lair && !b.bought { let ev = if won { EV_REPELLED } else { EV_RAID }; self.push_event(ev, loot[GD as usize], b.def_dead as i32); }
         // the lord learns from a defence, and may fall in a defeat
         if let Some((name, xp)) = self.hero.filter(|_| !lair) {

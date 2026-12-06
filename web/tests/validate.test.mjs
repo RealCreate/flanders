@@ -10,7 +10,7 @@ test('a normal command passes and comes back with only known fields', () => {
   assert.deepEqual(c, { op: 'place', tick: 5, n: 1, kind: 3, x: -12, y: 40, rot: 2 });
 });
 test('every op the client sends is accepted', () => {
-  const required = { turnback: { kind: 1, x: 5, to: KEY }, carhome: { kind: 1, x: 5, idx: 3 }, level: { x: 0, y: 0, kind: 8 }, restart: { e: 1, tick: 0, n: 0 }, workers: { idx: 3, kind: 2 }, research: { kind: 2 }, armybridge: { kind: 1 }, battleorder: { kind: 2, idx: 1, x: 15, y: -21 }, coorder: { idx: 3, kind: 1, x: 15, y: -21, angle: 1.5, rot: 10 }, reserve: { x: 25, y: 50 }, plant: { x: 5, y: -5, kind: 4 }, zone: { idx: 3, x: 10, y: -10 }, rally: { kind: 0, x: 12.5, y: -30 }, sendaid: { idx: 4, to: KEY, units: [5, 0, 0, 0, 0, 0] }, host: { from: KEY, tag: 9, units: [5, 0, 0, 0, 0, 0] }, unhost: { to: KEY, tag: 9, units: [5, 0, 0, 0, 0, 0] }, recallaid: { to: KEY }, ask: { to: KEY, kind: 1 }, paint: { x: 5, y: -5, kind: 3, units: [4, 0] }, heard: { kind: 7, idx: 3 }, crown: { kind: 2 } };
+  const required = { turnback: { kind: 1, x: 5, to: KEY }, carhome: { kind: 1, x: 5, idx: 3 }, level: { x: 0, y: 0, kind: 8 }, restart: { e: 1, tick: 0, n: 0 }, workers: { idx: 3, kind: 2 }, research: { kind: 2 }, armybridge: { kind: 1 }, battleorder: { kind: 2, idx: 1, x: 15, y: -21 }, coorder: { idx: 3, kind: 1, x: 15, y: -21, angle: 1.5, rot: 10 }, reserve: { x: 25, y: 50 }, plant: { x: 5, y: -5, kind: 4 }, zone: { idx: 3, x: 10, y: -10 }, rally: { kind: 0, x: 12.5, y: -30 }, sendaid: { idx: 4, to: KEY, units: [5, 0, 0, 0, 0, 0] }, host: { from: KEY, tag: 9, units: [5, 0, 0, 0, 0, 0] }, unhost: { to: KEY, tag: 9, units: [5, 0, 0, 0, 0, 0] }, recallaid: { to: KEY }, ask: { to: KEY, kind: 1 }, paint: { x: 5, y: -5, kind: 3, units: [4, 0] }, heard: { kind: 7, idx: 3 }, crown: { kind: 2 }, manor: { kind: 1, idx: 3, x: 2 } };
   for (const op of PEER_OPS) assert.ok(ok({ op, ...required[op] }), op);
 });
 
@@ -146,4 +146,20 @@ test('a bribe command carries nothing but its op: stray fields are dropped', () 
   assert.ok(PEER_OPS.includes('bribe'));
   assert.equal(ok({ op: 'bribe', tick: -1 }), null);
   assert.equal(ok({ op: 'bribe', x: Infinity }), null);
+});
+
+test('the manor: its decrees (realm 6-9), runaway villeins (manor 1-5) and the bailiff (journey 10) are checked', () => {
+  for (const idx of [0, 1, 2, 3]) assert.ok(ok({ op: 'realm', kind: 6, idx }), `demesne ${idx}`);
+  for (const idx of [0, 5, 15]) assert.ok(ok({ op: 'realm', kind: 7, idx }), `dues ${idx}`);
+  assert.ok(ok({ op: 'realm', kind: 8, idx: 1 }), 'boon-work');
+  assert.ok(ok({ op: 'realm', kind: 9, idx: 0 }), 'manumission');
+  for (const bad of [{ kind: 6, idx: 4 }, { kind: 6, idx: -1 }, { kind: 7, idx: 16 }, { kind: 8, idx: 0 }, { kind: 9, idx: 1 }, { kind: 10, idx: 0 }, { kind: 7, idx: 1.5 }])
+    assert.equal(ok({ op: 'realm', ...bad }), null, JSON.stringify(bad));
+  for (const kind of [1, 2, 3, 4, 5]) assert.ok(ok({ op: 'manor', kind, idx: -7, x: 3 }), `manor ${kind}`);
+  assert.ok(ok({ op: 'manor', kind: 5, idx: 4, x: 0 }), 'kept, however many');
+  for (const bad of [{ kind: 0, idx: 3, x: 1 }, { kind: 6, idx: 3, x: 1 }, { kind: 1, idx: 0, x: 1 }, { kind: 1, idx: 3, x: 0 }, { kind: 2, idx: 3, x: 1001 }, { kind: 3, idx: 3, x: 1.5 }, { kind: 4, idx: 3 }, { idx: 3, x: 1 }])
+    assert.equal(ok({ op: 'manor', ...bad }), null, JSON.stringify(bad));
+  assert.ok(ok({ op: 'journey', kind: 10, idx: 5, x: 3, y: 400 }), 'a bailiff for 3 runaways');
+  for (const bad of [{ idx: 0, x: 3 }, { idx: 5, x: 0 }, { idx: 5, x: 1001 }, { idx: 5 }])
+    assert.equal(ok({ op: 'journey', kind: 10, y: 400, ...bad }), null, JSON.stringify(bad));
 });

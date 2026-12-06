@@ -67,7 +67,9 @@ pub const OP_LICENCE: u8 = 20;
 pub const OP_SUSPICION: u8 = 21;
 /// A siege of the royal city that failed: -60 for 120 days (siege_crown.rs).
 pub const OP_REBELLION: u8 = 22;
-pub const N_REASONS: u8 = 23;
+/// A town kept our runaway villeins when we demanded them back: -15 for 60 days (manor.rs; stored in the town's own world, it is how we feel about the town).
+pub const OP_HARBOURED: u8 = 23;
+pub const N_REASONS: u8 = 24;
 
 pub const GIFT_CAP: i32 = 30;
 pub const TRADE_CAP: i32 = 20;

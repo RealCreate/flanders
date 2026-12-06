@@ -1133,12 +1133,12 @@ export class UI {
     const query = $<HTMLInputElement>('villager-search').value.trim().toLowerCase();
     const work = (v: VillagerEntry) => v.job ?? (v.kind === 15 ? 'Village resident' : defs[v.kind]?.name ?? 'Village resident');
     const visible = rows.filter(row => (this.workplaceFilter === null || row.workplace === this.workplaceFilter)
-      && `${row.name} ${work(row)}`.toLowerCase().includes(query));
+      && `${row.name} ${work(row)} ${row.status ?? ''}`.toLowerCase().includes(query));
     const sig = JSON.stringify([visible, sheltering]);
     if (sig === this.villagersSig) return;
     this.villagersSig = sig;
     $('villagers-note').textContent = sheltering ? 'Villagers are sheltering indoors.' : visible.length ? '' : 'No villagers match.';
-    $('villagers-list').innerHTML = visible.map(v => `<li><span><b>${esc(v.name)}</b><small>${esc(work(v))}</small></span>
+    $('villagers-list').innerHTML = visible.map(v => `<li><span><b>${esc(v.name)}</b><small>${esc(work(v))}${v.status ? ` · ${esc(v.status)}` : ''}</small></span>
       <button class="pbtn" data-follow="${v.id}" ${sheltering ? 'disabled' : ''}>Follow</button></li>`).join('');
   }
   setFollowing(name: string | null) {

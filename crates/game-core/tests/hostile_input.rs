@@ -40,7 +40,7 @@ fn no_command_panics_on_hostile_arguments() {
         let mut r = Rng(0x9E37_79B9_7F4A_7C15 ^ seed.wrapping_mul(0x1234_5678_9ABC_DEF1));
         let mut w = village();
         for round in 0..4000 {
-            let op = r.next() % 48; if std::env::var("TRACE").is_ok() { eprintln!("seed {seed} round {round} op {op}"); }
+            let op = r.next() % 49; if std::env::var("TRACE").is_ok() { eprintln!("seed {seed} round {round} op {op}"); }
             let t0 = std::time::Instant::now();
             match op {
                 0 => { w.place(r.b(), r.i(), r.i(), r.b()); }
@@ -108,6 +108,12 @@ fn no_command_panics_on_hostile_arguments() {
                     let co = r.pick(&[0u16, 1, 2, 3, 7, 30, 600, u16::MAX]);
                     w.co_order(r.i(), co, r.b(), r.f(), r.f(), r.f(), r.b(), r.b());
                     let _ = (w.co_preview(co, r.f(), r.f(), r.f(), r.b(), r.b()), w.battle_companies_flat(), w.battle_unit_companies(), w.company_route(co));
+                }
+                48 => {   // the manor (manor.rs): its decrees, runaways sent, taken in, given back, kept and got back, a bailiff, its decisions, and what the page reads
+                    w.realm_act(r.pick(&[6u8, 7, 8, 9]), r.i()); let (t, n) = (r.i(), r.u());
+                    let _ = (w.manor_flee(t, n), w.manor_harbour(t, n), w.manor_give_back(t, n), w.manor_keep(t, n), w.manor_got_back(t, n), w.journey_start(10, t, r.i(), r.f()));
+                    if r.next() % 3 == 0 { w.choose(r.b()); for _ in 0..r.pick(&[1usize, 30, 241]) { w.step(); } }
+                    let _ = (w.manor_flat(), w.manor_towns_flat(), w.manor_fled_to(t), w.manor_harboured(t), w.manor_gave_back(t), w.manor_sent_to(t), w.manor_runaways(), w.manor_would_return(t));
                 }
                 _ => { let n = r.pick(&[1, 2, 5]); for _ in 0..n { w.step(); } }
             }

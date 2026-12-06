@@ -102,7 +102,8 @@ impl World {
         if kind == FARM { if self.focus_on(F_FARMING) { p = p * 125 / 100; } if self.realm.has(CH_FARMING) { p = p * 110 / 100; } }
         if d.req == 1 { if self.focus_on(F_MINING) { p = p * 130 / 100; } if self.realm.has(CH_MINING) { p = p * 115 / 100; } }
         if d.cat == 3 && self.focus_on(F_INDUSTRY) { p = p * 120 / 100; }
-        p
+        let m = self.manor_pace(kind); if m != 0 { p = p * (100 + m) as u32 / 100; }   // (the demesne's week-work and free tenants: manor.rs)
+        p * self.manor_boon_x(kind)   // (boon-work at the harvest)
     }
     /// What decrees, focus, charters and unmet needs add to happiness.
     pub(crate) fn realm_happy(&self) -> i32 {
@@ -110,6 +111,7 @@ impl World {
         if self.realm.long_hours { h -= 6; }
         if self.focus_on(F_FAITH) { h += 8; }
         if self.realm.has(CH_PIETY) { h += 4; }
+        h += self.manor_happy();   // (the burden on the villeins, custom, grievances: manor.rs)
         let houses: Vec<u8> = self.buildings.iter().filter(|b| b.kind == HOUSE).map(|b| b.tier).collect();
         if !houses.is_empty() {
             let unmet = houses.iter().filter(|&&t| !self.needs_met(t)).count() as i32;
@@ -184,7 +186,8 @@ impl World {
         if self.tick % DAY != 0 || self.tick == 0 { return; }
         let day = self.tick / DAY;
         let hap = self.happiness();
-        if hap < UNREST && self.population > 5 && day > SETTLING_DAYS { self.leave(1); self.push_event(EV_REALM, R_LEFT, hap as i32); }
+        if hap < UNREST && self.population > 5 && day > SETTLING_DAYS && !self.manor_flight() { self.push_event(EV_REALM, R_LEFT, hap as i32); }   // (a villein runs first: manor.rs)
+        self.manor_day(hap);
         // wages
         let (_, _, pay) = self.wages();
         if pay > 0 {
@@ -230,6 +233,8 @@ pub const R_FOCUS_END: i32 = 4;
 impl World {
     /// The lord's standing orders (`realm` command): 1 taxes (0 normal, 1 low, 2 high), 2 rations (0 normal, 1 lean, 2 generous), 3 long hours (0/1), 4 muster (0/1),
     /// 5 grant charter `value` (0 market, 1 mining, 2 military, 3 farming, 4 piety; one per title above Lord, each once). 0 done, -1 no such order or value, -2 no charter left to grant.
+    /// The manor (manor.rs): 6 the demesne (0..3 steps of 25%), 7 the dues levied (a mask: 1 merchet, 2 heriot, 4 mill fee, 8 oven fee), 8 call the boon-work (1; -4 out of the
+    /// harvest seasons or while one runs), 9 manumission (0; -3 no Courthouse, -4 once a court week, -5 no villeins).
     pub fn realm_act(&mut self, action: u8, value: i32) -> i32 {
         match (action, value) {
             (1, 0..=2) => { self.realm.tax = value as u8; 0 }
@@ -241,6 +246,7 @@ impl World {
                 if self.realm.charters.len() >= self.realm.title as usize { return -2; }
                 self.realm.charters.push(v as u8); 0
             }
+            (6..=9, v) => self.manor_act(action, v),
             _ => -1,
         }
     }

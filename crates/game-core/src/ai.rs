@@ -8,7 +8,7 @@ use crate::catalog::*;
 use crate::march::{S_ARRIVED, S_BLOCKED, S_IDLE};
 use crate::{terrain, wilds, realm};
 use crate::military::*;
-use crate::{Rng, World, DAY, JK_ENVOY, TREATY_TRADE, TREATY_PEACE, TREATY_ALLIANCE, CH_TRIBUTE, CH_SUMMONS, CH_AID, CH_PROGRESS};
+use crate::{Rng, World, DAY, JK_ENVOY, TREATY_TRADE, TREATY_PEACE, TREATY_ALLIANCE, CH_TRIBUTE, CH_SUMMONS, CH_AID, CH_PROGRESS, CH_COMMUTATION, CH_REVOLT};
 use wasm_bindgen::prelude::*;
 
 /// How often (ticks) the AI looks at its village.
@@ -583,6 +583,8 @@ impl Ai {
             w.choose(pick.unwrap_or(offer.len()) as u8);
         }
         self.answer_crown(w);
+        // the manor (manor.rs): a computer lord grants commutation after a plague and meets a revolt's demands (it never raises dues above custom)
+        match w.choice_flat().first().map(|&k| k as u8) { Some(CH_COMMUTATION) | Some(CH_REVOLT) => { w.choose(0); } _ => {} }
         let left = w.realm.title as usize - w.realm.charters.len();
         if left > 0 {
             let order: [u8; 5] = match self.aggr { 2 => [realm::CH_MILITARY, realm::CH_MINING, realm::CH_FARMING, realm::CH_MARKET, realm::CH_PIETY], 1 => [realm::CH_MINING, realm::CH_FARMING, realm::CH_MARKET, realm::CH_MILITARY, realm::CH_PIETY], _ => [realm::CH_MARKET, realm::CH_PIETY, realm::CH_FARMING, realm::CH_MINING, realm::CH_MILITARY] };

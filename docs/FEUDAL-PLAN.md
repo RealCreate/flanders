@@ -1,6 +1,6 @@
 # A feudal realm: diplomacy, relationships and the manor (plan)
 
-Status: **plan; phase 1 (opinion and honour, defiance), phase 2a (the Crown without the map), phase 2b (the Royal March) and phase 2c (the siege of the Crown) built** (December 2026, see "Phase 1 as built" under 3.2 and "Phase 2a as built", "Phase 2b as built" and "Phase 2c as built" under 3.4). Revised the same day: the Crown is now a giant kingdom on its own land far to the east (3.4). It replaces the flat "relation number plus three treaties" with the web of personal bonds that held medieval society together, and adds
+Status: **plan; phase 1 (opinion and honour, defiance), phase 2a (the Crown without the map), phase 2b (the Royal March), phase 2c (the siege of the Crown) and phase 3 (the manor) built** (December 2026, see "Phase 1 as built" under 3.2, "Phase 2a as built", "Phase 2b as built" and "Phase 2c as built" under 3.4, and "Phase 3 as built" under 3.8). Revised the same day: the Crown is now a giant kingdom on its own land far to the east (3.4). It replaces the flat "relation number plus three treaties" with the web of personal bonds that held medieval society together, and adds
 the people inside the village to it (lords and villeins, custom and the manor court). The last part looks at *Bergfried* (Quid Pro Games, announced June 2026) and lists what in its
 castle building and terrain is worth taking over.
 
@@ -578,6 +578,48 @@ Villagers today are one pool with one happiness. Split the workforce into **free
 This ties the manor straight into rules that already exist (happiness, decrees, plague, Courthouse, bakery, pace of workplaces) and makes the lord's position in the realm and in the
 village the same question: how much can you take before people resist?
 
+**Phase 3 as built (December 2026): the manor.** The rules are in `crates/game-core/src/manor.rs` (tests in `manor_tests.rs`, fuzzing in `tests/hostile_input.rs`
+op 48, a replay case in `tests/replay_sync.rs`); the page side is `web/src/manor.ts` (tests in `web/tests/manor.test.mjs`). `RULES_REVISION` 14, `SYNC_PROTOCOL` 9 (new
+peer op `manor`, journey kind 10, realm decrees 6-9). The snapshot gains layout M (`FLWORLDM`, one block appended); layouts A to L still load, with a fresh manor whose custom
+is fixed the next day (so a village saved before the manor has nothing above custom). The manor is mixed into the `core` hash part.
+
+* **Villeins and free tenants.** `villein_pm` (per mille, starts at 700). Births and deaths keep the share; manumission, flight and runaways given back move
+  it. The page names villagers by a hash of their id and the village (`villeinsAmong`): the number shown as villeins matches the share exactly, and only those
+  nearest the line change when it moves. The villager list shows each one's status; events about flight, a revolt, a return and manumission name one of the right status.
+* **Week-work (decree 6, demesne 0-3, steps of 25%).** Each step: farms and workshops +8% pace (times the villein share), rent (the tax) −8%, −2 happiness among the villeins
+  (times the share). Free tenants: +1% pace for each tenth of the share freed below 70%.
+* **Boon-work (decree 8, summer and autumn).** Farms twice as fast for 3 days, −8 happiness (times the share). One a year is custom; a second the same year counts as a
+  step above custom.
+* **Dues (decree 7, a mask).** Merchet 5 coins a birth and heriot 8 a death (times the villein share), mill and oven fees 0.35 coin a day from every villein for each
+  staffed waterwheel or bakery. Happiness −2, −3, −2, −2 (times the share). They go into the tax ledger.
+* **Custom.** Fixed on day 10 from what is in force. Every step above it (a demesne step or a due) costs −3 happiness and a grievance every 5 days; raising it adds a grievance at
+  once. Grievances cost −2 happiness each (at most −24), at most 30; one fades every 10 days. Bringing the burden below the lowest so far makes a good lord: +3 for 20 days.
+* **Manor court (the Courthouse).** Sits every seventh day: fines a coin for every 4 people, settles one grievance. Manumission (decree 9) frees a tenth of the people (at least
+  one, at most the villeins) for 12 coins each, once a week.
+* **Flight.** The daily leaving for unrest now takes a villein first (a free tenant leaves only when no villeins are left); and with 8 or more grievances a villein runs every
+  other day while happiness is below 60. Runaways wait until the page finds a chartered town (the nearest village with the market charter, within 1500): `manor` op 1 records
+  where they went; the town's page checks that on its copy of the source and takes them in as newcomers (op 2); a computer town takes them in at once. The lord sends a bailiff
+  (journey `JK_RECLAIM` = 10, envoy speed, for at most as many as are in that town). On arrival the town's lord answers in its Manor section: give them back (op 3; the source
+  takes them back as villeins with op 4, after checking op 3 on its copy of the town) or keep them (op 5; opinion reason 23 "You kept their runaway villeins", −15 for
+  60 days). A computer town gives them back while its relation with the lord is 0 or better.
+* **After the plague.** For a season after a plague the labourers ask (choice 9): grant (week-work commuted to rent for good, half the demesne's pace bonus; the free tenants
+  get a coin a day for every 5 of them for the season; a good lord), a Statute of Labourers (3 grievances, −4 happiness for the season), or ignore (1 grievance; the timeout).
+* **The peasants' revolt.** Grievances 8 or more, high taxes, a plague or its season, at least 15 people: rebels (a fifth of the villeins, at least 4, at most half the people)
+  rise inside the village as a battle with tag 0 at half strength, ringed round the hall, with demands (custom restored, normal taxes, commutation, a tenth freed). Choice 10:
+  meet them (the demands are applied and the rebels walk off without a blow, through the bribe mechanism; bribes are refused otherwise during a revolt), or fight. Crushed:
+  half the grievances go. If the rebels win they plunder the stores.
+
+*Balance (measured by `one_step_above_custom_pays_at_first_and_costs_in_the_long_run`).* Two copies of the same contented village of 30 with a working bakery; one levies
+the oven fee the day after the custom was fixed without it. One step above custom gives +16 coins after 5 days (+43 at best); the raise falls behind from day 48 and is −54
+after 60, with 7 grievances. The target in section 4 is met. The mill and oven fees were raised from 0.25 to 0.35 to make the short run pay.
+
+*Departures and open issues.*
+* Computer villages keep their own manor (it is in every world) but the page does not place *their* runaways in towns: theirs wait.
+* Runaways go only to towns that are online or run by the computer; a town that is offline when they set out gets them recorded on the source's side only.
+* Free tenants' diligence counts only the share freed below the starting 70%.
+* Dues are booked as tax in the ledger, not as a line of their own.
+* The demesne is a pace and rent trade, not a separate pool of the lord's farms (the plan's "demesne output goes to the lord's stores" is folded into the pace).
+
 ### 3.9 The Church
 
 * The **tithe** to an abbey exists. Add a **bishop**: an abstract power like the Crown (tag `-2`) whose opinion rises with the tithe, chapels and piety charter.
@@ -624,7 +666,7 @@ Each phase is playable on its own and ends with tests (core unit tests in a new 
 | **2a. The Crown, without the map** (built, see "Phase 2a as built") | 3.3, 3.4.2–3.4.4: titles granted by the Crown, tribute, summons with service or scutage, aids, the royal progress, Crown opinion, trade by cart with rule-based answers (the Crown is off the map edge at first) | Gives a single player the whole loop of obligation | M |
 | **2b. The Royal March** (built, see "Phase 2b as built") | 3.4.6–3.4.7: the map extended to the east, the land bridge, the royal city and castle laid out ring by ring; the Crown becomes a place carts and armies travel to | The overlord must be a place you can see | L |
 | **2c. Siege of the Crown** (built, see "Phase 2c as built") | 3.4.5: fast repairs, the siege camp rule, the royal reserve, ring-by-ring assault and waves above the battle cap, ransom or take the crown; the punitive army | The hardest fight in the game; needs battle work and perf checks | L |
-| **3. The manor** | 3.8: villeins and free tenants, demesne, dues, custom, grievances, manor court, flight, post-plague commutation, peasants' revolt | Deepens the city builder; independent of multiplayer | L |
+| **3. The manor** (built, see "Phase 3 as built") | 3.8: villeins and free tenants, demesne, dues, custom, grievances, manor court, flight, post-plague commutation, peasants' revolt | Deepens the city builder; independent of multiplayer | L |
 | **4. Homage between villages** | 3.5: bonds in both worlds, summons as guests, scutage caravans, aids, protection, arbitration, felony and forfeiture; AI vassals and lieges (3.10) | Needs phases 1–2; builds on docs/ALLIES.md stage 1 | L |
 | **5. Fiefs and knights** | 3.7: manor sites, manor house / tower house, enfeoffing knights, granting fiefs | Bergfried-style region play; needs phase 4 for grants to players | M |
 | **6. Marriage, kin, hostages** | 3.6 | Rounds out the web of bonds | S |

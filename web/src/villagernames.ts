@@ -69,4 +69,5 @@ export function villagerName(id: number, villageX: number, villageZ: number): st
   return generation === 1 ? name : `${name} the ${ordinal(generation)}`;
 }
 
-export interface VillagerEntry { id: number; name: string; workplace: number; kind: number; job?: string; }
+/** `status` is the manor's (villein or free tenant: see manor.ts villeinsAmong), filled in by the page. */
+export interface VillagerEntry { id: number; name: string; workplace: number; kind: number; job?: string; status?: string; }

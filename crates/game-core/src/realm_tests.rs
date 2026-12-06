@@ -18,7 +18,7 @@ fn decrees_trade_gold_food_and_work_against_happiness() {
     let pace0 = w.work_pace(farm as u32)[3];
     assert_eq!(w.realm_act(3, 1), 0); assert_eq!(w.work_pace(farm as u32)[3], pace0 * 115 / 100, "long hours"); assert_eq!(w.happiness(), h0 - 6);
     assert_eq!(w.realm_act(4, 1), 0); assert_eq!(w.militia_pct(), 200, "a muster doubles the militia");
-    assert_eq!(w.realm_act(1, 3), -1); assert_eq!(w.realm_act(9, 0), -1);
+    assert_eq!(w.realm_act(1, 3), -1); assert_eq!(w.realm_act(12, 0), -1);   // (6..9 are the manor's decrees since phase 3: manor.rs)
 }
 
 #[test]
