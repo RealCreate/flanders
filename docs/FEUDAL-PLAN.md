@@ -162,7 +162,7 @@ defeated, but only with great effort**. When nobody is attacking it, it **repair
   defends. It never places a building after the start.
 * **Its stores refill every day** from the royal lands (a fixed income of grain, coin, iron and so on), up to a cap. That is what it trades from and what pays for its repairs.
   Nothing it does depends on how big it gets, because it does not get bigger.
-* **The garrison is fixed**: about 600–900 soldiers of the top tiers, with every upgrade, plus the archers in its towers and crossbowmen and guns on its walls. Dead soldiers are
+* **The garrison is fixed**: **2000 or more** soldiers of the top tiers (decided), with every upgrade, plus the archers in its towers and crossbowmen and guns on its walls. Dead soldiers are
   replaced from a **royal reserve** (3.4.5), not trained.
 
 #### 3.4.2 What it demands
@@ -178,8 +178,10 @@ auto-answer them. Its daily rolls are hashes of (seed, village, day), as in wild
 * **Aids**: once in a while an aid (the king's ransom, the prince's knighting, the princess's wedding), a fixed sum by title.
 * **The royal progress**: the king's visit (Bergfried has the same event). Lodging the court costs grain, meat and coin; a good feast (a plaza, a keep, full stores) gives opinion
   +20 and renown, a poor one -10. Turning the king away counts as a felony risk.
-* **Grants and justice**: titles and charters (3.3); arbitration between its vassals; optionally the **licence to crenellate** (stone walls above tier 1 and the keep need it, or a
-  fee; building without it gives a "Crown suspicion" modifier, not a block).
+* **Grants and justice**: titles and charters (3.3); arbitration between its vassals; the **licence to crenellate** (decided: in). Stone walls above tier 1, stone towers and the keep need a
+  licence. It can be **bought** from the Crown (coin, cheaper with high Crown opinion), **traded** for (a cart of goods the Crown wants: iron, stone, grain), or **granted** free
+  as a reward (a title, a summons answered with distinction). A liege player can grant licences to his own vassals, and so trade them for service or goods. Building without
+  one is possible, but gives a "Crown suspicion" modifier (-2 Crown opinion a day while the unlicensed walls stand) and is a reason the Crown may give for its punitive army.
 * **Punishment** (this makes it a hard power): a village that refuses demands while Crown opinion is below -50 is warned once, and then a **royal punitive army** marches on it
   (strength by title, about 1.5 times a raid of that village's size, with siege engines from Count upwards). It burns, takes a tribute's worth of loot and goes home. It does not
   try to wipe the village out. Paying the overdue tribute while the army is on the road turns it back (like `bribe`, at a fixed price).
@@ -269,9 +271,19 @@ and guns; gates; drawbridges; moats; the Castle compound; the keep):
 | 4. The citadel | 30 | the keep (a tall Bergfried): the last refuge and the win condition | Bergfried |
 | Water gate | | a harbour on the river behind the castle with its own chained water gate | |
 
-The fight must stay playable: the battle has a cap of 300 soldiers a side today (lib.rs `begin_battle`). Most of the Crown's defenders sit on walls and in towers, which the battle
-already handles. A field garrison above the cap comes out in **waves** from the barracks of each ring, and an assault is fought **ring by ring** (each ring a battle of its own,
-the rings behind it waiting). That needs work in battle.rs, measured with the existing perf bench before anything else.
+**2000+ soldiers without killing performance** (decided: waves, not every soldier drawn, fewer but stronger soldiers). The battle has a cap of 300 soldiers a side today
+(lib.rs `begin_battle`). The plan:
+
+* **Fewer, stronger bodies.** A royal soldier in the battle stands for several men (`weight`, e.g. 4): he has `weight` times the hit points and deals `weight` times the
+  damage, and his loss counts as `weight` men in the reports and the reserve. 2000 men are about 500 bodies. The rules stay the same for everyone; only the Crown's soldiers
+  carry a weight above 1.
+* **Waves.** At most about 250 royal bodies are on the field at once. The rest wait in the barracks of each ring (counted, not simulated). When the field falls below a
+  threshold, the next wave marches out of the nearest gate. Wall and tower garrisons are posts, as today, and cost little.
+* **Ring by ring.** An assault is fought one ring at a time. The rings behind wait as numbers, and come in only when the ring in front falls.
+* **Not all drawn.** The page draws every body near the camera and thins the far ones (one drawn figure for several bodies, the same idea as the march's crowd rendering),
+  with banners that show the true numbers.
+* Measured with the existing perf bench (perf_bench.rs and the web perf scripts) before the rest of 2c is built: a full wave against a big player army must keep the tick
+  under its budget.
 
 Sources for the castle layout: [Concentric castle (Wikipedia)](https://en.wikipedia.org/wiki/Concentric_castle), [Krak des Chevaliers (Wikipedia)](https://www.wikipedia.com/wiki/Hisn_al-Akrad),
 [Linear castle (Wikipedia)](https://en.wikipedia.org/wiki/Linear_castle), [Concentric castles (Castles and Manor Houses)](https://castlesandmanorhouses.com/types_05_concentric.htm),
@@ -524,7 +536,7 @@ the noble's visit with a feast. Bergfried has nothing on economy, trade, multipl
 
 ## 6. Open questions for the owner
 
-1. *(Answered: the Crown is a real kingdom far to the east that does not grow, demands and trades, can punish with an army and can be defeated, with difficulty.)* How large should the garrison be in practice, once the battle work in 2c is measured?
-2. Licence to crenellate: in or out? It is historically nice but may feel like a chore.
+1. *(Answered)* The Crown is a real kingdom far to the east that does not grow, demands and trades, can punish with an army and can be defeated with difficulty. Garrison: 2000+, in waves, with weighted soldiers and not all drawn (3.4.7).
+2. *(Answered)* Licence to crenellate: in. It can be bought or traded (3.4.2).
 3. Villeins as a share (simple) or as named villagers with a status (richer, more work in the villager view)? The plan assumes a share.
 4. Claiming the crown (phase 8): wanted at all?
