@@ -382,6 +382,8 @@ Today the land outside the village is only camps, lairs, abbeys and mineshafts. 
 
 Villagers today are one pool with one happiness. Split the workforce into **free tenants** and **villeins** (a share, not individuals; `villein_pct`, starts at 70%).
 
+*Decided: the middle way.* The rules use the share. The client gives each named villager a status drawn from a hash of the villager's id and the share (so the number shown villein matches the share, and a villager keeps their status unless freed or the share changes). Events about flight, manumission and revolt name a villager of the right status.
+
 * **Week-work**: villeins work the demesne (the lord's farms and workshops) without wages; the share of farms that are **demesne** is a decree (`demesne_pct`). Demesne output goes to the
   lord's stores; tenant farms feed the villagers and pay **rent** in coin (more tax, less grain in the stores).
 * **Boon-work** at harvest: a decree "call the boon-work" doubles harvest speed for three days and costs happiness among villeins.
@@ -538,5 +540,5 @@ the noble's visit with a feast. Bergfried has nothing on economy, trade, multipl
 
 1. *(Answered)* The Crown is a real kingdom far to the east that does not grow, demands and trades, can punish with an army and can be defeated with difficulty. Garrison: 2000+, in waves, with weighted soldiers and not all drawn (3.4.7).
 2. *(Answered)* Licence to crenellate: in. It can be bought or traded (3.4.2).
-3. Villeins as a share (simple) or as named villagers with a status (richer, more work in the villager view)? The plan assumes a share.
+3. *(Answered: the middle way)* The rules run on a share of villeins, and the villager view shows a status (villein or free) on the villagers you click, kept consistent with the share; events name them ("Wat the miller ran away to the town"). See 3.8.
 4. Claiming the crown (phase 8): wanted at all?
