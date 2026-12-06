@@ -1,6 +1,7 @@
-//! The Crown, without the map: phase 2a of the feudal realm (docs/FEUDAL-PLAN.md 3.3, 3.4.2-3.4.4, "Phase 2a as built").
+//! The Crown: phase 2a of the feudal realm (docs/FEUDAL-PLAN.md 3.3, 3.4.2-3.4.4, "Phase 2a as built"); since phase 2b its royal city stands in the Royal March
+//! (royal.rs, royal_march.rs) and its carts travel the real way there (`crown_distance`).
 //!
-//! The Crown is an off-map power (tag `CROWN` = -1) far to the east. Every village is its tenant-in-chief. Everything it does to a village lives in that village's own
+//! The Crown is the power of the royal city (tag `CROWN` = -1) far to the east, in the Royal March. Every village is its tenant-in-chief. Everything it does to a village lives in that village's own
 //! `World` and changes only through that village's own commands and the clock, so every peer works it out the same (no draws from the village's random stream: its
 //! rolls are hashes of the seed, the village's site and the day).
 //!
@@ -61,6 +62,8 @@ pub const WANT_LICENCE: u8 = 200;
 /// The goods the Crown trades in, and its target stock of each. Its daily quota of each is a quarter of the target (half again with a market charter).
 pub const GOODS: [u8; 9] = [W, PL, ST, IR, GR, TL, ME, BD, CH];
 pub const TARGET: [i32; 9] = [400, 200, 400, 120, 600, 60, 100, 150, 100];
+/// How much the king's roads shorten the way to the royal city (see `crown_distance`).
+pub const KINGS_ROADS: f32 = 0.33;
 /// Most orders and return carts on the road at once.
 pub const MAX_CARTS: usize = 64;
 const MAX_SERVICE: usize = 8;
@@ -150,8 +153,14 @@ impl World {
     fn crown_roll(&self, day: u64, k: u64) -> u64 { mix64(self.seed ^ mix64(((self.ox as i64 as u64) << 32) ^ (self.oy as i64 as u64 & 0xFFFF_FFFF)) ^ mix64(day.wrapping_mul(0x51_7CC1_B727_220A) ^ k)) }
     /// The Crown's opinion of this village.
     pub(crate) fn crown_opinion(&self) -> i32 { self.relation(CROWN) }
-    /// Road from the village to the Crown, in units: the way to the east edge of the map (x = +1200) shortened by the king's roads, plus a fixed stretch beyond it.
-    pub(crate) fn crown_distance(&self) -> f32 { (1200 - self.ox).clamp(0, 2400) as f32 * 0.4 + 240.0 }
+    /// The way from the village to the royal city, in caravan units: overland to where the king's road leaves the old land (a straight line, a sixth longer for the
+    /// lie of the land), then the king's road itself over the land bridge and the royal bridge to the city's west gate and on to the keep (royal_march::March, a pure function
+    /// of the seed), the whole of it shortened by `KINGS_ROADS` (paved royal roads and post-horses: about 1.5 to 4 days, as when the Crown was off the map).
+    pub(crate) fn crown_distance(&self) -> f32 {
+        let m = terrain::march(self.seed);
+        let overland = (self.ox as f32 - m.head.0).hypot(self.oy as f32 - m.head.1) * 1.15;
+        (overland + m.road_length() + royal::R_OUTER) * KINGS_ROADS
+    }
     /// Ticks a cart takes to reach the Crown (or come back) if it set out now: as any caravan over `crown_distance`.
     pub(crate) fn crown_ticks(&self) -> u64 { let pct = self.caravan_speed_percent().max(1); 60 * 100 / pct as u64 + (self.crown_distance() / (CARAVAN_SPEED * pct as f32 / 100.0)) as u64 }
     /// Are we at war with the Crown (a declaration on tag -1 in force)?
@@ -469,4 +478,9 @@ impl World {
     }
     /// Does the village hold the licence to crenellate?
     pub fn crown_licence(&self) -> bool { self.crown.licence }
+    /// Soldiers away on the Crown's campaign, for the page to draw on the king's road: [tick they set out, tick they come back, ticks the road takes, soldiers] each.
+    pub fn crown_service_flat(&self) -> Vec<i32> {
+        let road = self.crown_ticks() as i32;
+        self.crown.service.iter().flat_map(|s| [s.0.saturating_sub(SERVICE_DAYS * DAY) as i32, s.0 as i32, road, s.1.iter().sum::<u32>() as i32]).collect()
+    }
 }

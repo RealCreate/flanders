@@ -2,7 +2,7 @@ import { cleanWorld, withWorld } from '../worldname';
 import { touchHint, touchWording } from '../touchtext';
 import { studyLock, ARMY_STUDIES, type Study } from '../research';
 import { dayPhase, clockText, nightFactor } from '../daycycle';
-import { HALF } from '../render/terrain';
+import { mapToWorld } from './minimap';
 import { CATS, RES, defs, units, fmtCost, resIcon, KIND_ICON, LEVEL_TOOL, PLANT_TOOL, PAINT_TOOL, TIER_NAMES, tierName, type BuildingDef } from '../data';
 import { buildSearch } from '../buildsearch';
 import { ORDER_NAMES, TROOP_GROUPS } from '../battlefield';
@@ -346,7 +346,7 @@ export class UI {
     <div class="btnrow"><button class="pbtn danger" id="selected-demolish" data-act="demolish" hidden>Demolish</button></div>
   </section>
 </aside>
-<div id="minimap-card" hidden><div class="cap" id="mm-cap" title="Hide / show the minimap"><span>REALM</span><span id="mm-hint">click to travel</span><b id="mm-chev">▾</b></div><canvas id="minimap" width="190" height="190"></canvas>
+<div id="minimap-card" hidden><div class="cap" id="mm-cap" title="Hide / show the minimap"><span>REALM</span><span id="mm-hint">click to travel</span><b id="mm-chev">▾</b></div><canvas id="minimap" width="252" height="144"></canvas>
   <div class="layers" role="group" aria-label="Map layers">
     <button class="btn small" id="btn-map" title="Full-screen map (M)">${bi('map', 14)} Map</button>
     <button class="btn small" id="btn-cov" aria-pressed="false" title="Show how far wells and towers reach, and what they leave unprotected (C)">${bi('coverage', 14)} Reach</button>
@@ -614,7 +614,7 @@ export class UI {
     $('btn-map').onclick = () => this.toggleMap(); $('btn-full').onclick = () => toggleFullscreen();
     // iPhone Safari has no element full screen: the button would do nothing there, so it goes, with its row in the settings (audit B7)
     if (!document.fullscreenEnabled) { const row = $('btn-full').closest('.setrow') as HTMLElement | null; (row ?? $('btn-full')).hidden = true; }   // (toggleFullscreen uses the standard API)
-    $('bigmap').onclick = e => { const r = $('bigmap').getBoundingClientRect(); this.h.minimapClick(((e.clientX - r.left) / r.width - 0.5) * HALF * 2, ((e.clientY - r.top) / r.height - 0.5) * HALF * 2); this.toggleMap(false); };
+    $('bigmap').onclick = e => { const r = $('bigmap').getBoundingClientRect(); this.h.minimapClick(...mapToWorld((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height)); this.toggleMap(false); };
     // the browser's own context menu never shows: right-click belongs to the game
     addEventListener('contextmenu', e => e.preventDefault(), true);
     addEventListener('selectstart', e => { if (!(e.target as Node).parentElement?.closest('input,textarea')) e.preventDefault(); });
@@ -625,7 +625,7 @@ export class UI {
     document.addEventListener('fullscreenchange', () => { $('btn-full').innerHTML = document.fullscreenElement ? `${bi('windowed')} Leave full screen` : `${bi('fullscreen')} Full screen`; });
     $('minimap').onclick = e => {
       const r = this.minimap.getBoundingClientRect();
-      this.h.minimapClick(((e.clientX - r.left) / r.width - 0.5) * HALF * 2, ((e.clientY - r.top) / r.height - 0.5) * HALF * 2);
+      this.h.minimapClick(...mapToWorld((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height));
     };
     $('pane-village').onclick = $('mp').onclick = e => {
       const ally = (e.target as HTMLElement).closest<HTMLElement>('[data-ally]');
@@ -1324,11 +1324,13 @@ export class UI {
   }
 
   /** Rival villages in the shared world. */
-  setPeers(rows: PeerRow[], world: string) {
+  /** `crown`: the Crown's royal city (docs/FEUDAL-PLAN.md 3.4.7), listed first; nobody plays it, so it is no target in the army form. */
+  setPeers(rows: PeerRow[], world: string, crown?: { name: string; where: string; pop: number; buildings: number } | null) {
     this.peers = rows;
     $('mp-count').textContent = rows.length ? `${rows.length + 1} players` : 'Online';
     $('mp-world').textContent = world;
-    const list = rows.length ? rows.map(r => `<li><b>${esc(r.name)}</b> — ${r.pop} villagers, ${r.buildings} buildings${r.honour !== undefined ? ` · honour ${r.honour}` : ''} · ${r.sync} <button class="chip" data-peer="${esc(r.key)}">Visit</button> <button class="chip" data-watch="${esc(r.key)}" title="Replay this player's history">Watch history</button>${(r.treaties ?? 0) & 4 ? ` <button class="chip" data-ally="ask" data-key="${esc(r.key)}" title="Ask your ally for help">Ask for help</button> <button class="chip" data-ally="recall" data-key="${esc(r.key)}" title="Ask your ally to send your soldiers, who are guests in their village, home">Recall my soldiers</button> <button class="chip" data-ally="guests" data-key="${esc(r.key)}" title="Send your ally's soldiers, who are guests in your village, home">Send their soldiers home</button>` : ''}</li>`).join('') : '<li class="muted">Nobody else is here yet.</li>';
+    const king = crown ? `<li class="crown"><b>${esc(crown.name)}</b> — the Crown · ${crown.pop} people, ${crown.buildings} buildings · ${esc(crown.where)} <button class="chip" data-peer="crown">Visit</button></li>` : '';
+    const list = king + (rows.length ? rows.map(r => `<li><b>${esc(r.name)}</b> — ${r.pop} villagers, ${r.buildings} buildings${r.honour !== undefined ? ` · honour ${r.honour}` : ''} · ${r.sync} <button class="chip" data-peer="${esc(r.key)}">Visit</button> <button class="chip" data-watch="${esc(r.key)}" title="Replay this player's history">Watch history</button>${(r.treaties ?? 0) & 4 ? ` <button class="chip" data-ally="ask" data-key="${esc(r.key)}" title="Ask your ally for help">Ask for help</button> <button class="chip" data-ally="recall" data-key="${esc(r.key)}" title="Ask your ally to send your soldiers, who are guests in their village, home">Recall my soldiers</button> <button class="chip" data-ally="guests" data-key="${esc(r.key)}" title="Send your ally's soldiers, who are guests in your village, home">Send their soldiers home</button>` : ''}</li>`).join('') : '<li class="muted">Nobody else is here yet.</li>');
     $('peer-list').innerHTML = list; $('mp-peers').innerHTML = list;
     const form = $('attack-form');
     const sig = rows.map(r => r.key + r.busy + r.name + r.where).join(',');

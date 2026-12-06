@@ -62,6 +62,7 @@ mod wilds;
 mod realm;
 mod feudal;
 mod crown;
+mod royal;
 pub use crown::CROWN;
 pub use feudal::{Opinion, OP_OLD, OP_GIFT, OP_TRADE, OP_MARRIED, OP_ATTACKED, OP_DEFIED, OP_WE_DEFIED, OP_TREACHERY, OP_HEARD, OP_WAR, OP_HONOUR, HEAR_TREACHERY,
     OP_FEALTY, OP_TRIBUTE_PAID, OP_TRIBUTE_LATE, OP_SUMMONS_ANSWERED, OP_SUMMONS_REFUSED, OP_AID_PAID, OP_AID_REFUSED, OP_FEAST, OP_TURNED_AWAY, OP_LICENCE, OP_SUSPICION};
@@ -147,8 +148,8 @@ pub(crate) fn tier2_speed(kind: u8, opts: u16) -> u32 {
 pub(crate) struct Perks { pub housing: i32, pub happy: i32, pub banner_pct: i32, pub train_pct: u32, pub militia: u32, pub woodsheds: i32, pub doves: i32 }
 
 /// Walls, fences, gates and moat pieces are not on the village path network.
-/// No order may point further than this from the map's centre (the map is about 2400 units across).
-const MAP_LIMIT: f32 = 1500.0;
+/// No order may point further than this from the map's centre (the map is about 2400 units across, and reaches x = 3000 in the Royal March).
+const MAP_LIMIT: f32 = 3300.0;
 /// The most trees the woodcutters' felling is remembered for one by one; past it the nearest clearing grows instead (see `clear_trees`).
 const FELLED_MAX: usize = 500;
 /// The widest a woodcutter's clearing grows to once the list is full.
@@ -203,9 +204,13 @@ const EV_TRADE: i32 = 15;
 const EV_COLD: i32 = 16;
 const EV_ROBBED: i32 = 17;
 const EV_CHOICE: i32 = 18;
-/// Fog of war grid: FOG_N cells a side, each FOG_CELL units, covering the whole map.
-pub const FOG_N: i32 = 60;
+/// Fog of war grid: FOG_NX cells west to east and FOG_NY north to south, each FOG_CELL units, covering the whole map (the Royal March included: phase 2b widened
+/// it from the old square of 60 x 60; an older snapshot's fog is moved into the wider grid when it is read, see `widen_fog`).
+pub const FOG_NX: i32 = 105;
+pub const FOG_NY: i32 = 60;
 pub const FOG_CELL: f32 = 40.0;
+/// The old fog grid's cells a side (snapshots before phase 2b).
+const FOG_OLD_N: i32 = 60;
 const EV_VISIT: i32 = 20;
 const EV_WILD: i32 = 29;
 const EV_CROWN: i32 = 31;  // the Crown (crown.rs): a = what (see crown::CR_*), b = a number
@@ -672,7 +677,8 @@ impl World {
         if self.buildings.iter().any(|b| b.kind as usize >= DEFS.len() || b.tier > max_tier(b.kind) || !fin(b.x) || !fin(b.y) || !fin(b.hp) || !fin(b.burning) || !fin(b.pad_h)
             || (DEFS[b.kind as usize].req == 1 && b.aux >= self.deposits.len() as i32)) { return false; }
         if self.ruins.iter().any(|r| r.iter().any(|v| !v.is_finite()) || r[3] < 0.0 || r[3].fract() != 0.0 || r[3] as usize >= DEFS.len() || r[4] < 0.0 || r[4] > max_tier(r[3] as u8) as f32) { return false; }
-        if self.explored.len() != (FOG_N * FOG_N) as usize { return false; }
+        self.widen_fog();
+        if self.explored.len() != (FOG_NX * FOG_NY) as usize { return false; }
         let places = terrain::neutrals(self.seed).len();
         if self.neutral_done.len() > places { return false; }
         self.neutral_done.resize(places, false);
@@ -860,7 +866,7 @@ impl World {
     pub fn new(seed: u64, ox: i32, oy: i32) -> World {
         let mut w = World {
             seed, ox, oy, tick: 0, rng: Rng(seed ^ 0x9E3779B97F4A7C15 ^ ((ox as i64 as u64) << 20) ^ (oy as i64 as u64)),
-            buildings: vec![], deposits: terrain::deposits(seed), stock: [0; N_RES], population: 10, sick: 0, children: 3, elders: 0, born: 0, arrived: 0, enlisted: 0, left: 0, died: [0; 5], unburied: 0, buried: 0, graves_used: 0, devotion: 0, old_relations: vec![], opinions: vec![], honour: feudal::HONOUR_START, defied: vec![], wars: vec![], crown: crown::Crown::default(), married: vec![], last_envoy: vec![], market_sold: [0; market::MARKET_GOODS.len()], style: 0, hero: None, defer_roads: false, neutral_done: vec![], explored: vec![0; (FOG_N * FOG_N) as usize], choice: None, mood: 0, mood_until: 0, quarantine_until: 0, plague_start: 0, plague_end: 0, plague_camp: None, share_until: 0, caravans: vec![], journeys: vec![], arrivals: vec![], awaiting: vec![], delivered: vec![], treaties: vec![], warm: true, cold_days: 0, eff: 100, eff_first: 100, eff_rest: 100, jobs: 0,
+            buildings: vec![], deposits: terrain::deposits(seed), stock: [0; N_RES], population: 10, sick: 0, children: 3, elders: 0, born: 0, arrived: 0, enlisted: 0, left: 0, died: [0; 5], unburied: 0, buried: 0, graves_used: 0, devotion: 0, old_relations: vec![], opinions: vec![], honour: feudal::HONOUR_START, defied: vec![], wars: vec![], crown: crown::Crown::default(), married: vec![], last_envoy: vec![], market_sold: [0; market::MARKET_GOODS.len()], style: 0, hero: None, defer_roads: false, neutral_done: vec![], explored: vec![0; (FOG_NX * FOG_NY) as usize], choice: None, mood: 0, mood_until: 0, quarantine_until: 0, plague_start: 0, plague_end: 0, plague_camp: None, share_until: 0, caravans: vec![], journeys: vec![], arrivals: vec![], awaiting: vec![], delivered: vec![], treaties: vec![], warm: true, cold_days: 0, eff: 100, eff_first: 100, eff_rest: 100, jobs: 0,
             events: vec![], sites: terrain::sites(seed), flow: [0; N_RES], meal_credit: 0, emergency_tools: [0; 2], estate: estate::Estate { active: true, ..Default::default() }, ledger: ledger::Ledger::new(DEFS.len()), levels: vec![], flats: vec![], roads: vec![], road_links: vec![], road_tier: vec![], road_conn: vec![], military_tech: 0, auto_bridge: false, rally: [None; 2], vets: [0; NK], train_acc: [0; NK], last_battle_frame: vec![], wilds: wilds::Wilds::default(), realm: realm::Realm::default(),
             army: [0; NK], queue: [0; NK], train_prog: 0, away: [0; NK], away_to: vec![], battle: None, raid_warning_ticks: 0, raid_warning_angle: 0.0, raid_warning_rf: 0.0, raid_warning_boss: false, raid_warning_name: 0, wildfires: vec![], craters: vec![], scorch: vec![], ruins: vec![], ruin_extra: vec![], shots: vec![], terrain_ver: 0, report: vec![], report_seq: 0, report_bought: false, greed: 0, dets: vec![], next_det: 0, felled: vec![], paints: vec![], paint_ver: 0, planted: vec![], groves: vec![], ov_cache: Default::default(), march_heights: Default::default(), march_routes: Default::default(), mem_cache: Default::default(), deposit_layout: Default::default(), links: vec![], moat_water: vec![], bridges: vec![], db_want: vec![], map_ver: 0, road_sig: 0, net_base: Default::default(), link_stamp: Default::default(), ground_cache: Default::default(), tree_memo: Default::default(), terrain_box: no_box(), terrain_box_n: 0, height_cache: Default::default(), battle_heights: Default::default(),
         };
@@ -895,17 +901,25 @@ impl World {
     pub(crate) fn reveal(&mut self, x: f32, y: f32, r: f32) {
         let (i0, i1) = ((((x - r) + HALF_F) / FOG_CELL).floor() as i32, (((x + r) + HALF_F) / FOG_CELL).floor() as i32);
         let (j0, j1) = ((((y - r) + HALF_F) / FOG_CELL).floor() as i32, (((y + r) + HALF_F) / FOG_CELL).floor() as i32);
-        for j in j0.max(0)..=j1.min(FOG_N - 1) { for i in i0.max(0)..=i1.min(FOG_N - 1) {
+        for j in j0.max(0)..=j1.min(FOG_NY - 1) { for i in i0.max(0)..=i1.min(FOG_NX - 1) {
             let (cx, cy) = (i as f32 * FOG_CELL - HALF_F + FOG_CELL / 2.0, j as f32 * FOG_CELL - HALF_F + FOG_CELL / 2.0);
-            if (cx - x).powi(2) + (cy - y).powi(2) <= (r + FOG_CELL * 0.7).powi(2) { self.explored[(j * FOG_N + i) as usize] = 1; }
+            if (cx - x).powi(2) + (cy - y).powi(2) <= (r + FOG_CELL * 0.7).powi(2) { self.explored[(j * FOG_NX + i) as usize] = 1; }
         } }
     }
     fn is_seen(&self, x: f32, y: f32) -> bool {
         let (i, j) = (((x + HALF_F) / FOG_CELL) as i32, ((y + HALF_F) / FOG_CELL) as i32);
-        i >= 0 && j >= 0 && i < FOG_N && j < FOG_N && self.explored[(j * FOG_N + i) as usize] != 0
+        i >= 0 && j >= 0 && i < FOG_NX && j < FOG_NY && self.explored[(j * FOG_NX + i) as usize] != 0
+    }
+    /// A fog map from before the Royal March (60 x 60 cells over the old square) moved into the wider grid: the same cells seen, the March unseen. (The state hash
+    /// counts the cells seen, so it does not change.)
+    fn widen_fog(&mut self) {
+        if self.explored.len() != (FOG_OLD_N * FOG_OLD_N) as usize { return; }
+        let mut wide = vec![0u8; (FOG_NX * FOG_NY) as usize];
+        for j in 0..FOG_OLD_N { for i in 0..FOG_OLD_N { wide[(j * FOG_NX + i) as usize] = self.explored[(j * FOG_OLD_N + i) as usize]; } }
+        self.explored = wide;
     }
 
-    /// The fog of war: FOG_N x FOG_N cells, 1 where your people have been or can see.
+    /// The fog of war: FOG_NX x FOG_NY cells (row by row, FOG_NX a row), 1 where your people have been or can see.
     pub fn explored_flat(&self) -> Vec<u8> { self.explored.clone() }
     /// How far from the village centre raiders coming from `angle` form up: along the ray, the farthest point (in steps of 6, over dry ground only) before the first water, between near and far.
     pub fn raid_distance(&self, angle: f32) -> f32 {
@@ -915,7 +929,7 @@ impl World {
         let mut n = d;
         while n + 2.0 <= RAID_SPAWN_FAR {
             n += 2.0; let (x, y) = (cx + dx * (br + n), cy + dy * (br + n));
-            if x.abs() > HALF_F - 10.0 || y.abs() > HALF_F - 10.0 || self.height_ground(x, y) < 0.3 { break; }
+            if !terrain::on_map(x, y, 10.0) || self.height_ground(x, y) < 0.3 { break; }
             if n - d >= 6.0 { d = n; }   // (only a stretch of dry ground that is long enough counts: a lone dry spot beyond a stream does not)
         }
         br + d
@@ -3883,8 +3897,8 @@ pub fn state_hash_part_names() -> String { HASH_PART_NAMES.to_string() }
 /// Two builds that would play the same log differently give different fingerprints, so players on different versions are told apart from players whose copies merely drifted.
 /// Cheap once the navigation grid of `seed` has been built (see `warm_navigation`).
 /// Moved by hand when a rule changes that the scripted village of `rules_fingerprint` never meets (a repair in a battle, the mint, a burning building pulled down...),
-/// so that builds which would replay a history differently still tell each other apart. 1: the fixes of the audit of 29 November 2026, second round; 2: the tier balance; 3: crossbow and gun batteries, ramparts; 4: the library and its studies, the armoury's among them (docs/AUDIT-FIXES.md); 5: crossbowmen on stone walls (their bolts, pace and armour, the walk's height, crossbows handed back), and the archers posted in towers and on walls eat; 10: opinion with reasons, honour and defiance (feudal.rs), and high ground in battle (bows reach farther downhill, blows up a slope are weaker, climbing in a fight is slower); 11: the Crown without the map (crown.rs): titles granted by the Crown, tribute, summons, aids, the royal progress, trade by cart, the licence to crenellate.
-const RULES_REVISION: u64 = 11;
+/// so that builds which would replay a history differently still tell each other apart. 1: the fixes of the audit of 29 November 2026, second round; 2: the tier balance; 3: crossbow and gun batteries, ramparts; 4: the library and its studies, the armoury's among them (docs/AUDIT-FIXES.md); 5: crossbowmen on stone walls (their bolts, pace and armour, the walk's height, crossbows handed back), and the archers posted in towers and on walls eat; 10: opinion with reasons, honour and defiance (feudal.rs), and high ground in battle (bows reach farther downhill, blows up a slope are weaker, climbing in a fight is slower); 11: the Crown without the map (crown.rs): titles granted by the Crown, tribute, summons, aids, the royal progress, trade by cart, the licence to crenellate; 12: the Royal March (phase 2b): the map runs east to x = 3000, carts to the Crown travel the real way to the royal city, the navigation grid and the fog of war cover the March.
+const RULES_REVISION: u64 = 12;
 
 #[wasm_bindgen]
 pub fn rules_fingerprint(seed: u64) -> String {
@@ -3954,6 +3968,8 @@ mod workers_tests;
 mod feudal_tests;
 #[cfg(test)]
 mod crown_tests;
+#[cfg(test)]
+mod royal_tests;
 
 #[cfg(test)]
 mod tests {
@@ -4275,7 +4291,7 @@ mod tests {
         assert!(with >= without, "a fire station never makes things worse: {with} vs {without}");
     }
 
-    fn nav_cell_centre(i: usize) -> (f32, f32) { (((i as i32 % march::NC) as f32) * march::CELL - 1200.0 + march::CELL / 2.0, ((i as i32 / march::NC) as f32) * march::CELL - 1200.0 + march::CELL / 2.0) }
+    fn nav_cell_centre(i: usize) -> (f32, f32) { (((i as i32 % march::NX) as f32) * march::CELL - 1200.0 + march::CELL / 2.0, ((i as i32 / march::NX) as f32) * march::CELL - 1200.0 + march::CELL / 2.0) }
 
     #[test]
     fn armies_march_around_buildings() {
@@ -4337,7 +4353,7 @@ mod tests {
         let (hx, hy) = (w.buildings[0].x, w.buildings[0].y);
         // a patch of dense forest away from the village that the siege train can reach by cutting trees
         let mut spot = None;
-        for i in 0..(march::NC * march::NC) as usize {
+        for i in (0..(march::NX * march::NY) as usize).filter(|&i| (i as i32 % march::NX) < 960) {
             let (x, y) = nav_cell_centre(i);
             if ns.dens(i) >= 4 && ns.height(i) > 2.0 && x.abs() < 150.0 && y.abs() < 150.0 && x.hypot(y) > 70.0 && (x - 300.0).hypot(y) > 70.0 {
                 let p = w.plan_march(&[8, 0, 0, 0, 2, 0], hx, hy, x, y);
@@ -4366,8 +4382,8 @@ mod tests {
         let wet = |i| { let (x, y) = nav_cell_centre(i); w.ground_is_wet(x, y, ns.height(i)) };
         // find two dry points either side of a narrow strip of water
         let mut pair = None;
-        'o: for j in (4..(march::NC - 4)).step_by(3) { for i in (4..(march::NC - 12)).step_by(2) {
-            let a = (j * march::NC + i) as usize;
+        'o: for j in (4..(march::NY - 4)).step_by(3) { for i in (4..(960 - 12)).step_by(2) {
+            let a = (j * march::NX + i) as usize;
             if ns.height(a) < 1.5 || ns.dens(a) > 1 || wet(a) { continue; }
             let mut k = 1;
             while k < 6 && wet(a + k) { k += 1; }

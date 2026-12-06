@@ -101,7 +101,7 @@ export function sanitizeCmd(raw: unknown, allowTesting = false): WireCmd | null 
   }
   if (r.op === 'rally') {   // where new armies stand: kind 0 the barracks, 1 the castle (x, y the spot); 2 and 3 put it back where it was
     if (!(isInt(out.kind) && out.kind >= 0 && out.kind <= 3)) return null;
-    if (out.kind < 2 && !(isNum(out.x) && isNum(out.y) && Math.abs(out.x) <= 1200 && Math.abs(out.y) <= 1200)) return null;
+    if (out.kind < 2 && !(isNum(out.x) && isNum(out.y) && out.x >= -1200 && out.x <= 3000 && Math.abs(out.y) <= 1200)) return null;
   }
   if (r.op === 'workers') {   // idx the building, kind how many workers it should have: -1 auto, 0 paused, up to what its jobs allow (the core bounds-checks it too)
     if (!(isInt(out.idx) && out.idx >= 0 && out.idx <= 100_000) || !(isInt(out.kind) && out.kind >= -1 && out.kind <= WORKERS_MAX)) return null;
@@ -113,13 +113,13 @@ export function sanitizeCmd(raw: unknown, allowTesting = false): WireCmd | null 
   if (r.op === 'armybridge' && out.kind !== 0 && out.kind !== 1) return null;
   if (r.op === 'battleorder') {
     if (!(isInt(out.idx) && out.idx >= 0 && out.idx <= 4) || !(isInt(out.kind) && out.kind >= 0 && out.kind <= 6)) return null;   // (5 and 6 are the stances)
-    if (out.kind >= 1 && out.kind <= 4 && !(isNum(out.x) && isNum(out.y) && Math.abs(out.x) <= 1200 && Math.abs(out.y) <= 1200)) return null;   // (a stance has no point)
+    if (out.kind >= 1 && out.kind <= 4 && !(isNum(out.x) && isNum(out.y) && out.x >= -1200 && out.x <= 3000 && Math.abs(out.y) <= 1200)) return null;   // (a stance has no point)
     if (out.to && out.tag !== undefined) return null;
   }
   if (r.op === 'coorder') {   // one company's order (company.rs): idx the company, kind the mode, x, y the point, angle the facing, rot the files plus the flags (HOLD_FIRE 1, DOUBLE_RANK 2) times 256
     if (!(isInt(out.idx) && out.idx >= 1 && out.idx <= 4096) || !(isInt(out.kind) && [0, 1, 2, 3, 5, 6, 8].includes(out.kind))) return null;
     if (!(isInt(out.rot) && out.rot >= 0 && (out.rot & 255) <= 30 && (out.rot >> 8) <= 3 && out.rot < 1024)) return null;
-    if (out.kind >= 1 && out.kind <= 3 && !(isNum(out.x) && isNum(out.y) && Math.abs(out.x) <= 1200 && Math.abs(out.y) <= 1200 && isNum(out.angle) && Math.abs(out.angle) <= 16 && (out.rot & 255) >= 1)) return null;
+    if (out.kind >= 1 && out.kind <= 3 && !(isNum(out.x) && isNum(out.y) && out.x >= -1200 && out.x <= 3000 && Math.abs(out.y) <= 1200 && isNum(out.angle) && Math.abs(out.angle) <= 16 && (out.rot & 255) >= 1)) return null;
     if (out.to && out.tag !== undefined) return null;
   }
   if ((out.op === 'raid' || out.op === 'reinforce') && r.tech !== undefined) {

@@ -46,7 +46,7 @@ import { LEVEL_SIZES, DEFAULT_LEVEL_SIZE, nextLevelSize, LEVEL_AUTO, LEVEL_HEIGH
 import { LEVEL_HEIGHT } from './net/validate';
 import { SHAPES, isFigure, figureOutline, samplePath, snap45, rotOf, closesPath, type Shape, type P } from './penshapes';
 import { WorldShips } from './render/ships';
-import { Terrain, HALF, STEP, NV } from './render/terrain';
+import { Terrain, HALF, STEP, NV, EAST_X0, EAST_COLS } from './render/terrain';
 import { Atmosphere } from './render/sky';
 import { cloudShadows } from './render/groundtex';
 import { Birds } from './render/birds';
@@ -177,7 +177,7 @@ const ui: UI = new UI({
   guestsHome: key => { const r = rivals.get(key); if (r) sendGuestsHome(r, false); },
   trade: (key, action, res, amount, escort) => doTrade(key, action, res, amount, escort),
   watch: key => startReplay(key),
-  focusPeer: key => { const r = rivals.get(key); if (r) rig.focus(r.village.ox, r.village.oz, 80); },
+  focusPeer: key => { if (key === 'crown') { rig.focus(2300, 0, 260); return; } const r = rivals.get(key); if (r) rig.focus(r.village.ox, r.village.oz, 80); },
   cheat: (a, x, y) => doCheat(a, x, y),
   copyLink: () => navigator.clipboard?.writeText(inviteLink(location.href, worldName)),
 }, cleanWorld(params.get('world')), localStorage.getItem('flanders:name') ?? NAMES[Math.floor(Math.random() * NAMES.length)]);
@@ -234,6 +234,12 @@ let penLastClick = 0;                                    // when the last corner
 let tunnels!: Tunnels;
 let camps!: Camps, deposits!: Deposits, minimap!: Minimap, effects!: Effects, crowd!: Crowd, fx!: Effects2, wildlife!: Wildlife, shared!: Shared;
 let lv!: Village;                           // your village
+/** The Crown's royal city in the Royal March (docs/FEUDAL-PLAN.md 3.4.7): a world of its own that the rules lay out the same on every page, built after the page has
+ *  loaded (`setupRoyal`). Nobody plays it and it never builds: it is not stepped. Null until it is built. */
+let royal: Village | null = null;
+const ROYAL_NAME = 'the Royal City', ROYAL_COLOR = 0xd4af37, CROWN_TAG = -1;
+/** The ground the royal city's world shapes (its moat, mound and terraces, and the bridge-head by the royal bridge): [x0, z0, x1, z1]. */
+const ROYAL_BOX = [1660, -470, 2740, 470] as const;
 interface Rival {
   key: string; peerId: string; name: string; site: number; village: Village; online: boolean; sync: string; tick: number; broken?: boolean; log: Cmd[];
   /** A village run by the computer (PVE): its world is stepped here every tick, together with the controller that plays it. */
@@ -1797,7 +1803,8 @@ function updatePeers() {
     return { dist, row: { key: r.key, name: r.name + (r.online ? '' : r.ai ? ' (computer)' : ' (away)'), where: `${compass(dx, dz)} ${Math.round(dist / 10) * 10}`, pop: r.village.world.population(), buildings: r.village.world.building_count(), sync: r.sync + (r.online && r.link && r.link !== 'good' ? ' · connection unstable' : r.online && r.ping != null ? ` · ${r.ping} ms` : ''), busy: r.village.world.battle_active(), online: r.online, ...relOf(r.key), ...standing(r) } };
   });
   rows.sort((a, b) => Number(b.row.online) - Number(a.row.online) || a.dist - b.dist);   // villages with somebody at home first, then by distance
-  ui.setPeers(rows.map(x => x.row), worldName);
+  const cdx = 2300 - lv.ox, cdz = -lv.oz;
+  ui.setPeers(rows.map(x => x.row), worldName, royal ? { name: ROYAL_NAME, where: `${compass(cdx, cdz)} ${Math.round(Math.hypot(cdx, cdz) / 10) * 10}`, pop: royal.world.population(), buildings: royal.world.building_count() } : null);
   if (lv.view.setForeignFlags(foreignFlags().map(x => x.flag))) lv.syncFull();   // (the embassies were taken down to be drawn with the new flags: draw them now)
 }
 /** A computer city has no flag of its own design: it flies one made from its name, the same on every screen and in every session. */
@@ -2053,8 +2060,9 @@ async function startGame(name: string, username: string, pve = false) {
   if (watch.review && !document.hidden) ui.openSteward();
   renderWatch();
   battleBanner();
-  if (DEBUG_HOOKS) (window as unknown as { __dbg: unknown }).__dbg = { get lv() { return lv; }, rig, get terrain() { return terrain; }, view: (x: number, z: number, dist: number, yaw: number, pitch: number) => { const g = (rig as unknown as { goal: Record<string, number> }).goal; Object.assign(g, { x, z, dist, yaw, pitch }); rig.snap(); }, cheat: (a: number, x: number, y: number) => (a === 100 ? runModelVillage(false) : doCheat(a, x, y)), select: (i: number | null) => selectBuilding(i), kind: (k: number | null) => selectKind(k), after: () => afterLocalChange(), get tunnels() { return tunnels; }, get renderer() { return renderer; }, get scene() { return scene; }, get perf() { return perf; }, audit: auditModel };
+  if (DEBUG_HOOKS) (window as unknown as { __dbg: unknown }).__dbg = { get lv() { return lv; }, rig, get terrain() { return terrain; }, view: (x: number, z: number, dist: number, yaw: number, pitch: number) => { const g = (rig as unknown as { goal: Record<string, number> }).goal; Object.assign(g, { x, z, dist, yaw, pitch }); rig.snap(); }, cheat: (a: number, x: number, y: number) => (a === 100 ? runModelVillage(false) : doCheat(a, x, y)), select: (i: number | null) => selectBuilding(i), kind: (k: number | null) => selectKind(k), after: () => afterLocalChange(), get tunnels() { return tunnels; }, get renderer() { return renderer; }, get scene() { return scene; }, get perf() { return perf; }, audit: auditModel, get royal() { return royal; }, get travellers() { return travellers; } };
   last = performance.now(); startBackgroundClock(); requestAnimationFrame(frame);
+  setTimeout(() => { void setupRoyal().catch(e => console.warn('The royal city could not be built:', e)); }, 1200);   // (after the first frames: the March is far from every village)
 }
 
 /** Compile every shader and draw a few real frames (shadow map, textures, trees) behind the loading screen,
@@ -2121,6 +2129,7 @@ function refreshTerrain(w: World, box: [number, number, number, number] | null =
   atmo.invalidateShadows();
   terrain.scorch = allScorch();
   syncPaint();
+  if (royal && w === royal.world) { terrain.refreshBox(w, ROYAL_BOX[0], ROYAL_BOX[1], ROYAL_BOX[2], ROYAL_BOX[3], 2300, 0); return; }   // (the whole city and its bridge-head: far from every village)
   const ox = w.origin_x(), oz = w.origin_y();
   const others = [...rivals.values()].map(r => ({ x: r.village.ox, z: r.village.oz })).concat(lv ? [{ x: lv.ox, z: lv.oz }] : []).filter(p => Math.hypot(p.x - ox, p.z - oz) > 1);
   if (box) terrain.refreshBox(w, box[0], box[1], box[2], box[3], ox, oz, others);
@@ -4774,7 +4783,7 @@ function updateLabels() {
 // ---------- performance monitor ----------
 /** Every village in the world, yours first. The array is reused between calls (it was rebuilt several times a frame): `villagesChanged()` drops it when a rival joins or leaves. */
 let villageList: Village[] | null = null, villageViews: VillageView[] | null = null;
-function allVillages() { return villageList ??= [lv, ...[...rivals.values()].map(r => r.village)]; }
+function allVillages() { return villageList ??= [lv, ...[...rivals.values()].map(r => r.village), ...(royal ? [royal] : [])]; }
 const villagesChanged = () => { villageList = null; villageViews = null; };
 const allViews = () => villageViews ??= allVillages().map(v => v.view);
 function setupPerf() {
@@ -4820,10 +4829,53 @@ function updateHallLabels(all: Village[]) {
   }
 }
 
-/** Every village in view as the procession renderer wants it. */
+/** Every village in view as the procession renderer wants it, and the Crown: carts and envoys to the king (tag -1) take the king's road to the royal city, and so do
+ *  your soldiers on his campaign (`summonsJourneys`), out and home again. */
 function travellerVillages(): TVillage[] {
   const mk = (v: Village, key: string, tag: number, name: string, mine: boolean): TVillage => ({ key, tag, name, mine, x: v.ox, z: v.oz, radius: v.radius, color: v.army.friend, world: v.world });
-  return [mk(lv, 'me', myTag(), myName, true), ...[...rivals.values()].map(r => mk(r.village, r.key, tagOf(r.key), r.name, false))];
+  const me = mk(lv, 'me', myTag(), myName, true), w = lv.world;
+  me.world = { tick: () => w.tick(), journeys_flat: () => [...w.journeys_flat(), ...summonsJourneys(false)], link_points: (x, y) => w.link_points(x, y), walk_route: (a, b, c, d) => w.walk_route(a, b, c, d) };
+  const crown: TVillage = { key: 'crown', tag: CROWN_TAG, name: 'the Crown', mine: false, x: 2300, z: 0, radius: 270, color: ROYAL_COLOR, roadFrom: crownRoadFrom,
+    world: { tick: () => w.tick(), journeys_flat: () => summonsJourneys(true), link_points: () => [], walk_route: () => [] } };
+  return [me, ...[...rivals.values()].map(r => mk(r.village, r.key, tagOf(r.key), r.name, false)), crown];
+}
+/** Your soldiers on the Crown's campaign as journeys (kind JK.SUMMONS): marching out to the royal city (`home` false) or coming home from it (`home` true). */
+function summonsJourneys(home: boolean): number[] {
+  const f = lv.world.crown_service_flat(), out: number[] = [], me = myTag();
+  for (let i = 0; i + 3 < f.length; i += 4) {
+    const set = f[i], back = f[i + 1], road = Math.max(1, f[i + 2]), n = f[i + 3];
+    if (home) out.push(JK.SUMMONS, me, n, 0, 0, back - road, back); else out.push(JK.SUMMONS, CROWN_TAG, n, 0, 0, set, set + road);
+  }
+  return out;
+}
+/** The way from a village to the royal city: the army's way over the old land to where the king's road leaves it (planned once on the shared map), then the king's road
+ *  over the land bridge and the royal bridge to the west gate, and on to the keep. (The core times a cart by the same road: crown.rs `crown_distance`.) */
+let royalRoad: number[] | null = null;
+function crownRoadFrom(from: TVillage): number[] {
+  // overland, straight to the head of the king's road (the core counts that leg as the straight distance x 1.15: crown.rs `crown_distance`), then the road itself. (An
+  // army's route to the head is a second or more of work: not worth a stall in a frame for a procession.)
+  royalRoad ??= Array.from(World.royal_road_flat(seedBig));
+  return [from.x, from.z, ...royalRoad.slice(0, -4), 2300, 0];   // (the last four numbers are the royal bridge's deck)
+}
+
+/** The Royal March and the royal city, after the page has loaded (in every game, single player and multiplayer alike: the city is the same on every page). First the
+ *  March's ground (the land east of the old map: until then it is sea), then the city's world, laid out by the rules (World.new_royal_city), drawn like any village. */
+async function setupRoyal() {
+  if (royal) return;
+  const t0 = performance.now();
+  const east = await collectInSlices(NV, (a, b) => terrain_land_rows(seedBig, EAST_X0, -HALF, EAST_COLS, STEP, a, b), 8, {});
+  terrain.loadEast(east); minimap.paintBase(terrain); bigMap.paintBase(terrain);
+  const t1 = performance.now(); await nextFrame();
+  const w = World.new_royal_city(seedBig);
+  const t2 = performance.now();
+  const v = new Village(w, 'crown', ROYAL_NAME, false, shared, ROYAL_COLOR);
+  // its buildings' models are made a slice at a time (they are many: made all at once they held the page for seconds); the full sync at the end then finds them all made
+  const f = w.buildings_flat(), opts = w.options_flat(), hp = w.building_health(), n = f.length / 10;
+  for (let k = 0; k < n; k += 80) { v.view.sync(f.subarray(0, Math.min(n, k + 80) * 10), shared.radii, hp, opts); await nextFrame(); }
+  royal = v; villagesChanged(); refreshTerrain(w);
+  v.syncFull(); v.markCaughtUp();
+  forestDirtyFlag = true; atmo.invalidateShadows(); updatePeers();
+  console.info(`The Royal March: ground ${Math.round(t1 - t0)} ms, the royal city's world ${Math.round(t2 - t1)} ms, drawn ${Math.round(performance.now() - t2)} ms (${w.building_count()} buildings).`);
 }
 
 /** A small caption floating over each procession on the road: what it is and between whom. */
@@ -5123,7 +5175,7 @@ function frame(now: number) {
       const b: MapVillage['buildings'] = []; for (let i = 0; i < f.length; i += 10) b.push({ x: f[i + 2], z: f[i + 3], r: shared.radii[f[i]], kind: f[i] });
       const entry: MapVillage = { x: v.ox, z: v.oz, r: v.radius, color, name, buildings: b }; mapCache.set(v, { f, color, name, entry }); return entry;
     };
-    const villages = [mapV(lv, '#5f8fe0', myName), ...[...rivals.values()].map(r => mapV(r.village, '#e05f5f', r.name))];
+    const villages = [mapV(lv, '#5f8fe0', myName), ...[...rivals.values()].map(r => mapV(r.village, '#e05f5f', r.name)), ...(royal ? [mapV(royal, '#e8c34a', ROYAL_NAME)] : [])];
     const armies = [lv, ...[...rivals.values()].map(r => r.village)].flatMap((v, k) => v.field.ids().map(id => ({ ...v.field.position(id)!, color: k ? '#ff8a7a' : '#8fb8ff' })));
     for (const v of allVillages()) { if (!v.world.battle_active() || v.world.battle_lair().length) continue; const c = foeCentroid(battleUnits(v.world)); if (c) armies.push({ x: c.x, z: c.z, color: '#ff2d1a' }); }   // the raiders, wherever they are
     const mo = { fog: exploredNow(lv.world), neutrals: lv.world.neutrals_flat(), villages, armies, deposits: depositsNow(lv.world).flat, showDeposits, view, target: { x: rig.target.x, z: rig.target.z } };

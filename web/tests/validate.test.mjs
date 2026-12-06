@@ -45,6 +45,9 @@ test('military commands validate regiment, order, destination and research bits'
   assert.equal(ok({ op: 'battleorder', idx: 2, kind: 3, x: 0, y: 1201 }), null);
   assert.ok(ok({ op: 'battleorder', idx: 4, kind: 0 }));
   assert.ok(ok({ op: 'battleorder', idx: 2, kind: 4, x: -16, y: 32 }));
+  assert.ok(ok({ op: 'battleorder', idx: 2, kind: 4, x: 2300, y: 0 }), 'the Royal March, east of the old map, is on the map');
+  assert.equal(ok({ op: 'battleorder', idx: 2, kind: 4, x: 3001, y: 0 }), null);
+  assert.equal(ok({ op: 'battleorder', idx: 2, kind: 4, x: -1201, y: 0 }), null);
   assert.ok(ok({ op: 'battleorder', idx: 2, kind: 5 }), 'a stance (Aggressive, Defensive) reaches the other players');
   assert.ok(ok({ op: 'battleorder', idx: 2, kind: 6 }));
   assert.equal(ok({ op: 'battleorder', idx: 2, kind: 7, x: -16, y: 32 }), null);

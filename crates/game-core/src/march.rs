@@ -12,7 +12,11 @@ use std::rc::Rc;
 mod formation;
 
 pub const CELL: f32 = 2.5;
-pub const NC: i32 = 960; // cells per side, covering [-1200, 1200)
+/// Cells west to east, covering [-1200, 3000) (the old map and the Royal March), and north to south, covering [-1200, 1200).
+pub const NX: i32 = 1680;
+pub const NY: i32 = 960;
+/// The old map's cells west to east: its part of the grid is built when the page loads; the March's when it is first needed.
+const NW: i32 = 960;
 const ORG: f32 = -1200.0;
 const MAX_FERRY: f32 = 64.0;
 const BRIDGE_MAX: f32 = 16.0;
@@ -283,16 +287,21 @@ impl Det {
     }
 }
 
-pub struct NavStatic { h: Vec<f32>, slope: Vec<f32>, dens: Vec<u8>, tun: Vec<bool>, river: Vec<bool> }
+/// One part of the navigation grid: the old map (`west`, built when the page loads) or the Royal March (`east`, built the first time anything looks at it).
+/// Each part's slopes and forest are worked out from its own cells only, so the old map's grid is exactly what it was before the March existed.
+struct Part { c0: usize, w: usize, h: Vec<f32>, slope: Vec<f32>, dens: Vec<u8>, tun: Vec<bool>, river: Vec<bool> }
+
+/// The static navigation grid of a seed (terrain, slopes, forest, tunnels, natural water). Cells are numbered row by row over the whole map (`NX` a row).
+pub struct NavStatic { seed: u64, west: Part, east: std::cell::OnceCell<Part> }
 
 thread_local! { static NAV: RefCell<Option<(u64, Rc<NavStatic>)>> = const { RefCell::new(None) }; }
 
 pub fn nav_static(seed: u64) -> Rc<NavStatic> {
     if let Some(n) = nav_cached(seed) { return n; }
-    let n = NC as usize;
-    let h = terrain::grid(seed, ORG + CELL / 2.0, ORG + CELL / 2.0, NC as u32, NC as u32, CELL);
-    let mut cnt = vec![0u8; n * n];
-    count_trees(&mut cnt, &terrain::trees(seed, ORG, ORG, -ORG, -ORG));
+    let n = NW as usize * NY as usize;
+    let h = terrain::grid(seed, ORG + CELL / 2.0, ORG + CELL / 2.0, NW as u32, NY as u32, CELL);
+    let mut cnt = vec![0u8; n];
+    count_trees(&mut cnt, 0, NW as usize, &terrain::trees(seed, ORG, ORG, -ORG, -ORG));
     nav_install(seed, h, cnt)
 }
 
@@ -300,94 +309,132 @@ fn nav_cached(seed: u64) -> Option<Rc<NavStatic>> {
     NAV.with(|c| match &*c.borrow() { Some((s, n)) if *s == seed => Some(n.clone()), _ => None })
 }
 
-fn count_trees(cnt: &mut [u8], t: &[f32]) {
-    let n = NC as usize;
+/// Count trees [x, y, ...] (5 numbers each) into the cells of a part `w` cells wide starting at column `c0`.
+fn count_trees(cnt: &mut [u8], c0: usize, w: usize, t: &[f32]) {
     for k in (0..t.len()).step_by(5) {
-        let (ci, cj) = (((t[k] - ORG) / CELL) as i32, ((t[k + 1] - ORG) / CELL) as i32);
-        if ci >= 0 && cj >= 0 && ci < NC && cj < NC { let q = &mut cnt[cj as usize * n + ci as usize]; *q = q.saturating_add(1); }
+        let (ci, cj) = (((t[k] - ORG) / CELL) as i32 - c0 as i32, ((t[k + 1] - ORG) / CELL) as i32);
+        if ci >= 0 && cj >= 0 && (ci as usize) < w && cj < NY { let q = &mut cnt[cj as usize * w + ci as usize]; *q = q.saturating_add(1); }
     }
 }
 
-/// The cheap last part of the grid (slopes, forest density, tunnels) from the two expensive parts (heights and tree counts), cached for `seed`.
-fn nav_install(seed: u64, h: Vec<f32>, cnt: Vec<u8>) -> Rc<NavStatic> {
-    let n = NC as usize;
-    let mut slope = vec![0.0f32; n * n];
-    for j in 0..n { for i in 0..n {
+/// The cheap last part of a part of the grid (slopes, forest density, tunnels, rivers) from its two expensive parts (heights and tree counts).
+fn part_from(seed: u64, c0: usize, w: usize, h: Vec<f32>, cnt: Vec<u8>, corridors: &[[f32; 5]]) -> Part {
+    let (n, rows) = (w, NY as usize);
+    let mut slope = vec![0.0f32; n * rows];
+    for j in 0..rows { for i in 0..n {
         let c = h[j * n + i];
         let mut m = 0.0f32;
         for (di, dj) in [(1i32, 0i32), (-1, 0), (0, 1), (0, -1)] {
             let (a, b) = (i as i32 + di, j as i32 + dj);
-            if a >= 0 && b >= 0 && (a as usize) < n && (b as usize) < n { m = m.max((h[b as usize * n + a as usize] - c).abs() / CELL); }
+            if a >= 0 && b >= 0 && (a as usize) < n && (b as usize) < rows { m = m.max((h[b as usize * n + a as usize] - c).abs() / CELL); }
         }
         slope[j * n + i] = m;
     } }
-    let mut dens = vec![0u8; n * n];
-    for j in 0..n { for i in 0..n {
+    let mut dens = vec![0u8; n * rows];
+    for j in 0..rows { for i in 0..n {
         let mut s = 0u32;
-        for dj in -1i32..=1 { for di in -1i32..=1 { let (a, b) = (i as i32 + di, j as i32 + dj); if a >= 0 && b >= 0 && a < NC && b < NC { s += cnt[b as usize * n + a as usize] as u32; } } }
+        for dj in -1i32..=1 { for di in -1i32..=1 { let (a, b) = (i as i32 + di, j as i32 + dj); if a >= 0 && b >= 0 && (a as usize) < n && (b as usize) < rows { s += cnt[b as usize * n + a as usize] as u32; } } }
         dens[j * n + i] = s.min(9) as u8;
     } }
-    // tunnels bored through mountains: a corridor that is always passable, whatever the ground above it does
-    let mut tun = vec![false; n * n];
-    for t in terrain::tunnels(seed) {
+    // tunnels bored through mountains (and the royal bridge over the March's river): a corridor that is always passable, whatever the ground under it does
+    let mut tun = vec![false; n * rows];
+    for t in corridors {
         let l = ((t[2] - t[0]).powi(2) + (t[3] - t[1]).powi(2)).sqrt(); let st = (l / 1.0).ceil() as i32;
-        for k in 0..=st { let f = k as f32 / st as f32; stamp(&mut tun, t[0] + (t[2] - t[0]) * f, t[1] + (t[3] - t[1]) * f, 3.6); }
+        for k in 0..=st { let f = k as f32 / st as f32; stamp_part(&mut tun, c0, w, t[0] + (t[2] - t[0]) * f, t[1] + (t[3] - t[1]) * f, t[4]); }
     }
     let sites = terrain::sites(seed);
     let river = h.iter().enumerate().map(|(i, &ground)| {
-        if !(0.2..terrain::RIVER_LEVEL).contains(&ground) { return false; }
-        let (x, y) = cell_xy(i);
+        if tun[i] || !(0.2..terrain::RIVER_LEVEL).contains(&ground) { return false; }
+        let (x, y) = cell_xy((i / n) * NX as usize + c0 + i % n);
         ground < terrain::river_surface_at(seed, &sites, x, y)
     }).collect();
-    let ns = Rc::new(NavStatic { h, slope, dens, tun, river });
+    Part { c0, w, h, slope, dens, tun, river }
+}
+
+/// The old map's part from its heights and tree counts, cached for `seed`.
+fn nav_install(seed: u64, h: Vec<f32>, cnt: Vec<u8>) -> Rc<NavStatic> {
+    let tunnels: Vec<[f32; 5]> = terrain::tunnels(seed).into_iter().map(|t| [t[0], t[1], t[2], t[3], 3.6]).collect();
+    let west = part_from(seed, 0, NW as usize, h, cnt, &tunnels);
+    let ns = Rc::new(NavStatic { seed, west, east: std::cell::OnceCell::new() });
     NAV.with(|c| *c.borrow_mut() = Some((seed, ns.clone())));
     ns
+}
+
+/// The Royal March's part (x from the old map's east edge to `terrain::X_MAX`): built in one go the first time a cell of it is looked at. A pure function of the seed,
+/// so when that happens never changes what comes out.
+fn east_part(seed: u64) -> Part {
+    let w = (NX - NW) as usize;
+    let x0 = ORG + NW as f32 * CELL;
+    let h = terrain::grid(seed, x0 + CELL / 2.0, ORG + CELL / 2.0, w as u32, NY as u32, CELL);
+    let mut cnt = vec![0u8; w * NY as usize];
+    count_trees(&mut cnt, NW as usize, w, &terrain::trees(seed, x0, ORG, terrain::X_MAX, -ORG));
+    let d = terrain::march(seed).deck;
+    part_from(seed, NW as usize, w, h, cnt, &[[d[0], d[1], d[2], d[3], 3.2]])
 }
 
 /// A navigation grid being built a slice at a time (so the page stays responsive): heights row by row, then tree counts strip by strip.
 struct NavBuild { seed: u64, h: Vec<f32>, cnt: Vec<u8>, rows: u32, strip: i32 }
 thread_local! { static NAV_BUILD: RefCell<Option<NavBuild>> = const { RefCell::new(None) }; }
 
-/// Do about `units` rows of the navigation grid of `seed`; returns how far it is (0..1, exactly 1 once the grid is ready). The result is the very grid
-/// `nav_static` builds in one go: the slices only decide when the work happens, never what comes out.
+/// Do about `units` rows of the navigation grid of `seed` (the old map's part: the March's is built when first needed); returns how far it is (0..1, exactly 1 once the
+/// grid is ready). The result is the very grid `nav_static` builds in one go: the slices only decide when the work happens, never what comes out.
 pub fn nav_build_step(seed: u64, units: u32) -> f32 {
     if nav_cached(seed).is_some() { NAV_BUILD.with(|b| *b.borrow_mut() = None); return 1.0; }
-    let n = NC as usize;
+    let n = NW as usize * NY as usize;
     let (c0, c1) = ((ORG / terrain::TREE_CELL).floor() as i32, (-ORG / terrain::TREE_CELL).ceil() as i32);
-    let total = NC as u32 + (c1 - c0) as u32;
+    let total = NY as u32 + (c1 - c0) as u32;
     let mut b = NAV_BUILD.with(|b| b.borrow_mut().take()).filter(|b| b.seed == seed)
-        .unwrap_or(NavBuild { seed, h: Vec::with_capacity(n * n), cnt: vec![0u8; n * n], rows: 0, strip: c0 });
+        .unwrap_or(NavBuild { seed, h: Vec::with_capacity(n), cnt: vec![0u8; n], rows: 0, strip: c0 });
     let mut left = units.max(1);
-    while left > 0 && b.rows < NC as u32 {
-        let k = left.min(NC as u32 - b.rows);
-        b.h.extend(terrain::grid_rows(seed, ORG + CELL / 2.0, ORG + CELL / 2.0, NC as u32, CELL, b.rows, b.rows + k));
+    while left > 0 && b.rows < NY as u32 {
+        let k = left.min(NY as u32 - b.rows);
+        b.h.extend(terrain::grid_rows(seed, ORG + CELL / 2.0, ORG + CELL / 2.0, NW as u32, CELL, b.rows, b.rows + k));
         b.rows += k; left -= k;
     }
     while left > 0 && b.strip < c1 {
         let k = (left as i32).min(c1 - b.strip);
-        count_trees(&mut b.cnt, &terrain::trees_cells(seed, c0, c1, b.strip, b.strip + k));
+        count_trees(&mut b.cnt, 0, NW as usize, &terrain::trees_cells(seed, c0, c1, b.strip, b.strip + k));
         b.strip += k; left -= k as u32;
     }
-    if b.rows >= NC as u32 && b.strip >= c1 { nav_install(seed, b.h, b.cnt); return 1.0; }
+    if b.rows >= NY as u32 && b.strip >= c1 { nav_install(seed, b.h, b.cnt); return 1.0; }
     let done = b.rows + (b.strip - c0) as u32;
     NAV_BUILD.with(|x| *x.borrow_mut() = Some(b));
     (done as f32 / total as f32).min(0.999)
 }
 
 impl NavStatic {
-    pub fn dens_at(&self, x: f32, y: f32) -> u8 { self.idx(x, y).map_or(0, |i| self.dens[i]) }
+    /// The part that holds cell `i`, and the cell's index in it.
+    #[inline]
+    fn at(&self, i: usize) -> (&Part, usize) {
+        let (c, r) = (i % NX as usize, i / NX as usize);
+        if c < NW as usize { (&self.west, r * NW as usize + c) } else { let e = self.east.get_or_init(|| east_part(self.seed)); (e, r * e.w + c - e.c0) }
+    }
+    #[inline] pub(crate) fn h(&self, i: usize) -> f32 { let (p, k) = self.at(i); p.h[k] }
+    #[inline] pub(crate) fn slope(&self, i: usize) -> f32 { let (p, k) = self.at(i); p.slope[k] }
+    #[inline] pub(crate) fn dens(&self, i: usize) -> u8 { let (p, k) = self.at(i); p.dens[k] }
+    #[inline] pub(crate) fn tun(&self, i: usize) -> bool { let (p, k) = self.at(i); p.tun[k] }
+    #[inline] pub(crate) fn river(&self, i: usize) -> bool { let (p, k) = self.at(i); p.river[k] }
+    /// Has the March's part been built yet? (Testing: it is built only when needed.)
+    #[allow(dead_code)] pub(crate) fn east_built(&self) -> bool { self.east.get().is_some() }
+    pub fn dens_at(&self, x: f32, y: f32) -> u8 { self.idx(x, y).map_or(0, |i| self.dens(i)) }
     pub fn idx(&self, x: f32, y: f32) -> Option<usize> {
         let (i, j) = (((x - ORG) / CELL).floor() as i32, ((y - ORG) / CELL).floor() as i32);
-        if i < 0 || j < 0 || i >= NC || j >= NC { None } else { Some((j * NC + i) as usize) }
+        if i < 0 || j < 0 || i >= NX || j >= NY { None } else { Some((j * NX + i) as usize) }
     }
-    #[allow(dead_code)] pub fn height(&self, i: usize) -> f32 { self.h[i] }
-    #[allow(dead_code)] pub fn dens(&self, i: usize) -> u8 { self.dens[i] }
+    #[allow(dead_code)] pub fn height(&self, i: usize) -> f32 { self.h(i) }
 }
 
-fn cell_xy(i: usize) -> (f32, f32) { ((i as i32 % NC) as f32 * CELL + ORG + CELL / 2.0, (i as i32 / NC) as f32 * CELL + ORG + CELL / 2.0) }
+/// Mark the cells of a part within `r` of (x, y).
+fn stamp_part(grid: &mut [bool], c0: usize, w: usize, x: f32, y: f32, r: f32) {
+    let (i0, i1) = ((((x - r - ORG) / CELL).floor() as i32).max(c0 as i32), (((x + r - ORG) / CELL).ceil() as i32).min((c0 + w) as i32 - 1));
+    let (j0, j1) = ((((y - r - ORG) / CELL).floor() as i32).max(0), (((y + r - ORG) / CELL).ceil() as i32).min(NY - 1));
+    for j in j0..=j1 { for i in i0..=i1 { let (cx, cy) = cell_xy((j * NX + i) as usize); if (cx - x).powi(2) + (cy - y).powi(2) <= r * r { grid[j as usize * w + i as usize - c0] = true; } } }
+}
+
+fn cell_xy(i: usize) -> (f32, f32) { ((i as i32 % NX) as f32 * CELL + ORG + CELL / 2.0, (i as i32 / NX) as f32 * CELL + ORG + CELL / 2.0) }
 
 /// Per-request overlays: buildings, felled trees and bridges rasterised onto the grid.
-pub(crate) struct Ov { blocked: Vec<bool>, soft: Vec<bool>, cleared: Vec<bool>, bridge: Vec<bool>, moat: Vec<bool>, road: Vec<bool>, deck_up: Vec<bool>, edited: Vec<bool>, ground: Vec<f32> }
+pub(crate) struct Ov { blocked: Vec<bool>, soft: Vec<bool>, cleared: Vec<bool>, bridge: Vec<bool>, moat: Vec<bool>, road: Vec<bool>, deck_up: Vec<bool>, edited: Vec<bool> }
 
 const GROUND_SAMPLE_COUNT: usize = 1 << 15;
 
@@ -428,9 +475,9 @@ impl Ord for Node { fn cmp(&self, o: &Self) -> Ordering { o.f.partial_cmp(&self.
 impl PartialOrd for Node { fn partial_cmp(&self, o: &Self) -> Option<Ordering> { Some(self.cmp(o)) } }
 
 fn stamp(grid: &mut [bool], x: f32, y: f32, r: f32) {
-    let (i0, i1) = ((((x - r - ORG) / CELL).floor() as i32).max(0), (((x + r - ORG) / CELL).ceil() as i32).min(NC - 1));
-    let (j0, j1) = ((((y - r - ORG) / CELL).floor() as i32).max(0), (((y + r - ORG) / CELL).ceil() as i32).min(NC - 1));
-    for j in j0..=j1 { for i in i0..=i1 { let (cx, cy) = cell_xy((j * NC + i) as usize); if (cx - x).powi(2) + (cy - y).powi(2) <= r * r { grid[(j * NC + i) as usize] = true; } } }
+    let (i0, i1) = ((((x - r - ORG) / CELL).floor() as i32).max(0), (((x + r - ORG) / CELL).ceil() as i32).min(NX - 1));
+    let (j0, j1) = ((((y - r - ORG) / CELL).floor() as i32).max(0), (((y + r - ORG) / CELL).ceil() as i32).min(NY - 1));
+    for j in j0..=j1 { for i in i0..=i1 { let (cx, cy) = cell_xy((j * NX + i) as usize); if (cx - x).powi(2) + (cy - y).powi(2) <= r * r { grid[(j * NX + i) as usize] = true; } } }
 }
 
 impl World {
@@ -480,8 +527,8 @@ impl World {
     }
 
     fn overlays(&self) -> Ov {
-        let n = (NC * NC) as usize;
-        let mut ov = Ov { blocked: vec![false; n], soft: vec![false; n], cleared: vec![false; n], bridge: vec![false; n], moat: vec![false; n], road: vec![false; n], deck_up: vec![false; n], edited: vec![false; n], ground: vec![] };
+        let n = (NX * NY) as usize;
+        let mut ov = Ov { blocked: vec![false; n], soft: vec![false; n], cleared: vec![false; n], bridge: vec![false; n], moat: vec![false; n], road: vec![false; n], deck_up: vec![false; n], edited: vec![false; n] };
         for b in &self.buildings {
             if matches!(b.kind, MOAT | RIVER | RAISE | LOWER | DRAWBRIDGE) {
                 let r = if b.kind == DRAWBRIDGE { 27.0 } else { 13.0 };
@@ -500,9 +547,9 @@ impl World {
                 }
                 _ => {
                     if matches!(b.kind, FARM | GARDEN | PARK | MARKET) {   // its fields, beds and stalls are blocked as the rectangles they are (nobody walks across a crop)
-                        let (i0, i1) = ((((b.x - 18.0 - ORG) / CELL).floor() as i32).max(0), (((b.x + 18.0 - ORG) / CELL).ceil() as i32).min(NC - 1));
-                        let (j0, j1) = ((((b.y - 18.0 - ORG) / CELL).floor() as i32).max(0), (((b.y + 18.0 - ORG) / CELL).ceil() as i32).min(NC - 1));
-                        for j in j0..=j1 { for i in i0..=i1 { let (cx, cy) = cell_xy((j * NC + i) as usize); if crate::pathnet::in_fields(b, cx, cy, 0.9) { ov.blocked[(j * NC + i) as usize] = true; } } }
+                        let (i0, i1) = ((((b.x - 18.0 - ORG) / CELL).floor() as i32).max(0), (((b.x + 18.0 - ORG) / CELL).ceil() as i32).min(NX - 1));
+                        let (j0, j1) = ((((b.y - 18.0 - ORG) / CELL).floor() as i32).max(0), (((b.y + 18.0 - ORG) / CELL).ceil() as i32).min(NY - 1));
+                        for j in j0..=j1 { for i in i0..=i1 { let (cx, cy) = cell_xy((j * NX + i) as usize); if crate::pathnet::in_fields(b, cx, cy, 0.9) { ov.blocked[(j * NX + i) as usize] = true; } } }
                     }
                     if !matches!(b.kind, PLAZA | TOLL) { stamp(&mut ov.blocked, b.x, b.y, crate::solid_radius(b.kind, b.tier)); }
                     if let Some(c) = crate::compound::compound(b.kind, b.tier) {   // a walled compound: its curtain wall and towers reach out past that circle (the gate in front is left open for the way to the door)
@@ -536,11 +583,10 @@ impl World {
         for l in &self.levels { stamp(&mut ov.edited, l[0], l[1], l[2] + LEVEL_BLEND + 5.0); }
         for l in &self.flats { stamp(&mut ov.edited, l[0], l[1], l[2] + flatten::FLAT_SHOULDER + 5.0); }
         let ns = nav_static(self.seed);
-        ov.ground = ns.h.clone();
-        for (i, h) in ov.ground.iter_mut().enumerate().filter(|(i, _)| ov.edited[*i]) {
+        for i in (0..n).filter(|&i| ov.edited[i]) {   // (the ground of edited cells: only whether it is wet is wanted)
             let (x, y) = cell_xy(i);
-            *h = self.height_from(x, y, true, false, *h);
-            ov.moat[i] = self.ground_is_wet(x, y, *h);
+            let h = self.height_from(x, y, true, false, ns.h(i));
+            ov.moat[i] = self.ground_is_wet(x, y, h);
         }
         ov
     }
@@ -550,13 +596,13 @@ impl World {
     /// clear of cliffs and open water; 3 one that also keeps clear of buildings, walls and fields. An engine is about three paces wide: it needs a road, not a path.
     fn classify(&self, ns: &NavStatic, ov: &Ov, i: usize, lvl: u8) -> Cl {
         let c = self.classify_cell(ns, ov, i, lvl > 0);
-        if lvl < 2 || !matches!(c, Cl::Free(_)) || ov.bridge[i] || (ns.tun[i] && !ov.moat[i]) { return c; }
-        let (ci, cj) = (i as i32 % NC, i as i32 / NC);
+        if lvl < 2 || !matches!(c, Cl::Free(_)) || ov.bridge[i] || (ns.tun(i) && !ov.moat[i]) { return c; }
+        let (ci, cj) = (i as i32 % NX, i as i32 / NX);
         for (di, dj) in [(1i32, 0i32), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)] {
-            let (a, b) = (ci + di, cj + dj); if a < 0 || b < 0 || a >= NC || b >= NC { return Cl::Block; }
-            let k = (b * NC + a) as usize;
+            let (a, b) = (ci + di, cj + dj); if a < 0 || b < 0 || a >= NX || b >= NY { return Cl::Block; }
+            let k = (b * NX + a) as usize;
             if ov.bridge[k] { continue; }
-            if Self::wet_cell(ns, ov, k) || (!ov.edited[k] && ns.slope[k] > 0.85) { return Cl::Block; }
+            if Self::wet_cell(ns, ov, k) || (!ov.edited[k] && ns.slope(k) > 0.85) { return Cl::Block; }
             if lvl >= 3 && ov.blocked[k] { return Cl::Block; }
         }
         c
@@ -564,27 +610,27 @@ impl World {
 
     fn classify_cell(&self, ns: &NavStatic, ov: &Ov, i: usize, siege: bool) -> Cl {
         let (x, y) = cell_xy(i);
-        if x.abs() > 1192.0 || y.abs() > 1192.0 || ov.blocked[i] { return Cl::Block; }
-        if ns.tun[i] && !ov.moat[i] && !ns.river[i] { return Cl::Free(1.3); }
+        if !terrain::on_map(x, y, 8.0) || ov.blocked[i] { return Cl::Block; }
+        if ns.tun(i) && !ov.moat[i] && !ns.river(i) { return Cl::Free(1.3); }
         if Self::wet_cell(ns, ov, i) && !ov.bridge[i] { return Cl::Water; }
-        if !ov.bridge[i] && !ov.edited[i] && ns.slope[i] > if siege { 0.85 } else { 1.6 } { return Cl::Block; }
-        let d = if ov.cleared[i] { 0.0 } else { ns.dens[i] as f32 };
+        if !ov.bridge[i] && !ov.edited[i] && ns.slope(i) > if siege { 0.85 } else { 1.6 } { return Cl::Block; }
+        let d = if ov.cleared[i] { 0.0 } else { ns.dens(i) as f32 };
         if siege && d >= 2.0 { return Cl::Free(8.0 + d); }               // dense forest: needs felling
-        let c = 1.0 + 0.2 * d + ns.slope[i] * 1.2 + if ov.soft[i] { 0.3 } else { 0.0 };
+        let c = 1.0 + 0.2 * d + ns.slope(i) * 1.2 + if ov.soft[i] { 0.3 } else { 0.0 };
         Cl::Free(if ov.road[i] { c * crate::pathnet::ROAD_COST } else { c })
     }
 
     fn wet_cell(ns: &NavStatic, ov: &Ov, i: usize) -> bool {
-        if ov.edited[i] { ov.moat[i] } else { ns.h[i] < 0.2 || ns.river[i] }
+        if ov.edited[i] { ov.moat[i] } else { ns.h(i) < 0.2 || ns.river(i) }
     }
 
     fn near_free(&self, ns: &NavStatic, ov: &Ov, x: f32, y: f32, siege: u8) -> Option<usize> {
         let c = ns.idx(x, y)?;
-        let (ci, cj) = (c as i32 % NC, c as i32 / NC);
+        let (ci, cj) = (c as i32 % NX, c as i32 / NX);
         for r in 0..8i32 { for dj in -r..=r { for di in -r..=r {
             if di.abs().max(dj.abs()) != r { continue; }
-            let (a, b) = (ci + di, cj + dj); if a < 0 || b < 0 || a >= NC || b >= NC { continue; }
-            let k = (b * NC + a) as usize;
+            let (a, b) = (ci + di, cj + dj); if a < 0 || b < 0 || a >= NX || b >= NY { continue; }
+            let k = (b * NX + a) as usize;
             if matches!(self.classify(ns, ov, k, siege), Cl::Free(_)) {
                 let (x, y) = cell_xy(k);
                 if !self.member_blocked_inner(x, y, if siege > 0 { 3 } else { 0 }) { return Some(k); }
@@ -597,6 +643,13 @@ impl World {
         self.natural_water_covers(x, y, ground, 0.2) || self.moat_water.iter().any(|p| {
             ground < p[3] && (p[0] - x).abs() < p[2] && (p[1] - y).abs() < p[2] && (p[0] - x).hypot(p[1] - y) < p[2]
         })
+    }
+
+    /// Is (x, y) on the royal bridge, the deck that carries the king's road over the March's river?
+    pub(crate) fn on_royal_bridge(seed: u64, x: f32, y: f32) -> bool {
+        let d = terrain::march(seed).deck;
+        if x < d[0].min(d[2]) - 4.0 || x > d[0].max(d[2]) + 4.0 { return false; }
+        crate::terrain::royal_march::poly_dist(&[(d[0], d[1]), (d[2], d[3])], x, y) < 3.2
     }
 
     fn walk_segment(&self, ns: &NavStatic, obst: &members::Obst, a: (f32, f32), b: (f32, f32), room: f32, slope: f32, lend: bool) -> bool {
@@ -618,9 +671,10 @@ impl World {
                 previous = None;
                 continue;
             }
+            if x > terrain::HALF && Self::on_royal_bridge(self.seed, x, y) { previous = None; continue; }   // (the deck over the March's river: see `east_part`)
             let h = height(x, y);
             if self.ground_is_wet(x, y, h) { return false; }
-            if ns.idx(x, y).is_some_and(|k| ns.tun[k]) { previous = None; continue; }
+            if ns.idx(x, y).is_some_and(|k| ns.tun(k)) { previous = None; continue; }
             if slope < 1.0 && [(CELL, 0.0), (-CELL, 0.0), (0.0, CELL), (0.0, -CELL)].iter().any(|&(dx, dy)| {
                 (height(x + dx, y + dy) - h).abs() > 1.05 * CELL
             }) { return false; }
@@ -732,7 +786,7 @@ impl World {
 
     /// The way for `units` from (sx, sy) to (tx, ty) (see `route_with_water`); with `max_len`, only a way at most that long is looked for (Err(-2) when there is none).
     pub(crate) fn route_with_water_within(&self, units: &[u32; NK], sx: f32, sy: f32, tx: f32, ty: f32, water: WaterTravel, max_len: Option<f32>) -> Result<Vec<Wp>, i32> {
-        if !Self::infrastructure_in_bounds(sx, sy) || !Self::infrastructure_in_bounds(tx, ty) { return Err(-2); }
+        if !terrain::on_map(sx, sy, 8.0) || !terrain::on_map(tx, ty, 8.0) { return Err(-2); }   // (the whole map, the Royal March included)
         let search = |lvl: u8, max_len: Option<f32>| {
             let mut last = Err(-2);
             for m in Self::route_margins(water, sx, sy, tx, ty, max_len) { last = self.route_in_window(units, sx, sy, tx, ty, m, water, lvl); if !matches!(last, Err(-2)) { break; } }
@@ -775,14 +829,14 @@ impl World {
         let walkable_start = walk(start, start); let walkable_goal = walk(goal, goal);
         let nearest = |p: (f32, f32), exact: bool, departure: bool| {
             let k = ns.idx(p.0, p.1)?;
-            let (i, j) = (k as i32 % NC, k as i32 / NC);
+            let (i, j) = (k as i32 % NX, k as i32 / NX);
             let mut best = None;
             for r in 0..8i32 {
                 for dy in -r..=r { for dx in -r..=r {
                     if dx.abs().max(dy.abs()) != r { continue; }
                     let (x, y) = (i + dx, j + dy);
-                    if !(0..NC).contains(&x) || !(0..NC).contains(&y) { continue; }
-                    let k = (y * NC + x) as usize;
+                    if !(0..NX).contains(&x) || !(0..NY).contains(&y) { continue; }
+                    let k = (y * NX + x) as usize;
                     if !matches!(cl(k), Cl::Free(_)) { continue; }
                     let q = cell_xy(k);
                     let d = (p.0 - q.0).hypot(p.1 - q.1);
@@ -796,11 +850,11 @@ impl World {
         };
         let (Some(s), Some(g)) = (nearest(start, walkable_start, !walkable_start), nearest(goal, walkable_goal, false)) else { return Err(-2) };
         let ((scx, scy), (gcx, gcy)) = (cell_xy(s), cell_xy(g));
-        let i0 = (((scx.min(gcx) - margin - ORG) / CELL).floor() as i32).max(0); let i1 = (((scx.max(gcx) + margin - ORG) / CELL).ceil() as i32).min(NC - 1);
-        let j0 = (((scy.min(gcy) - margin - ORG) / CELL).floor() as i32).max(0); let j1 = (((scy.max(gcy) + margin - ORG) / CELL).ceil() as i32).min(NC - 1);
+        let i0 = (((scx.min(gcx) - margin - ORG) / CELL).floor() as i32).max(0); let i1 = (((scx.max(gcx) + margin - ORG) / CELL).ceil() as i32).min(NX - 1);
+        let j0 = (((scy.min(gcy) - margin - ORG) / CELL).floor() as i32).max(0); let j1 = (((scy.max(gcy) + margin - ORG) / CELL).ceil() as i32).min(NY - 1);
         let (w, h) = (i1 - i0 + 1, j1 - j0 + 1); let ncell = (w * h) as usize;
-        let local = |i: usize| -> Option<usize> { let (ci, cj) = (i as i32 % NC, i as i32 / NC); if ci < i0 || ci > i1 || cj < j0 || cj > j1 { None } else { Some(((cj - j0) * w + (ci - i0)) as usize) } };
-        let global = |l: usize| -> usize { let (a, b) = (l as i32 % w + i0, l as i32 / w + j0); (b * NC + a) as usize };
+        let local = |i: usize| -> Option<usize> { let (ci, cj) = (i as i32 % NX, i as i32 / NX); if ci < i0 || ci > i1 || cj < j0 || cj > j1 { None } else { Some(((cj - j0) * w + (ci - i0)) as usize) } };
+        let global = |l: usize| -> usize { let (a, b) = (l as i32 % w + i0, l as i32 / w + j0); (b * NX + a) as usize };
         // Explicit deck edges join dry banks even when a coarse grid centre misses a slender deck.
         let mut deck_nodes = Vec::new();
         for c in self.crossings().into_iter().filter(|c| c.down || (lend && c.lendable)) {
@@ -816,11 +870,11 @@ impl World {
             if siege > 0 && n < net_count { continue; }
             let p = node(n);
             let Some(k) = ns.idx(p.0, p.1) else { continue };
-            let (i, j) = (k as i32 % NC, k as i32 / NC);
+            let (i, j) = (k as i32 % NX, k as i32 / NX);
             for dy in -1..=1 { for dx in -1..=1 {
                 let (x, y) = (i + dx, j + dy);
-                if !(0..NC).contains(&x) || !(0..NC).contains(&y) { continue; }
-                let k = (y * NC + x) as usize;
+                if !(0..NX).contains(&x) || !(0..NY).contains(&y) { continue; }
+                let k = (y * NX + x) as usize;
                 let Some(l) = local(k) else { continue };
                 let q = cell_xy(k); let d = (q.0 - p.0).hypot(q.1 - p.1);
                 if d <= CELL && matches!(cl(k), Cl::Free(_)) {
@@ -854,10 +908,10 @@ impl World {
         let edges = |i: usize, reverse: bool, next: &mut Vec<(usize, f32)>| {
             next.clear();
             if i < ncell {
-                let gi = global(i); let (ci, cj) = (gi as i32 % NC, gi as i32 / NC); let p = cell_xy(gi);
+                let gi = global(i); let (ci, cj) = (gi as i32 % NX, gi as i32 / NX); let p = cell_xy(gi);
                 for (di, dj) in [(1i32, 0i32), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)] {
-                    let (a, b) = (ci + di, cj + dj); if a < 0 || b < 0 || a >= NC || b >= NC { continue; }
-                    let k = (b * NC + a) as usize; let Some(kl) = local(k) else { continue };
+                    let (a, b) = (ci + di, cj + dj); if a < 0 || b < 0 || a >= NX || b >= NY { continue; }
+                    let k = (b * NX + a) as usize; let Some(kl) = local(k) else { continue };
                     let step = match cl(k) {
                         Cl::Block => continue, Cl::Free(c) => c,
                         Cl::Water if no_water => continue,
@@ -865,10 +919,10 @@ impl World {
                         Cl::Water => 16.0,
                     };
                     if di != 0 && dj != 0 {   // no cutting corners through blocked cells
-                        if [(cj * NC + a) as usize, (b * NC + ci) as usize].iter().any(|&k| cl(k) == Cl::Block || (no_water && cl(k) == Cl::Water)) { continue; }
+                        if [(cj * NX + a) as usize, (b * NX + ci) as usize].iter().any(|&k| cl(k) == Cl::Block || (no_water && cl(k) == Cl::Water)) { continue; }
                     }
                     let q = cell_xy(k);
-                    let simple = [gi, k].iter().all(|&k| !ov.edited[k] && ov.ground[k] >= 2.0 && ns.slope[k] <= 0.38);
+                    let simple = [gi, k].iter().all(|&k| !ov.edited[k] && ns.h(k) >= 2.0 && ns.slope(k) <= 0.38);
                     let (a, b) = if reverse { (q, p) } else { (p, q) };
                     let clear = if simple || cl(gi) == Cl::Water || cl(k) == Cl::Water { obst.solid_clear(a, b, room) } else { walk(a, b) };
                     if !clear { continue; }
@@ -1711,12 +1765,13 @@ mod nav_slices {
         NAV.with(|c| *c.borrow_mut() = None);
         let b = nav_static(seed);
         assert!(!Rc::ptr_eq(&a, &b));
-        assert!(a.h == b.h && a.slope == b.slope && a.dens == b.dens && a.tun == b.tun);
+        assert!(a.west.h == b.west.h && a.west.slope == b.west.slope && a.west.dens == b.west.dens && a.west.tun == b.west.tun && a.west.river == b.west.river);
+        assert!(!a.east_built() && !b.east_built(), "the March's part waits until it is needed");
         // a different cut gives the same again
         NAV.with(|c| *c.borrow_mut() = None);
         while nav_build_step(seed, 977) < 1.0 {}
         let c = nav_static(seed);
-        assert!(c.h == b.h && c.dens == b.dens);
+        assert!(c.west.h == b.west.h && c.west.dens == b.west.dens);
     }
 
     /// The ground and the forest the page fetches a few rows at a time are exactly what the whole-map calls give.

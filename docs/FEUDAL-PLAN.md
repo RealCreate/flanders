@@ -1,6 +1,6 @@
 # A feudal realm: diplomacy, relationships and the manor (plan)
 
-Status: **plan; phase 1 (opinion and honour, defiance) and phase 2a (the Crown without the map) built** (December 2026, see "Phase 1 as built" under 3.2 and "Phase 2a as built" under 3.4). Revised the same day: the Crown is now a giant kingdom on its own land far to the east (3.4). It replaces the flat "relation number plus three treaties" with the web of personal bonds that held medieval society together, and adds
+Status: **plan; phase 1 (opinion and honour, defiance), phase 2a (the Crown without the map) and phase 2b (the Royal March) built** (December 2026, see "Phase 1 as built" under 3.2 and "Phase 2a as built" and "Phase 2b as built" under 3.4). Revised the same day: the Crown is now a giant kingdom on its own land far to the east (3.4). It replaces the flat "relation number plus three treaties" with the web of personal bonds that held medieval society together, and adds
 the people inside the village to it (lords and villeins, custom and the manor court). The last part looks at *Bergfried* (Quid Pro Games, announced June 2026) and lists what in its
 castle building and terrain is worth taking over.
 
@@ -231,6 +231,40 @@ and the day.
   `crown_trade`, `buy_licence` (needs `confirm`), demands through `decide`; MCP mirrors in `mcp/` (browser bridge, guardrails, the headless engine's `crown` / `licence` actions).
 * **Not built in 2a**: carts to the Crown are not drawn on the map (they have no village to walk to; 2b gives them the Royal March); the opinion thresholds for "better prices
   and the royal company" (60+) beyond the treaty price, royal marriage, grants of charters by the Crown, arbitration, and the punitive army.
+
+**Phase 2b as built (December 2026): the Royal March.** `RULES_REVISION` 12 (a cart's time to the Crown is now worked out from the real road); `SYNC_PROTOCOL` unchanged
+(no command changed shape). The Crown is now a place.
+
+* **The map** (`terrain.rs`, `royal_march.rs`): `X_MAX` = 3000; y stays ±1200 (`terrain::on_map`). `land_ext` wraps the old land function: west of `JOIN` (1000) it *is*
+  the old land, and further east the March may only raise ground where the old land is below 1 (blended over old heights 0..1), so every old height of 1 or more is
+  bit for bit what it was (tests: `the_old_land_is_unchanged_bit_for_bit` for five seeds, `sites_deposits_and_wild_places_do_not_move`; sites, deposits, neutral places,
+  mineshafts and tunnels read the old land directly). The March (`royal_march::March`, a pure function of the seed, cached) is an oval landmass round x 2360 with hills and
+  mountains away from the city and the road; the **land bridge** leaves the old land where it reaches furthest east (searched per seed on rows within 240 of y = 0, solid for
+  200 units inland), about 90 wide, low (rising gently from the old shore to about 5.6) and graded where the road runs; the **river** rises in the north-east hills, bends
+  round the north of the city and crosses the neck at (1838, 0) on its way to the southern sea, with banks above its level; the road crosses it on the **royal bridge**
+  (`March::deck`). The city stands on a plateau (13) with the town's terrace at 16.5 inside r 222, falling away as a glacis. `RIVER_NX` x `RIVER_NY` (1681 x 961) river grid.
+* **Navigation** (`march.rs`): the grid is 1680 x 960 cells (`NX` x `NY`); the old map's 960 columns are built behind the loading screen as before (`nav_build_step`), the
+  March's 720 only the first time a route looks at one (`east_part`, built in one go, the same on every peer). The royal bridge's deck is a corridor over the river (like a
+  tunnel), so armies and the king's road cross it. A test routes an army from the home site over the land bridge and the royal bridge to the city gate for two seeds.
+* **Fog of war**: `FOG_NX` x `FOG_NY` = 105 x 60 cells of 40; a snapshot with the old 60 x 60 map is widened on load (`widen_fog`; the state hash counts cells seen, so it is
+  unchanged). Bounds checks (`MAP_LIMIT` 3300, raid distances, routes) use `on_map`.
+* **The royal city** (`royal.rs`, `World::royal_city(seed)`, wasm `World.new_royal_city`): a world of its own at (2300, 0), laid out from the seed alone by hand-written code
+  (no planner), 1758 buildings, in about 0.2–0.4 s native: the moat (304 pieces at r 268, fed by a canal from the river bend), the outer wall at r 250 (the top tier with
+  rampart, crossbows, guns, hoarding and banners) with a tower every five pieces (about 38 units) and three gatehouses (a gate between two towers behind a drawbridge: west on
+  the king's road, north-east, south-east), the lists, the inner wall at r 212 on the town's terrace (3.5 higher), gates turned off the outer ones, the royal town (houses on
+  five rings, markets at the gates, a cathedral on its square, barracks, storehouses, wells, a courthouse, a hospital, a chapel, streets from the gates and a ring street),
+  the castle on its hill (`levels` disc r 94 at 27), a dry neck ditch (Lower Ground pieces) towards the west gate, a lower outer curtain at r 84 (the top tier on the west arc
+  as a shield wall) and a higher inner curtain at r 62, twin towers at every gate, the palace castle (town hall, top tier) and the keep. At the royal bridge a bridge-head fort
+  (a gate, walls and four towers). Towers stand off the wall line at mid-slot, so they work whether towers are wall-run nodes or not. Test: the same city every time, every
+  building but the earthworks, water and roads on dry ground, the moat wet, the neck ditch dry and deep, the hill above the terrace above the lists. It never builds and is not stepped (siege, repairs and the garrison are 2c).
+* **Travel**: `crown_distance` = (the way overland to where the king's road leaves the old land x 1.15 + the road's real length + the outer wall's radius) x `KINGS_ROADS`
+  (0.33: paved royal roads and post-horses), about 1.5 to 4 days at caravan speed, as before (tested for every site of three seeds: the further from the bridge, the longer). `crown_service_flat` lists soldiers on the Crown's campaign for the page.
+* **The page**: the ground grid is 1681 x 961 vertices (`NVX` x `NV`); the old map loads as before, the March a few seconds after the game opens (`Terrain.loadEast`:
+  its chunks, river water and the sea's hole for its river; it is open sea until then). The water and wall-grime shaders read the wide height texture; the camera ranges to
+  x 2970; the minimap and the realm map are 7 : 4 with the March and its fog. The royal city is a `Village` named "the Royal City" (gold), its models made a slice at a time;
+  it is listed first in the village list (with Visit) and drawn on the maps, but is no target in the army form. Carts, envoys and the summoned soldiers (a standard and their
+  ranks, out and home) walk to it on the travellers' road: overland to the head of the king's road (straight, as the core counts that leg), then the road itself.
+* **Not built in 2b**: trees on the March (the forest is the old map's), ships on its sea, ferries to its coast, the water gate, and everything of 2c.
 
 #### 3.4.1 What it is
 
@@ -523,7 +557,7 @@ Each phase is playable on its own and ends with tests (core unit tests in a new 
 |---|---|---|---|
 | **1. Opinion and honour** | 3.2: modifiers with reasons, honour, the breakdown in the UI; defiance (`JK_DEFY`) before war, "war without defiance" penalty; third parties react | Everything else writes into opinion and honour | M |
 | **2a. The Crown, without the map** (built, see "Phase 2a as built") | 3.3, 3.4.2–3.4.4: titles granted by the Crown, tribute, summons with service or scutage, aids, the royal progress, Crown opinion, trade by cart with rule-based answers (the Crown is off the map edge at first) | Gives a single player the whole loop of obligation | M |
-| **2b. The Royal March** | 3.4.6–3.4.7: the map extended to the east, the land bridge, the royal city and castle laid out ring by ring; the Crown becomes a place carts and armies travel to | The overlord must be a place you can see | L |
+| **2b. The Royal March** (built, see "Phase 2b as built") | 3.4.6–3.4.7: the map extended to the east, the land bridge, the royal city and castle laid out ring by ring; the Crown becomes a place carts and armies travel to | The overlord must be a place you can see | L |
 | **2c. Siege of the Crown** | 3.4.5: fast repairs, the siege camp rule, the royal reserve, ring-by-ring assault and waves above the battle cap, ransom or take the crown; the punitive army | The hardest fight in the game; needs battle work and perf checks | L |
 | **3. The manor** | 3.8: villeins and free tenants, demesne, dues, custom, grievances, manor court, flight, post-plague commutation, peasants' revolt | Deepens the city builder; independent of multiplayer | L |
 | **4. Homage between villages** | 3.5: bonds in both worlds, summons as guests, scutage caravans, aids, protection, arbitration, felony and forfeiture; AI vassals and lieges (3.10) | Needs phases 1–2; builds on docs/ALLIES.md stage 1 | L |
