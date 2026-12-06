@@ -2968,6 +2968,32 @@ function sendFeudal(r: Rival, kind: number, x: number) {
   return true;
 }
 
+function computerFeudalAid(r: Rival, soldiers: number): boolean {
+  const other = r.village.world, mine = myTag(), idx = tagOf(r.key);
+  if (lv.world.det_ally_flat().includes(idx)) return false;
+  const available = Array.from(other.army());
+  const units = available.map(() => 0);
+  let remaining = soldiers;
+  for (const kind of [0, 1, 2, 3]) {
+    const n = Math.min(remaining, Math.floor(available[kind] / 2));
+    units[kind] = n;
+    remaining -= n;
+  }
+  if (remaining > 0) return false;
+  const id = other.det_form(Uint32Array.from(units));
+  if (!id) return false;
+  const sent = other.det_send_to(id, mine);
+  if (!sent.length) return false;
+  if (!lv.world.host_guests(idx, sent)) {
+    other.return_refused_army_from(mine, sent);
+    return false;
+  }
+  void commit({ op: 'host', from: r.key, tag: idx, units: Array.from(sent) });
+  lv.afterTick();
+  ui.toast(`${r.name} sends ${soldiers} soldiers to stand with you.`, 'good');
+  return true;
+}
+
 function pollHomage() {
   const w = lv.world, mine = myTag(), guestReturns = Array.from(w.guests_due_flat());
   const liege = w.liege_tag(), kin: number[] = [], peace: number[] = [], excommunicated: number[] = [];
@@ -3023,13 +3049,19 @@ function pollHomage() {
       if (from !== mine) continue;
       if ((kind === 1 || kind === 2) && other.relation_with_honour(mine, w.honour()) >= 0
         && (kind === 1 || w.liege_tag() !== idx)) other.homage_send(mine, kind + 2, terms, distance);
-      if (kind === 5) other.homage_send(mine, 6, 0, distance);
+      if (kind === 5) {
+        const willing = other.honour() >= 40 && other.relation(mine) >= 20;
+        if (willing && computerFeudalAid(r, terms >> 6)) other.homage_send(mine, 20, 0, distance);
+        else if (!other.homage_send(mine, 6, 0, distance) && !willing) other.homage_send(mine, 7, 0, distance);
+      }
+      if (kind === 8 && w.battle_active() && computerFeudalAid(r, 5)) other.homage_send(mine, 15, 0, distance);
       if (kind === 9) other.homage_send(mine, 13, terms, distance);
       if (kind === 18) other.homage_send(mine, 19, 0, distance);
       if (kind === 25 && w.fief_raider(idx, terms)) other.homage_send(mine, 26, terms, distance);
     }
     const bond = feudalBond(other, mine), day = Math.floor(Number(other.tick()) / DAY_TICKS);
     if (bond?.[1]) {
+      if (other.battle_active()) other.homage_send(mine, 8, 0, distance);
       other.homage_send(mine, 28, other.realm_flat()[4], distance);
       const relief = other.feudal_relief(mine);
       if (relief) other.homage_send(mine, 29, relief, distance);
