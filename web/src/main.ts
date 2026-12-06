@@ -102,6 +102,7 @@ import { dayPhase, DAY_TICKS } from './daycycle';
 import { cleanWorld, hashSeed, inviteLink, withWorld } from './worldname';
 import { VillageWatch, stewardRisks, type StewardAction, type StewardMode } from './steward';
 import { Tutorial } from './tutorial';
+import { REALM_LESSONS, realmActionChapter, realmAvailable, realmDay, realmUnlockText, type RealmChapter } from './realm-guide';
 import { Replay } from './replay';
 import { ReplicaTrack, ResyncPolicy, SYNC_PROTOCOL, describe, sameBuild, isNewerBuild, type Verdict } from './net/sync';
 import { APP_ID, BUILD_TIME, deployedBuild, isOutdated, mayReload, reloadUrl, whenCalm } from './update';
@@ -845,6 +846,7 @@ async function restartVillage(): Promise<string | null> {
     writeSave(); await deleteCheckpoint(checkpointKey());   // the checkpoint belonged to the old epoch
     room?.broadcastCmd(signed); room?.announce();
     showFreshVillage();
+    ui.setFeudalDiplomacy(realmOpen('homage'));
     tutorial.start(0); updateGoals();
     ui.toast('Your village was pulled down. A new one begins on the same ground.', 'good');
     ui.log('You started the village again.', 'info', 0);
@@ -1035,8 +1037,21 @@ function answerOffer(r: Rival, kind: number, days: number) {
   else { commit({ op: 'treaty', idx: their, kind, y: 0, to: r.key }); ui.toast(`${r.name} offers ${what}, but we do not trust them enough. Refused.`, 'info'); }
 }
 
+function realmOpen(chapter: RealmChapter): boolean {
+  return realmAvailable(chapter, Number(lv.world.tick()), settings().allRealmFeatures);
+}
+function requireRealm(chapter: RealmChapter | undefined): boolean {
+  if (!chapter || realmOpen(chapter)) return true;
+  ui.toast(`${realmUnlockText(chapter)} Enable it now under Settings → Gameplay.`, 'info');
+  return false;
+}
+function realmPreview(chapter: RealmChapter): string {
+  return `<div class="act-sec" data-realm-chapter="${chapter}"><p class="muted">${realmUnlockText(chapter)} <button class="pbtn" data-act="realm-help">Help</button></p></div>`;
+}
+
 /** What the trade form in the peers pane asks for. Nothing happens at once: a caravan, an offer, an envoy, a wedding party or a herald sets out along the path to the other city and does its work on arrival. */
 function doTrade(key: string, action: string, res: number, amount: number, escort: number): boolean {
+  if (!requireRealm(realmActionChapter(action))) return false;
   const r = rivals.get(key); if (!r) { ui.toast('That village is not in this world.', 'bad'); return false; }
   const gift = action === 'gift'; if (gift) { action = 'caravan'; res += GIFT; }
   if (action === 'caravan' && !r.online && !r.ai) { ui.toast('That village is not online right now: caravans need somebody to take the goods.', 'bad'); return false; }
@@ -1145,11 +1160,12 @@ function placePane(p: PlaceInfo) {
   let html = `<div><div class="eyebrow">Wild place${p.done ? ' · ' + placeStatus(p) : ''}</div><h2>${PLACE_NAMES[p.kind]}</h2><p class="muted">${p.done ? placeStatus(p) : p.kind === 2 ? `A ${strengthWord(p.h)} band` : placeStatus(p)}</p></div><p>${PLACE_TEXT[p.kind]}</p>`;
   if ((p.kind === 2 && p.done) || p.kind === 6) {
     const holding = records(lv.world.fiefs_flat(), 3).find(([site]) => site === p.index);
-    if (!holding) html += `<div class="btnrow wrap">
+    if (!realmOpen('fiefs') && !holding) html += realmPreview('fiefs');
+    else if (!holding) html += `<div class="btnrow wrap">
       <button class="pbtn" data-act="fief:1:${p.index}">Build Manor House (100 gold, 60 stone)</button>
       <button class="pbtn" data-act="fief:2:${p.index}">Build Tower House (150 gold, 60 stone)</button></div>`;
     else html += holding[1] === 1 && !holding[2]
-      ? `<p>Manor House · grain from tenant holdings.</p><button class="pbtn" data-act="fief:3:${p.index}">Enfeoff a knight</button>`
+      ? `<p>Manor House · grain from tenant holdings.</p>${realmOpen('fiefs') ? `<button class="pbtn" data-act="fief:3:${p.index}">Enfeoff a knight</button>` : realmPreview('fiefs')}`
       : `<p>${holding[2] ? 'Granted to a vassal' : holding[1] === 2 ? 'Tower House · watches the nearby camps' : "Knight's fee"}</p>`;
   }
   if (!p.done && p.kind === 2) html += `<div><h3>Strength</h3><p>An army needs a strength of <b>${Math.round(p.need / 100)}</b> to clear it.</p></div><div><h3>Reward</h3><p>${resIcon(GOLD)} ${p.gold} gold, ${resIcon(IRON)} ${p.iron} iron</p></div>`;
@@ -2106,7 +2122,10 @@ async function startGame(name: string, username: string, pve = false) {
   if (computerVillages) await setupPve();
   if (!pveMode) connect();
   startUpdateWatch();
-  setupPerf(); applySettings(settings()); onSettings(applySettings);
+  setupPerf(); applySettings(settings()); onSettings((s, changed) => {
+    if (changed.includes('allRealmFeatures')) { ui.setFeudalDiplomacy(realmOpen('homage')); updateSelection(); }
+    if (changed.some(key => key !== 'allRealmFeatures')) applySettings(s);
+  });
   const agentPort = Number(params.get('agent') ?? ''), agentToken = params.get('token') ?? '';
   if (Number.isInteger(agentPort) && agentPort >= 1024 && agentPort <= 65535 && /^[A-Za-z0-9_-]{8,128}$/.test(agentToken)) startAgentBridge({
     world: () => lv.world, commit: c => commit(c as Omit<Cmd, 'tick' | 'n'>), afterChange: () => { playerPresent(); afterLocalChange(); },
@@ -2125,11 +2144,13 @@ async function startGame(name: string, username: string, pve = false) {
       return out; },
     manorReclaims: () => pendingReclaims.map(p => ({ key: p.from, name: p.name, demands: p.n })),
     manorAct: a => onAct(a),
+    realmOpen: chapter => realmOpen(chapter),
     feudal: (key, kind, arg) => { const r = rivals.get(key); return !!r && sendFeudal(r, kind, arg); },
     tagOf: key => tagOf(key),
   }, agentPort, agentToken);
   setInterval(() => { save(); updatePeers(); checkpoint(); saveRoyal(); }, 8000);
-  tutorial.begin(!saved); updateGoals();
+  ui.setFeudalDiplomacy(realmOpen('homage'));
+  tutorial.begin(!saved); lastRealmGuideDay = realmDay(Number(lv.world.tick())); updateGoals();
   // A Home Screen app on iPhone and iPad keeps its own storage, apart from Safari's: a player who started in Safari finds an empty village here at first.
   if (!saved && isInstalledApp()) ui.toast('Playing from the Home Screen keeps its own save. To bring a village over from the browser, save a backup there and restore it here (Settings → Data & network).', 'info');
   if (hasSavedFlag() || !lv.world.style()) applyFlag(loadFlag());
@@ -3122,9 +3143,13 @@ async function musterFeudalService(tag: number) {
 
 function feudalRealmHtml(): string {
   const w = lv.world, bonds = records(w.bonds_flat(), 7), inbox = records(w.homage_inbox(), 4);
+  const homageOpen = realmOpen('homage'), fiefsOpen = realmOpen('fiefs');
+  if (!homageOpen && !inbox.length && !bonds.length) return realmPreview('homage');
   const [opinion, truce, excommunicated] = w.bishop_flat();
-  const button = (label: string, kind: number, tag: number, arg = 0) =>
-    `<button class="pbtn" data-act="homage:${kind}:${tag}:${arg}">${label}</button>`;
+  const button = (label: string, kind: number, tag: number, arg = 0) => {
+    const action = `homage:${kind}:${tag}:${arg}`, chapter = realmActionChapter(action);
+    return chapter && !realmOpen(chapter) ? '' : `<button class="pbtn" data-act="${action}">${label}</button>`;
+  };
   const heir = w.hero_name();
   const court = lv.people.roster().sort((a, b) => a.id - b.id).slice(0, 4)
     .map((person, i) => `${['Steward', 'Marshal', 'Chaplain', 'Reeve'][i]} ${esc(person.name)}`).join(' · ');
@@ -3149,7 +3174,7 @@ function feudalRealmHtml(): string {
       if (!b[1]) {
         if (w.aid_available()) actions += button('Ask for aid (50 gold)', 9, tag, 50);
         for (const [other, lord] of bonds) {
-          if (other !== tag && !lord && other > tag && r.village.world.war_lawful(other) >= 0)
+          if (homageOpen && other !== tag && !lord && other > tag && r.village.world.war_lawful(other) >= 0)
             actions += `<button class="pbtn" data-act="arbitrate:${tag}:${other}">Order peace between vassals</button>`;
         }
         actions += button('Summon for five days', 5, tag, Math.min(5, b[2] & 63) + 64 * Math.min(5, (b[2] >> 6) & 127));
@@ -3179,9 +3204,12 @@ function feudalRealmHtml(): string {
       if (kind === 11) actions += '<p>Your lord calls for peace with a fellow vassal.</p>';
       if (kind === 18) actions += button('Consent to marriage', 19, tag);
     }
+    if (!homageOpen && !actions && !b) continue;
     h += `<p><b>${esc(r.name)}</b> · ${TITLES[their.realm_flat()[4]]} · Honour ${their.honour()}${description}</p><div class="btnrow wrap">${actions}</div>`;
   }
-  h += `</div><div class="act-sec"><h3>The bishop</h3><p>Opinion ${opinion}${excommunicated ? ' · Excommunicated. Chapels give no happiness.' : ''}</p>
+  h += '</div>';
+  if (!fiefsOpen) return h + realmPreview('fiefs');
+  h += `<div class="act-sec"><h3>The bishop</h3><p>Opinion ${opinion}${excommunicated ? ' · Excommunicated. Chapels give no happiness.' : ''}</p>
     <button class="pbtn" data-act="bishop:${truce ? 0 : 1}">${truce ? 'End' : 'Observe'} the Truce of God</button>
     <p>Starting hostilities on Sunday under the truce costs 20 opinion and 5 honour.</p>
     ${w.bishop_vassal() ? '<button class="pbtn" data-act="bishop:4">Leave the bishop’s protection</button>'
@@ -3231,6 +3259,7 @@ function stepAwayFights() {
 }
 
 let lentBridges: Set<number> = new Set();   // the drawbridges that are down for an army right now (announced when they go down)
+let lastRealmGuideDay = 1;
 function stepLocal() {
   const w = lv.world;
   w.step();
@@ -3243,7 +3272,15 @@ function stepLocal() {
       if (e.tone === 'bad') sound.alert(); else if (e.tone === 'good') sound.coin();
     }
   }
-  const t = Number(w.tick());
+  const t = Number(w.tick()), day = realmDay(t);
+  if (day !== lastRealmGuideDay) {
+    const lesson = Object.values(REALM_LESSONS).find(item => item.day === day);
+    if (day > lastRealmGuideDay && lesson && !settings().allRealmFeatures && tutorial.showsRealmTips && !watch.away && !document.hidden) {
+      ui.toast(`Day ${day} · ${lesson.title} is now open. See ${lesson.where} or use the question mark for help.`, 'info');
+    }
+    lastRealmGuideDay = day;
+    if (lesson) { ui.setFeudalDiplomacy(realmOpen('homage')); updateSelection(); }
+  }
   if (t % 4 === 0) updateGoals();
   if (t % 60 === 0) placeRunaways();
   { const l = newlyLent(w.buildings_flat(), lentBridges); lentBridges = l.now; if (l.fresh.length) ui.toast('Lowering the drawbridge for the army', 'info', 'drawbridge'); }
@@ -3878,6 +3915,7 @@ const CROWN_TRIBUTE_GOODS = [10, 6, GOLD];   // grain, iron, coin
 function crownHtml(): string {
   const w = lv.world, c = Array.from(w.crown_flat());
   const [op, , , , state, days, demand, , licence, price, unlicensed, eligible, title, serving, back, warnings, travel, next] = c;
+  if (!realmOpen('crown') && state === 0 && demand < 0 && !w.crown_war_flat()[1]) return realmPreview('crown');
   const owed = c.slice(1, 4), nextT = c.slice(18, 21), out = c[21], home = c[22];
   const goods = (v: number[]) => v.map((n, i) => n > 0 ? `${resIcon(CROWN_TRIBUTE_GOODS[i])}${n}` : '').filter(Boolean).join(' ') || 'nothing';
   const f = Array.from(w.opinion_flat(CROWN)), why: string[] = [];
@@ -3889,7 +3927,9 @@ function crownHtml(): string {
   if (demand >= 0) h += `<p>Waiting: <b>${CHOICES[demand]?.title ?? 'a demand'}</b> (answer it in the decision box).</p>`;
   if (serving) h += `<p>${serving} soldier${serving === 1 ? '' : 's'} on the king's campaign, back in ${back} day${back === 1 ? '' : 's'}.</p>`;
   h += `<p>Licence to crenellate: ${licence ? '<b>held</b>.' : `none.${unlicensed ? ' <b class="bad">Your stone works stand without it: the Crown\'s suspicion grows 2 a day.</b>' : ' Stone walls above tier 1, stone towers and a keep want one (building without it angers the Crown).'}`}</p>`;
-  if (!licence) h += `<div class="btnrow"><button class="pbtn" data-act="crown:licence" title="Cheaper the better the Crown thinks of you">Buy it (${resIcon(GOLD)}${price})</button></div>`;
+  if (!licence && realmOpen('crown')) h += `<div class="btnrow"><button class="pbtn" data-act="crown:licence" title="Cheaper the better the Crown thinks of you">Buy it (${resIcon(GOLD)}${price})</button></div>`;
+  h += crownWarHtml();
+  if (!realmOpen('crown')) return h + '</div>';
   // the market: what the Crown buys and sells today
   const m = Array.from(w.crown_market_flat()), rows: string[] = [];
   for (let i = 0; i + 7 < m.length; i += 8) {
@@ -3897,7 +3937,6 @@ function crownHtml(): string {
     if (deals === 1) rows.push(`<p>${resIcon(res)} ${name}: buys at ${(pays / 100).toFixed(2)} (${quota} more today) <button class="pbtn" data-act="crown:sell:${res}:${Math.min(quota, 50)}" ${quota > 0 ? '' : 'disabled'}>Sell ${Math.min(quota, 50)}</button>${!licence && quota > 0 ? ` <button class="pbtn" data-act="crown:lic:${res}:${Math.min(500, Math.ceil(price * 100 / Math.max(1, pays)))}" title="A cart of goods the Crown wants, worth the licence">Trade ${Math.min(500, Math.ceil(price * 100 / Math.max(1, pays)))} for the licence</button>` : ''}</p>`);
     else if (deals === 2) rows.push(`<p>${resIcon(res)} ${name}: sells at ${(asks / 100).toFixed(2)} (${quota} more today) <button class="pbtn" data-act="crown:buy:${res}:100" ${quota > 0 ? '' : 'disabled'}>Buy with ${resIcon(GOLD)}100</button></p>`);
   }
-  h += crownWarHtml();
   h += `<h3>Trade with the Crown</h3><p class="muted">Carts are decided when they reach the king: he buys what he lacks and sells what he has to spare, a quota a day, and pays by return cart.</p>${rows.join('') || '<p class="muted">The king neither buys nor sells today.</p>'}</div>`;
   return h;
 }
@@ -4262,6 +4301,8 @@ function workersHtml(idx: number): string {
 }
 
 function onAct(a: string) {
+  if (a === 'realm-help') { ui.openRealmHelp(); return; }
+  if (!requireRealm(realmActionChapter(a))) return;
   keepSelection(lv.world);
   if (a.startsWith('feudal-muster:')) {
     void musterFeudalService(Number(a.split(':')[1]));
@@ -5503,6 +5544,7 @@ function endSiege(outcome: number) {
 
 /** The selected armies march on the royal city, after a warning: this is rebellion against one's liege. */
 async function marchOnCrown(ids: number[], ask = true): Promise<number> {
+  if (!requireRealm('siege')) return 0;
   if (!royal) { ui.toast('The royal city is still being built on this page. Try again in a moment.', 'info'); return 0; }
   const cw = lv.world.crown_war_flat(), st = royal.world.royal_status();
   if (cw[8]) { ui.toast('You are the king: the royal city is yours.', 'info'); return 0; }
@@ -5531,6 +5573,7 @@ function crownWarHtml(): string {
   const monarch = !pveMode ? observedMonarch() : undefined;
   if (monarch && monarch.tag !== myTag()) return h + `<p><b>${esc(monarch.name)} holds the royal city.</b></p>`;
   if (king) return h + '<p><b>You are the king.</b> The Crown asks nothing of you; the royal city pays you its income every day.</p>';
+  if (!realmOpen('siege') && !open && !round) return h + realmPreview('siege');
   if (paused) h += `<p>The ransomed Crown asks nothing of you for ${paused} more day${paused === 1 ? '' : 's'}.</p>`;
   const st = royal ? Array.from(royal.world.royal_status()) : [];
   if (st.length) {
@@ -5539,7 +5582,7 @@ function crownWarHtml(): string {
     const where = captive ? 'the keep has fallen: the king is taken' : `in front: <b>${STAGE_NAMES[stage] ?? 'the keep'}</b> (${stage + 1} of 7), ${gar[Math.min(6, stage)]} of ${full[Math.min(6, stage)]} men behind its gate`;
     const mood = state === 3 ? `<b class="bad">under assault</b>: ${fieldMen} men in ${bodies} ranks on the field, wave ${waves}` : state === 2 ? '<b>under siege</b>: your camp stands before the ring, nothing is repaired' : state === 4 ? `quiet for now: repairs begin in ${Math.ceil(quiet / 30)} min unless a camp stands` : state === 1 ? `<b>repairing</b>${damaged ? `: ${damaged} damaged works` : ''}${ruins ? `, ${ruins} ruins to rebuild` : ''}, the garrisons refilled from the reserve` : 'whole and fully manned';
     h += `<p>The royal city: ${where}. ${mood}. Reserve ${reserve} of ${cap}${road ? ' (your army on the king\'s road halves its refill)' : ''}. Rings behind: ${gar.slice(stage + 1).map((g, i) => `${STAGE_NAMES[stage + 1 + i]} ${g}`).join(', ') || 'none'}.</p>`;
-    if (!captive) h += `<div class="btnrow"><button class="pbtn ${open ? 'primary' : ''}" data-act="crown:attack" title="Send the selected field armies against the royal city">${open ? 'Send more armies against it' : 'March on the royal city…'}</button></div>`;
+    if (!captive && realmOpen('siege')) h += `<div class="btnrow"><button class="pbtn ${open ? 'primary' : ''}" data-act="crown:attack" title="Send the selected field armies against the royal city">${open ? 'Send more armies against it' : 'March on the royal city…'}</button></div>`;
   }
   if (open) h += '<p class="muted">A siege is open: keep an army camped before the ring in front, or the siege is lost.</p>';
   else if (outcome) h += `<p class="muted">Your last siege: ${['', 'lost', 'the king paid a ransom', 'you took the crown'][outcome]} (${sieges} assault${sieges === 1 ? '' : 's'} in all).</p>`;

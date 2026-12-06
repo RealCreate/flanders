@@ -1,3 +1,4 @@
+import { realmActionChapter, realmUnlockText, type RealmChapter } from './realm-guide';
 import type { World } from './wasm/game_core.js';
 import { RES, defs, PLACE_ERRORS, STATUS, tierName, units, CHOICES, CROWN_REASONS, CROWN_REFUSALS, WANT_LICENCE } from './data';
 import { icon } from './ui/icons';
@@ -17,6 +18,7 @@ import { parseManor, DUES, demandsText } from './manor';
  */
 
 export interface AgentHost {
+  realmOpen(chapter: RealmChapter): boolean;
   world(): World;
   /** Sign, save and send a command that was already applied to the local world. */
   commit(cmd: Record<string, unknown>): void;
@@ -310,6 +312,12 @@ export function startAgentBridge(host: AgentHost, port: number, token: string) {
   function handle(tool: string, args: Record<string, unknown>): { ok: boolean; result?: unknown; error?: string; retry_after_ms?: number } {
     if (!(AGENT_TOOLS as readonly string[]).includes(tool) || !tools[tool]) return { ok: false, error: `unknown tool ${tool}` };
     if (paused) return { ok: false, error: 'the human has paused the agent' };
+    const chapter = tool === 'attack_crown' ? 'siege'
+      : tool === 'enfeoff' ? 'fiefs'
+      : tool === 'crown_trade' || tool === 'buy_licence' ? 'crown'
+      : tool === 'homage' ? realmActionChapter(`homage:${args.action ?? 1}`)
+      : ['marriage', 'defy', 'summon', 'arbitrate'].includes(tool) ? 'homage' : undefined;
+    if (chapter && !host.realmOpen(chapter)) return { ok: false, error: realmUnlockText(chapter) };
     const wait = (MUTATING.has(tool) ? acts : looks).take(Date.now());
     if (wait) return { ok: false, error: `slow down: the agent plays at human pace. Try again in ${Math.ceil(wait / 100) / 10}s.`, retry_after_ms: wait };
     try {

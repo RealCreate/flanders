@@ -28,6 +28,8 @@ import { loadFlag, saveFlag } from '../flag';
 import { versionLabel } from '../version';
 import { renderNotes } from '../releasenotes';
 import { modals } from './modal';
+import { REALM_LESSONS, realmUnlockText } from '../realm-guide';
+import { searchGlossary } from '../realm-glossary';
 import { mountDropdowns } from './dropdown';
 
 /** The keys bound to an action, as they are now (after any rebinding), e.g. "W / Z / ↑". */
@@ -234,6 +236,7 @@ export class UI {
   <button class="btn" id="btn-home" aria-label="Go to your town hall" title="Go to your town hall (centre the camera on your village)">${bi('townhall')} Home</button>
   <button class="btn" id="btn-bell" hidden aria-pressed="false" aria-label="Notifications" title="Show the battle notice">${bi('attack')}</button>
   <button class="btn" id="btn-mp" title="Players in this world">${bi('globe')} <span id="mp-count">Online</span></button>
+  <button type="button" class="btn" id="btn-help" title="Help and medieval glossary" aria-label="Help and medieval glossary" aria-haspopup="dialog"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor"/><path d="M6 6a2 2 0 1 1 3.2 1.6C8.5 8.1 8 8.5 8 9.5" fill="none" stroke="currentColor" stroke-linecap="round"/><circle cx="8" cy="11.5" r=".65" fill="currentColor"/></svg></button>
   <button class="btn" id="btn-settings" title="Settings: display, sound, controls, your data, about">${bi('gear')} Settings</button>
   </div>
 </header>
@@ -471,6 +474,24 @@ export class UI {
     <div class="btnrow"><button class="pbtn primary" data-close="settings">Done</button></div>
   </div>
 </div>
+<div class="overlay" id="realm-help" hidden>
+  <div class="sheet wide" aria-labelledby="realm-help-heading">
+    <div class="realm-help-head"><h2 id="realm-help-heading">Help</h2><button type="button" class="pbtn" data-close="realm-help" aria-label="Close help">${bi('close', 14)}</button></div>
+    <label for="realm-help-search">Search medieval terms</label>
+    <input id="realm-help-search" type="search" placeholder="Homage, scutage, crenellate…" autocomplete="off" autofocus>
+    <div class="realm-help-body">
+      <section id="realm-help-guide"><h3>Your first five days</h3>
+        <ol>${Object.values(REALM_LESSONS).map(lesson => `<li><strong>${lesson.title}</strong> <span class="muted">· ${lesson.where}</span><p>${lesson.text}</p></li>`).join('')}</ol>
+        <button type="button" class="pbtn" id="realm-help-settings">Open Gameplay settings</button>
+      </section>
+      <section aria-labelledby="realm-glossary-heading">
+        <h3 id="realm-glossary-heading">Medieval glossary</h3>
+        <p id="realm-help-status" class="muted" role="status"></p>
+        <dl id="realm-help-results"></dl>
+      </section>
+    </div>
+  </div>
+</div>
 <div class="overlay" id="restart" hidden>
   <div class="sheet wide"></div>
 </div>
@@ -551,6 +572,9 @@ export class UI {
     this.initTitleTips();
     $('sub').onclick = () => this.openWinter();
     $('btn-settings').onclick = () => this.openSettings(this.lastSettingsSection);
+    $('btn-help').onclick = () => this.openRealmHelp();
+    $('realm-help-settings').onclick = () => { this.modal('realm-help', false); this.openSettings('game'); };
+    $('realm-help-search').addEventListener('input', () => { this.drawRealmHelp(); $('realm-help-guide').parentElement!.scrollTop = 0; });
     const restart = mountRestart($('restart'), { info: () => this.h.restartInfo(), run: () => this.h.restartRun(), restore: () => this.h.restartRestore(), backup: () => downloadBackup(), toast: (t, k) => this.toast(t, k) });
     this.restartSection = () => { void restart.drawSection($('restart-section')); };
     this.initSettingsTabs();
@@ -770,6 +794,31 @@ export class UI {
 
   /** Show the rules fingerprint (the hash other players compare) next to the build in The shared world and in the home page tooltip. */
   setRules(fp: string) { const t = `${versionLabel()} · rules ${fp}`; $('mp-build').textContent = t; $('home-version').title = `Rules fingerprint ${fp}: players with the same one play by the same rules.`; }
+  private feudalDiplomacyOpen = false;
+  setFeudalDiplomacy(open: boolean) {
+    this.feudalDiplomacyOpen = open;
+    for (const id of ['dip-marry', 'dip-defy', 'dip-staged']) {
+      const el = document.getElementById(id);
+      if (el) el.hidden = id === 'dip-staged' ? open : !open;
+    }
+  }
+
+  openRealmHelp() {
+    ($('realm-help-search') as HTMLInputElement).value = '';
+    this.drawRealmHelp();
+    $('realm-help-guide').parentElement!.scrollTop = 0;
+    this.modal('realm-help', true);
+  }
+  private drawRealmHelp() {
+    const query = ($('realm-help-search') as HTMLInputElement).value.trim();
+    const results = searchGlossary(query);
+    $('realm-help-guide').hidden = query.length > 0;
+    $('realm-help-status').textContent = query
+      ? results.length ? `${results.length} ${results.length === 1 ? 'term' : 'terms'} found` : 'No terms found. Try a shorter search.'
+      : '';
+    $('realm-help-results').innerHTML = results.map(({ term, meaning }) => `<dt>${esc(term)}</dt><dd>${esc(meaning)}</dd>`).join('');
+  }
+
   private lastSettingsSection = 'display';
   private restartSection = () => {};
   /** The one settings page: Display, Sound, Gameplay, Controls, Data and network, About (and the test tools when they are on). */
@@ -1345,7 +1394,8 @@ export class UI {
            <div class="trade-row"><select id="trd-res" aria-label="Goods">${RES.map((r, i) => `<option value="${i}">${r.name}</option>`).join('')}</select><label class="tfield" title="Amount"><span>#</span><input type="number" inputmode="numeric" enterkeyhint="done" min="1" max="500" value="50" id="trd-amt"></label><label class="tfield" title="Spearmen as escort"><span>${bi('shield', 14)}</span><input type="number" inputmode="numeric" enterkeyhint="done" min="0" value="0" id="trd-esc"></label></div>
            <div class="btnrow"><button class="pbtn" id="trd-send">${bi('caravan')} Send caravan</button><button class="pbtn" id="trd-gift" title="Send the goods as a gift: nothing is paid, but relations improve. A village that loathes you turns it back">${bi('caravan')} Send as gift</button><button class="pbtn" id="trd-pact">${bi('pact')} Trade pact</button><button class="pbtn" id="trd-peace">${bi('peace')} Peace</button></div>
            <h4>Diplomacy</h4><p class="muted" id="dip-rel"></p>
-           <div class="btnrow"><button class="pbtn" id="dip-envoy" title="Send an envoy with gifts (20 gold, once every 3 days): relations improve when he arrives">${bi('envoy')} Envoy</button><button class="pbtn" id="dip-ally" title="An alliance needs a trade pact and warm relations">${bi('alliance')} Alliance</button><button class="pbtn" id="dip-marry" title="Marry into their house: 150 gold, needs good relations. The wedding party takes the road and the marriage binds on arrival">${bi('marriage')} Marriage</button><button class="pbtn" id="dip-defy" title="Formally renounce your bond with them: when the herald arrives your treaties and marriage end, and a war a day or more later is lawful. Costs 10 honour unless they wronged you first">${bi('war')} Defy</button><button class="pbtn danger" id="dip-war" title="A herald rides to them; when he arrives treaties end and relations collapse. Without a defiance in force it is war without defiance: honour -25, and everyone thinks less of you">${bi('war')} Declare war</button></div>
+           <div class="btnrow"><button class="pbtn" id="dip-envoy" title="Send an envoy with gifts (20 gold, once every 3 days): relations improve when he arrives">${bi('envoy')} Envoy</button><button class="pbtn" id="dip-ally" title="An alliance needs a trade pact and warm relations">${bi('alliance')} Alliance</button><button class="pbtn" id="dip-marry" ${this.feudalDiplomacyOpen ? '' : 'hidden'} title="Marry into their house: 150 gold, needs good relations. The wedding party takes the road and the marriage binds on arrival">${bi('marriage')} Marriage</button><button class="pbtn" id="dip-defy" ${this.feudalDiplomacyOpen ? '' : 'hidden'} title="Formally renounce your bond with them: when the herald arrives your treaties and marriage end, and a war a day or more later is lawful. Costs 10 honour unless they wronged you first">${bi('war')} Defy</button><button class="pbtn danger" id="dip-war" title="A herald rides to them; when he arrives treaties end and relations collapse. Without a defiance in force it is war without defiance: honour -25, and everyone thinks less of you">${bi('war')} Declare war</button></div>
+           <p id="dip-staged" class="muted" ${this.feudalDiplomacyOpen ? 'hidden' : ''}>${realmUnlockText('homage')}</p>
            <p class="muted" id="dip-why"></p><p class="muted" id="dip-warn" hidden></p>`
         : '<p class="muted">No other villages to attack yet — invite someone, or wait for neighbours to arrive.</p>';
       const trade = (action: string) => { const key = ($('atk-target') as HTMLSelectElement).value; this.h.trade(key, action, Number(($('trd-res') as HTMLSelectElement).value), Number(($('trd-amt') as HTMLInputElement).value) || 0, Number(($('trd-esc') as HTMLInputElement).value) || 0); };
