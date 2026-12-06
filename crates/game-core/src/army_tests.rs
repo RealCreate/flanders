@@ -146,3 +146,48 @@ fn armies_sent_to_the_same_place_camp_side_by_side() {
     let gap = closest_camps(&w, id, knights);
     assert!(gap > 1.0, "the knights do not camp in the soldiers' places: {gap}");
 }
+
+/// Four mixed armies sent out from the barracks in four directions: one of them has to cross the river by boat.
+fn four_ways() -> (World, Vec<u32>) {
+    let mut w = world();
+    w.army = [60, 30, 20, 20, 10, 5];
+    let ids: Vec<u32> = (0..4).map(|_| w.det_form(&[12, 6, 4, 4, 2, 1])).collect();
+    for _ in 0..25 { w.step(); }
+    let (x, y) = { let d = det(&w, ids[0]); (d.x, d.y) };
+    for (i, &id) in ids.iter().enumerate() { let a = i as f32 * 1.57; assert_eq!(w.det_march(id, x + a.cos() * 150.0, y + a.sin() * 150.0, false, 0.0, 0.0), 0); }
+    (w, ids)
+}
+
+#[test]
+fn an_army_crossing_by_boat_stays_in_its_boats() {
+    let (mut w, ids) = four_ways();
+    let mut afloat = 0;
+    for _ in 0..200 {
+        let before: Vec<_> = w.dets.iter().filter(|d| d.state == S_FERRY && d.phase == 1).map(|d| (d.id, d.sx, d.sy, d.path[d.wi])).collect();
+        w.step();
+        for (id, sx, sy, to) in before {
+            let d = det(&w, id);
+            if d.state != S_FERRY { continue; }
+            afloat += 1;
+            // on the water it goes straight from where it put out to the far bank, and nowhere else (it used to be lifted onto the nearest dry ground every few seconds and set off again)
+            let (dx, dy) = (to.x - sx, to.y - sy);
+            let off = ((d.x - sx) * dy - (d.y - sy) * dx).abs() / dx.hypot(dy).max(1e-3);
+            assert!(off < 0.5, "army {id} left its crossing: {off} off the line");
+        }
+        if ids.iter().all(|&i| det(&w, i).state == S_IDLE) { break; }
+    }
+    assert!(afloat > 3, "an army did cross by boat ({afloat} ticks)");
+    assert!(ids.iter().all(|&i| matches!(det(&w, i).state, S_IDLE | S_FORMATION)), "all four got there");
+}
+
+#[test]
+fn a_route_for_siege_engines_near_the_river_does_not_search_the_whole_map() {
+    let w = world();
+    let _ = w.find_path(&[1, 0, 0, 0, 0, 0], 0.0, 0.0, 10.0, 0.0);   // (builds the map's grid)
+    let s = std::time::Instant::now();
+    let r = w.find_path(&[12, 6, 4, 4, 2, 1], -160.0, 36.0, -143.73445, 7.1116676);
+    let took = s.elapsed();
+    assert!(r.is_ok_and(|p| p.len() < 40), "the short way over the water, not the long way round");
+    // the only dry way round is hundreds of waypoints long: searching the whole map for it at three road widths took over ten seconds
+    assert!(took.as_secs_f32() < 1.5, "found in {took:?}");
+}

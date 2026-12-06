@@ -1,0 +1,398 @@
+# A feudal realm: diplomacy, relationships and the manor (plan)
+
+Status: **plan, nothing built yet** (December 2026). It replaces the flat "relation number plus three treaties" with the web of personal bonds that held medieval society together, and adds
+the people inside the village to it (lords and villeins, custom and the manor court). The last part looks at *Bergfried* (Quid Pro Games, announced June 2026) and lists what in its
+castle building and terrain is worth taking over.
+
+Read part 1 for the history, part 2 for what the game has today, part 3 for the design, part 4 for the order of work, part 5 for Bergfried.
+
+---
+
+## 1. How medieval society actually worked (the research, short)
+
+The design below leans on these facts. Most of them are from the English and French/German ("Lehnswesen") sources of the 11th to 14th century; the game picks the parts that make good play.
+
+### 1.1 The bond is personal, not national
+
+* A fief (land, office or income) is held **from a lord, in return for service**. The holder becomes the lord's man by **homage** (kneeling, hands placed between the lord's hands) and swears
+  **fealty** (an oath of faith on relics). The bond binds two people and runs both ways: the lord owes protection, maintenance and justice; the vassal owes service and loyalty.
+* A man could hold land from several lords. To decide whom he follows when two of them fight, **liege homage** arose: one lord is the liege, served before all others; the rest got
+  "simple" homage. This is a real source of conflict, and of play.
+* **Ranks** follow what you hold and from whom: the king; tenants-in-chief who hold from the king directly (earls/counts, dukes, great barons, bishops and abbots); their sub-tenants
+  (**mesne lords**, barons and knights); and at the bottom the knight holding one **knight's fee**. Sub-infeudation (a vassal granting part of his fief to his own vassals) made chains:
+  "the vassal of my vassal is not my vassal". In the Empire the ladder was formal (Heerschild order).
+
+### 1.2 What a vassal owes (feudal incidents)
+
+* **Military service**: a set number of knights (the *servitium debitum*) for about **40 days a year**, at the vassal's cost; beyond that the lord pays. Offensive service was the
+  part limited to about forty days; defence and **castle-guard** (garrison duty in the lord's castle) could be longer and were often fixed in the grant.
+* **Scutage** ("shield money"): by the 12th–13th century a vassal could pay coin instead of serving, and kings used it to hire paid troops, because 40 days rarely saw a campaign through.
+* **Aids** on three occasions: to **ransom** the lord from captivity, to **knight his eldest son**, to **marry his eldest daughter**. Magna Carta (1215) limited aids to these three
+  unless the realm consented.
+* **Relief**: an heir paid to enter his father's fief. **Wardship**: if the heir was a minor, the lord held the land (and its income) and could **arrange the ward's marriage**.
+  An heiress could be married off to the highest bidder unless her family bought the right back. The lord's consent was needed for a vassal's daughter's marriage.
+* **Counsel** (attending the lord's court) and **hospitality** (lodging the lord and his following when they travel: the royal progress lived on it).
+* **Licence to crenellate**: in England a lord needed the king's licence to fortify (a symbol of status more than a strict rule).
+
+### 1.3 How the bond breaks
+
+* **Felony**: a vassal who broke faith (rebellion, betraying the lord, serious wrong) **forfeited** the fief to the lord. A fief with no heir **escheated** back to the lord.
+* **Defiance** (*diffidatio*): a vassal wronged by his lord (the lord denied justice or protection) could formally renounce his fealty **before** making war. War without defiance
+  was treachery. The formal step mattered: it decided whether the rest of society thought you honourable.
+* Disputes between vassals of one lord went to the **lord's court**; the lord was expected to judge, not to let them fight it out (in practice private war and feud were common).
+
+### 1.4 The manor: the people under the lords
+
+* A manor was the lord's land in a village. It was split into the **demesne** (worked for the lord) and **tenant holdings** (strips the peasants farmed for themselves).
+* **Villeins** (serfs) were unfree: bound to the land, they owed **labour services** (*week-work*, often 2–3 days a week on the demesne, and extra **boon-work** at ploughing and
+  harvest), plus payments: **merchet** (to marry), **heriot** (best beast at death), **tallage**, use of the lord's mill and oven for a fee (**banalités**). **Free tenants** paid rent in
+  money or kind and could leave.
+* The **manor court** (hallmote) judged villagers' disputes, fines and the transfer of holdings, under the **custom of the manor**. Custom limited the lord: the dues a family "always
+  paid" were hard to raise, and a lord who broke custom faced flight, sabotage of the demesne and revolt.
+* Serfs could be **manumitted** (freed for a payment) or escape to a chartered town ("town air makes free" after a year and a day).
+* After the **Black Death** (1348–50) labour was scarce. Lords tried to hold wages down (Statute of Labourers, 1351) and to enforce old services; peasants ran away to better offers,
+  and grievances (with the poll tax) led to the **Peasants' Revolt of 1381**. Over the next century labour services were commuted to money rents and villeinage faded.
+
+### 1.5 The Church and the peace
+
+* The **tithe** (a tenth of produce) to the Church; bishops and abbots were lords themselves.
+* The **Peace and Truce of God** (11th century): the Church forbade fighting on certain days (Sundays, feasts, Lent) and against clergy, peasants and merchants, on pain of
+  excommunication. It was often broken, but gave weight to "no war on holy days".
+
+### Sources
+
+Feudal duties and incidents: [Feudal duties (Wikipedia)](https://en.wikipedia.com/wiki/Feudal_duties), [English feudalism (Wikipedia)](https://en.wikipedia.com/wiki/English_feudalism),
+[Feudalism (Wikipedia)](https://WWW.wikipedia.org/wiki/Feudal), [Blackstone's Commentaries, Of the Feudal System (Avalon Project)](https://avalon.law.yale.edu/subject_menus/blackstone.asp),
+[Feudal obligations and land tenure in the 13th century (HistoryRise)](https://historyrise.com/article/feudal-obligations-and-land-tenure-systems-in-the-13th-century/),
+[Feudalism 101 (HistoryRise)](https://historyrise.com/article/feudalism-101-medieval-government-structure-social-hierarchy/), [Fiefs (Fiveable)](https://fiveable.me/europe-1000-1500/key-terms/fiefs),
+[Liege (Britannica)](https://www.britannica.com/topic/liege), [A History of the Crusades (UW–Madison digital collections)](https://search.library.wisc.edu/digital/AVOOV2XGSB6CIH8A/text/ACXUAJLPCPYBMG8X).
+The manor and serfdom: [Serf (World History Encyclopedia)](https://www.worldhistory.org/Serf/), [The manor system (Lumen Learning)](https://courses.lumenlearning.com/suny-hccc-worldcivilization/chapter/the-manor-system/),
+[Serfdom in England (Cambridge Group for the History of Population)](https://www.campop.geog.cam.ac.uk/).
+
+---
+
+## 2. What the game has today (audit)
+
+| Area | Where | What it does | What is missing for a feudal game |
+|---|---|---|---|
+| Relations | `World::relations` (lib.rs), `rel_add`, `relation` | one number -100..100 per other village; drifts to 0 (positive every 3 days, negative every 2) | no reasons, no memory of who did what, no reputation that others see |
+| Treaties | `Treaty {tag, kind, until}`: trade pact, non-aggression, alliance (max 120 days) | prices, no battles, guests (docs/ALLIES.md) | all are between equals; nothing hierarchical; no obligations or breach |
+| Envoy | `envoy`: 20 coins, +8, once per 3 days | buys opinion | the only lever is money |
+| Marriage | `marriage`: 150 coins, relation >= 30, floor 20 while it holds | a permanent floor | no dowry, no kin duties, no consent, war just ends it |
+| War | `declare_war`: relation -80, all treaties and marriage end | nothing else | no defiance, no casus belli, no cost to honour, no reaction from third parties |
+| Journeys | `Journey` (envoy, marriage, war, treaties travel by road) | diplomacy takes time and can be seen on the road | good base for new journey kinds |
+| Titles | realm.rs: Lord, Baron, Count, Duke at renown 150/350/700, one charter each | automatic from renown | nobody grants them; no vassals; titles do not mean holding land from anyone |
+| Decrees | realm.rs: taxes, rations, long hours, muster | happiness trade-offs | villagers are one pool: no free/unfree, no custom, no court |
+| Courthouse | `COURTHOUSE` building | exists | could become the manor court |
+| Events | `choice` (plague, preacher, noble's visit with feast, winter, focus) | timed decisions | a base for the lord's summons, aids and the royal progress |
+| Wild places | wilds.rs: camps, lairs, abbeys with tithe and goodwill, mineshafts held by garrisons | a living map | no fiefs: no land outside the village that is *held* |
+| PvE villages | ai.rs: two computer villages using the same `World` calls | grow, trade, raid | a natural first "liege" and "vassal" to test with |
+
+**The hard constraint.** A village's world changes only through commands its own owner signed (docs/MULTIPLAYER.md, docs/ALLIES.md). Every bond between two players must therefore
+be **two records, one in each world**, set by each side's own signed command: an offer travels as a journey, the other side accepts with its own command, and each world keeps its half.
+Nothing in one village may reach into another's stock or soldiers. Everything below is designed that way.
+
+---
+
+## 3. The design
+
+### 3.1 Principles
+
+1. **Personal bonds, kept in both worlds.** Homage, marriage and kinship are records `Bond {tag, kind, since, terms}` in each world. Each side can only change its own half; a mismatch
+   (one side thinks the bond stands, the other broke it) is settled by the journey that tells the other side, just like a declaration of war today.
+2. **Obligations are tracked, not enforced by force.** The game counts what each side owes and did (soldier-days served, aid paid, summons answered, protection given). Breaking them is
+   possible and visible. The punishment is social: honour, opinion of everyone, and a lawful reason (casus belli) for the wronged side.
+3. **Honour is public.** Every village has an **honour** score that all others can see (it travels in the hello and in the village list). Keeping oaths raises it slowly; breaking them
+   drops it sharply. Low honour makes every agreement harder.
+4. **The village below the lord matters.** Villeins, free tenants and custom give the lord real choices with real resistance, and they connect to the existing happiness, plague and
+   workforce rules.
+5. **Computer villages and an abstract Crown play the same rules**, so a single player gets the whole system.
+
+### 3.2 Opinion with reasons (replaces the bare number)
+
+`relations: Vec<(tag, i32)>` becomes a list of **opinion modifiers** per village: `Opinion {tag, reason: u8, value: i16, until: u64}` (until 0 = permanent while the cause lasts).
+The relation is the sum, clamped -100..100. Reasons (first set):
+
+| Reason | Value | Lasts |
+|---|---|---|
+| Gift / envoy | +8 each (as today), stacking to +30 | fades 1 per 3 days |
+| Married into our house | +25 | while the marriage holds |
+| Kin (married to someone we are married to) | +10 | while it holds |
+| Our liege / our vassal | +15 | while the bond holds |
+| Kept an oath to us (answered a summons, paid an aid, defended us) | +5 to +15 | 30 days |
+| Broke an oath to us | -30 | 90 days |
+| Attacked us / attacked our vassal or kin | -40 / -20 | 60 days |
+| Defied us properly (diffidatio) | -20 | 60 days |
+| Made war without defiance | -50, and -15 with everyone who hears of it | 120 days |
+| Neighbours (borders close) | -5 | while close |
+| Shared enemy (both at war with the same village) | +10 | while it lasts |
+| Rival claim (both claim the same fief) | -20 | while it lasts |
+| Honour difference | (their honour - 50) / 5 | always |
+
+The village list and the diplomacy panel show the breakdown ("why do they feel this way?"). `relations_flat` keeps its layout (tag, value, marriage, treaty bits) and gains
+`opinion_flat(tag)` for the breakdown, so the client and the agent tools keep working.
+
+**Honour** (0..100, starts at 50) is a field of `World`: oath kept +2, aid paid on time +3, summons answered +3, defence of a vassal +5; oath broken -15, war without defiance -25,
+felony -30. It recovers 1 per 10 days towards 50 from below. It is hashed, in the snapshot, and sent in the hello so others see it.
+
+### 3.3 Ranks and the ladder
+
+Today titles come from renown alone. They become **held from someone**:
+
+* **Knight** (new, below Lord): the rank of every new village and of the knights a lord enfeoffs (3.7).
+* **Lord / Baron / Count / Duke** as today, but a title above Lord is now **granted by your liege** (the Crown, or a player liege) when you have the renown for it *and* the liege's
+  opinion is at least +20. Granting is the liege's choice (`grant_title`), which costs him nothing and gives +20 opinion. Renown keeps its thresholds (150/350/700); reaching one only
+  makes you **eligible**. Titles once granted are kept unless forfeited (3.5).
+* **King**: no player starts as one. The **Crown** (3.4) is the king. A Duke with at least three vassals, two of them Counts or higher, may **claim the crown**: a long war against the
+  Crown's loyalists (late phase; optional).
+* A liege can only grant a title lower than his own. A vassal may hold more than one fief from different lords (simple homage), but has exactly **one liege**.
+
+Charters stay (one per title above Lord) but the liege grants them with the title.
+
+### 3.4 The Crown: an abstract liege for everyone
+
+Every village starts as a **tenant-in-chief of the Crown**: the Crown is a non-player power (tag `-1`) with its own opinion of each village. It is deterministic: its demands come
+from hashes of the seed and the day (like wilds.rs rolls), never from the village's random stream, so every peer agrees.
+
+What the Crown does:
+
+* **Summons to the host** about once a season from Baron upwards: "Send N soldiers for 40 days" (N by title: Baron 10, Count 20, Duke 40). Answer with a field army that marches off
+  the map edge (soldiers away for 40 days, paid by you, back with experience and a share of plunder), or pay **scutage** (2 coins a soldier-day), or refuse (opinion -30, honour -15).
+* **Aids**: once in a while the Crown asks for an aid (the king's ransom, the prince's knighting, the princess's wedding) of a fixed sum by title. Pay (honour +3, opinion +10) or refuse.
+* **The royal progress**: the king's visit (Bergfried has the same event). A decision with a cost in grain, meat and coin to lodge the court; a good feast (with a plaza, keep, stores)
+  gives opinion +20 and renown; a poor one -10. Turning the king away is a felony risk.
+* **Justice**: two vassals of the Crown at war without defiance may be summoned to the royal court; the one who refuses to stop loses Crown opinion.
+* **Grants**: titles and charters (3.3), and **licence to crenellate**: stone walls above tier 1, the keep and towers of the top tier need the licence (Crown opinion >= 0 or a
+  one-time fee). This is a light rule; a lord who builds without licence gets a "Crown suspicion" modifier, not a block. *(Optional: may be left out if it feels like a chore.)*
+* **Protection**: a Crown vassal who is attacked by a non-vassal may ask the Crown for help: a small royal company (like guests, docs/ALLIES.md stage 1, but spawned by the rules)
+  if Crown opinion is high.
+
+The Crown's demands are the existing `choice` machinery (new choice kinds `CH_SUMMONS`, `CH_AID`, `CH_PROGRESS`), so the UI and the steward already know how to show and auto-answer them.
+
+### 3.5 Homage between players (and computer villages)
+
+A village can become the **vassal of another village** instead of holding directly from the Crown.
+
+**Making the bond** (each step a signed command of the side that acts; the offer travels as a journey):
+
+1. `journey_start(JK_HOMAGE, liege_tag, terms)`: the would-be vassal sends a procession. Terms: service days per year (default 40), soldiers per summons, castle-guard yes/no, and
+   whether it is **liege homage** (only possible if the vassal leaves the Crown or its current liege: that is a break, see below) or **simple homage**.
+2. On arrival the liege's page shows the offer; the liege accepts with `homage_accept {tag, terms}` (its own world records `Bond {tag, VASSAL, terms}`), or refuses.
+3. The acceptance travels back (journey `JK_HOMAGE_ACK`); the vassal's world records `Bond {liege, LIEGE, terms}`. Both now see each other as liege/vassal. A lord may also
+   **invite** a village to do homage (the same thing started from the other side).
+
+**What the vassal owes** (counted in the vassal's own world, reported to the liege through the existing message channel and checked by the liege's world when the soldiers arrive):
+
+* **Service**: when the liege sends a **summons** (`summon {tag, soldiers, days}`; a message, plus a journey so it takes time), the vassal answers by sending an army as **guests**
+  (the machinery of docs/ALLIES.md stage 1, which already moves soldiers into another world through two signed commands). The days served are counted by the host (the liege) per
+  vassal per year. Up to the agreed days it is service; beyond that the liege must pay wages or release them.
+* **Castle-guard**: soldiers stationed as guests in the liege's towers for the agreed time.
+* **Scutage** instead of service: a caravan of coin (the caravan machinery, kind gold).
+* **Aids** on the three occasions (when the liege is raided and loses a battle: "ransom"; when he gains a title: "knighting"; when he makes a marriage: "dowry").
+* **Relief** when the vassal's title rises (a share of a day's tax).
+* **Consent to marry**: a vassal's marriage with a third village needs the liege's consent (a message the liege answers); marrying without consent is a slight (-20 opinion), not a
+  break.
+
+**What the liege owes:**
+
+* **Protection**: when a vassal is attacked and asks (`ask {kind: 1}`, which exists), the liege is expected to send soldiers or come in person within N days. Ignoring the call is a
+  **failure of lordship**: honour -10, and the vassal gains the right to defy without dishonour.
+* **Justice**: two of his vassals at war: the liege can **arbitrate** (`arbitrate {a, b, ruling}`; both receive it). A vassal who ignores a ruling commits a slight, then a felony.
+* **Maintenance**: the liege pays the wages of service beyond the agreed days, and a vassal that has served well can be rewarded with land (a fief, 3.7) or a title.
+* **No unjust demands**: summoning more than the agreed days, or aids outside the three occasions, costs the liege honour and gives the vassal grounds to refuse.
+
+**What the bond gives** (so it is worth it):
+
+* The vassal: protection, the liege's better title opens charters, trade at alliance prices with the liege and all his other vassals, the **liege's peace** (two vassals of the same
+  liege cannot start a battle with each other without defiance, as with non-aggression today).
+* The liege: soldiers without wages for the agreed days, scutage income, renown (+10 per vassal, more per titled vassal), a voice that third parties respect (his vassals' attackers
+  get -20 opinion with him).
+
+**Breaking the bond:**
+
+* **Defiance** (`defy {tag}`, a journey `JK_DEFY`): the formal renunciation. It ends the bond in both worlds when it arrives, and war may follow after `DEFY_DAYS` (3) days. It costs
+  honour only if the other side had done no wrong (-10); after a failure of lordship or an unjust demand it costs nothing.
+* **Felony**: a vassal who attacks his liege without defiance, refuses three summons in a year, or ignores arbitration commits felony. The liege may then **declare forfeiture**:
+  the vassal's title is revoked in the liege's eyes (the vassal's world drops one title when the journey arrives, unless the vassal has meanwhile defied: a race the history
+  decides), and every other vassal of that liege gains a -20 modifier towards the felon. Forfeiture gives the liege a **lawful war** (no honour cost, no third-party anger).
+* **Escheat**: a vassal village that is abandoned (its player gone for good, or a computer village destroyed) returns to its liege: the liege gains its renown share and its fief.
+
+**Rear-vassals.** A vassal may have vassals of his own. "The vassal of my vassal is not my vassal": a rear-vassal owes nothing to the top liege, and in a war between liege and
+vassal the rear-vassal follows his own lord. Under **liege homage** (France after the 12th century, England by law) the top liege's claim comes first; this is a game option per
+world ("Liege homage to the Crown comes first": on by default).
+
+### 3.6 Marriage, kin and the household
+
+* **Marriage** stays a journey, but becomes an agreement with terms: a **dowry** (goods sent as a caravan by the bride's side), the liege's **consent** if either side is a vassal,
+  and it creates **kinship**: the two villages, and anyone married to either, are kin.
+* **Kin** cannot attack each other without defiance (as with the liege's peace), defend each other when asked (expected, honour +5 if done), and their opinion floor is 20 (the
+  present marriage floor).
+* **Hostages and wards**: a peace after a war can include a **hostage** (a hero or a few soldiers kept as guests in the victor's village for the peace's length). Breaking the
+  peace while a hostage is held kills the hostage (honour -20). This gives peace treaties teeth.
+* **The household**: the hero becomes the lord's **heir**; the lord's household (steward, marshal, chaplain, reeve) are the existing roles (the steward, the reeve who proposes
+  focus) given names in the UI. No dynasty simulation: villages do not die of old age.
+
+### 3.7 Fiefs on the map: land that is held
+
+Today the land outside the village is only camps, lairs, abbeys and mineshafts. Add **manors** (Bergfried's regions with a Manor House or a Tower House are the same idea):
+
+* An outlying **manor site** is a neutral place (terrain::neutrals gains kind 6) with a field area. A lord claims it by clearing the camp near it and building a **manor house**
+  (economy: grain or wool income per day, needs workers on loan) or a **tower house** (defence: a garrison that watches the wilds, as a watchtower does now, and stops camps
+  coming back within its reach).
+* A lord can **enfeoff a knight** with a manor (`enfeoff {site}`): the manor stops paying income and instead gives a **knight's service**: a mounted knight and 4 men-at-arms who
+  join every summons and defend the manor for free. That is the core trade-off of feudalism in one choice: coin now, or soldiers owed.
+* Fiefs can be **granted to vassals** (players): a lord gives a manor site to a vassal (`grant_fief`), who then holds it from him. Taking it back without felony is unjust
+  (honour -15).
+* Manors can be **raided and taken** by other lords; holding one is a **claim** (casus belli) for its former holder.
+
+### 3.8 The manor: free tenants and villeins
+
+Villagers today are one pool with one happiness. Split the workforce into **free tenants** and **villeins** (a share, not individuals; `villein_pct`, starts at 70%).
+
+* **Week-work**: villeins work the demesne (the lord's farms and workshops) without wages; the share of farms that are **demesne** is a decree (`demesne_pct`). Demesne output goes to the
+  lord's stores; tenant farms feed the villagers and pay **rent** in coin (more tax, less grain in the stores).
+* **Boon-work** at harvest: a decree "call the boon-work" doubles harvest speed for three days and costs happiness among villeins.
+* **Dues**: merchet (a coin when a villager marries: births give a little gold), heriot (a death gives a little gold or a beast), **mill and oven fees** (a bakery and a mill earn a toll).
+  Each due is a decree you may levy or waive.
+* **Custom**: the dues and services in force on day 10 become the **custom of the manor**. Raising any above custom costs extra happiness per step (on top of today's decree costs),
+  and each raise is remembered as a grievance that only fades slowly. Lowering them is free and remembered as a good lord.
+* **The manor court** (the Courthouse): holds court every week, fines income (a little gold a villager), settles grievances (each court day removes one grievance), and is where
+  **manumission** happens (free a share of villeins for coin each; free tenants are 10% more productive and pay rent instead of service).
+* **Flight**: villeins run away when happiness is low (today's "one leaves a day" becomes villeins first) to a **chartered town** (a village with the market charter) nearby: that
+  village gains them as newcomers. A lord can demand their return (a journey; the town's lord decides).
+* **After the plague** (plague.rs): labour becomes scarce. For a season after a plague, villeins ask for **commutation** (service to rent) and free tenants for higher wages. A choice:
+  grant (happiness up, demesne output down), or impose a **Statute of Labourers** (wages capped, grievances up). Grievances above a threshold plus high taxes and a plague start a
+  **peasants' revolt** event: a band of rebels (a raid from inside, tag 0, weak soldiers) that wants its demands met; meeting them ends it without blood.
+
+This ties the manor straight into rules that already exist (happiness, decrees, plague, Courthouse, bakery, pace of workplaces) and makes the lord's position in the realm and in the
+village the same question: how much can you take before people resist?
+
+### 3.9 The Church
+
+* The **tithe** to an abbey exists. Add a **bishop**: an abstract power like the Crown (tag `-2`) whose opinion rises with the tithe, chapels and piety charter.
+* **Truce of God** (option): no battle may be *started* by a village on its world's Sunday (every seventh day) without the bishop's opinion falling (-20) and honour -5.
+* **Excommunication**: a village that makes war without defiance on kin or on a vassal of the bishop can be excommunicated (bishop opinion below -60): its chapels give no
+  happiness, and other villages' opinion of it drops -15 while it lasts. Penance (a large gift) lifts it.
+
+### 3.10 The computer villages
+
+ai.rs already plays diplomacy through the same calls. Add:
+
+* An AI that is weaker than a neighbour by a margin **offers homage** to it (one of the PvE villages becomes the player's vassal if the player is strong, or the player's liege if not).
+* AI vassals answer summons if their honour and opinion are high, ask for protection when raided, and **defy** when their liege fails them.
+* AI lieges summon, grant titles and arbitrate with simple fixed rules.
+
+### 3.11 UI (web/src/main.ts and ui/)
+
+* **The realm view**: a tree of bonds: the Crown at the top, its tenants-in-chief, their vassals, with titles, honour and the state of each bond (obligations met, owed, broken).
+* **Village card**: opinion with reasons (3.2), honour, the bond and its terms, kin, what is owed each way, and the actions that are possible now (homage, invite, summon, demand aid,
+  arbitrate, defy, forfeit), each with a short line saying what it will cost in honour and opinion **before** you do it.
+* **Obligations bar**: under the clock, a small strip with what you owe (a summons due in 3 days, an aid asked) and what you are owed.
+* **The manor panel** in the realm/decrees window: villeins and free tenants, the demesne share, dues in force against custom, grievances, the court's next day.
+* **Agent tools** (agent.ts): `realm`, `homage`, `summon`, `defy`, `arbitrate`, `enfeoff`, `manor` mirror the commands so the agent tests can drive it.
+
+### 3.12 Determinism, saves and the network
+
+* New state in `World`: `bonds`, `opinions`, `honour`, `crown` (Crown opinion, next summons day, pending demand), `manor` (villein share, demesne share, dues, custom, grievances),
+  `fiefs`. All of it hashed (`state_hash`), in the snapshot (new snapshot layout), and validated on load like `Realm::valid`.
+* Every new command is checked field by field in web/src/net/validate.ts and fuzzed by `hostile_input` (numbers from a peer are checked before they are used).
+* Crown and bishop rolls are hashes of (seed, village, day), never draws from the village's random stream, so old histories replay the same until the rules revision changes.
+* Each phase bumps `RULES_REVISION`; the phases that add commands bump `SYNC_PROTOCOL` (older builds are asked to reload, as docs/MULTIPLAYER.md describes).
+* Old saves: relations convert to one "old feelings" modifier with the old value (fades as today); every titled village becomes a Crown tenant-in-chief with its title granted; the
+  manor starts at today's behaviour (custom = no dues, all farms tenant farms) so nothing changes until the lord chooses to.
+
+---
+
+## 4. Order of work
+
+Each phase is playable on its own and ends with tests (core unit tests in a new `feudal_tests.rs`, replay sync, `npm test`, `test:demo`).
+
+| Phase | What | Why first | Size |
+|---|---|---|---|
+| **1. Opinion and honour** | 3.2: modifiers with reasons, honour, the breakdown in the UI; defiance (`JK_DEFY`) before war, "war without defiance" penalty; third parties react | Everything else writes into opinion and honour | M |
+| **2. The Crown** | 3.3–3.4: titles granted by the Crown, summons with service or scutage, aids, the royal progress, Crown opinion; new choice kinds | Gives a single player the whole loop of obligation | M |
+| **3. The manor** | 3.8: villeins and free tenants, demesne, dues, custom, grievances, manor court, flight, post-plague commutation, peasants' revolt | Deepens the city builder; independent of multiplayer | L |
+| **4. Homage between villages** | 3.5: bonds in both worlds, summons as guests, scutage caravans, aids, protection, arbitration, felony and forfeiture; AI vassals and lieges (3.10) | Needs phases 1–2; builds on docs/ALLIES.md stage 1 | L |
+| **5. Fiefs and knights** | 3.7: manor sites, manor house / tower house, enfeoffing knights, granting fiefs | Bergfried-style region play; needs phase 4 for grants to players | M |
+| **6. Marriage, kin, hostages** | 3.6 | Rounds out the web of bonds | S |
+| **7. The Church** | 3.9 | Optional flavour with teeth | S |
+| **8. Claiming the crown** | 3.3 King | End game for a big multiplayer world | M |
+
+### Balance targets
+
+* A Baron who answers every Crown summons with soldiers should lose about as much as one week's wages a season; scutage should cost a bit more than serving, so serving is the
+  thrifty choice and scutage the convenient one.
+* A knight's fee (enfeoffed manor) should be worth about 70% of the manor's income in soldiers' wages saved, so coin stays tempting.
+* Raising dues one step above custom should gain more than it costs in the short run and lose in the long run (grievances, flight).
+* Breaking an oath must never be the efficient play by default: the honour loss should cost more in prices and offers over 30 days than the oath saved.
+
+---
+
+## 5. Bergfried: castle building and terrain, what is relevant
+
+*Bergfried* is a medieval castle builder by solo developer Jonas Quidsinski (Quid Pro Games), announced on 7 June 2026. What is known from its Steam page, press release, devlogs and
+player discussion:
+
+* **Organic building on an irregular grid** that follows the terrain (hills, cliffs, ridges), with the option of geometric layouts.
+* **The keep is the heart** of the castle (an earlier version made the palas, then holding the bailey, the win condition).
+* **Towers, gatehouses, troops on the ramparts**; enemies set up **siege camps**.
+* **Regions** on the map, each developed with a **Manor House** (economy) or a **Tower House** (defence); a devlog on painting the map.
+* **Group-based combat** "like Total War, on a smaller scale", with a **tactical pause**; archers, crossbowmen, spearmen, men-at-arms, knights.
+* **Events**: market day, tournaments, the **king's visit**.
+* A **free building** mode.
+* Players asked for less **terrain flattening** and noticed **long retaining walls** on hills and cliffs.
+
+Sources: [Bergfried on Steam](https://store.steampowered.com/app/3247960/Bergfried/), [press release (gamespress)](https://www.gamespress.com/), the Steam devlog
+"Combat Groups and Painting the Map", [Crosspad Gaming preview](https://crosspadgaming.com/), Steam community discussions. Castle terms:
+[Bergfried (Wikipedia)](https://Www.Wikipedia.org/wiki/Bergfried), [Shield wall (castle) (Wikipedia)](https://en.Wikipedia.com/wiki/Shield_wall_(castle)),
+[Zwinger (Wikipedia)](https://Www.wikipedia.org/wiki/Zwinger), [Marksburg model (deutsche-burgen.org)](https://deutsche-burgen.org/modelle/marksburg/marksburg_bau_en.htm),
+[Hohennagold Castle (neck ditch)](https://vectree.io/c/hohennagold-castle), [Keep (Wikipedia)](https://www.Wikipedia.org/wiki/Keep).
+
+### 5.1 What we already have (no need to copy)
+
+Walls with ramparts and wall walks that give range, towers with crossbows and guns, gates, drawbridges, moats that fill with water, the walled Castle compound with barbican and inner
+gate, siege towers, ladders and sapping, companies that fight as blocks (our "combat groups"), crossbowmen and knights, level-ground and raise/lower tools, painting the ground,
+the noble's visit with a feast. Bergfried has nothing on economy, trade, multiplayer or diplomacy at our depth.
+
+### 5.2 Upgrades worth taking (best value first)
+
+1. **High ground matters in battle.** Today only the wall walk gives height (battle.rs: `elev`, `WALL_HEIGHT_RANGE`); the natural ground does not. Add: archers and crossbowmen
+   shooting downhill reach further (+range per unit of height difference, capped), soldiers fighting uphill deal less damage, and marching uphill is slower (the march already reads
+   height for roads; members and battle movement do not). This makes a castle on a hill worth building, which is the whole point of a *Höhenburg*. Deterministic, cheap: one
+   `height_at` per shooter per target choice. **Phase A.**
+2. **Walls that follow the slope instead of flattening it.** Bergfried's players complained about flattening and long retaining walls. Our walls stand on pieces that are joined into
+   runs (wallnet.rs); let a run **step** with the ground (each segment keeps its own base height, the wall walk steps up or down; soldiers on the walk follow the steps) instead of
+   asking the player to level the hill first. Placement already rejects steep ground (`max_slope`, lib.rs); relax it for walls with stepping. **Phase A.**
+3. **The keep as the last refuge and the win condition of a siege.** We have a `KEEP` building. Make it the **Bergfried**: when the outer walls fall, defenders fall back to the
+   keep; the raid is only won when the keep is taken (or the time runs out). Today a raid ends when the field is won. Gives the inner castle meaning and ties into the feudal plan
+   (holding the keep = holding the fief). **Phase B.**
+4. **Shield wall (Schildmauer).** A wall option: thicker, taller, much more hit points, only on the side facing the main approach (the side of the castle where the ground is level
+   or higher). Natural for spur castles on a ridge. A new tier/option of WALL, not a new building. **Phase B.**
+5. **Neck ditch (Halsgraben) and dry ditches.** A moat piece that is **not filled** with water (a dry ditch) cut across a ridge: stops siege towers and rams like a moat, but can be
+   crossed by infantry slowly and gives the defenders on the wall above a height bonus (item 1). We already have LOWER and MOAT; a dry-ditch option on MOAT is small. **Phase B.**
+6. **Zwinger (outer ward).** A lower outer wall in front of the main curtain, with the space between as a killing ground. We already allow two wall rings; make it a recognised
+   pattern: towers and walls in the inner ring get +range over an outer ring within N units (they shoot over it), and attackers between the two rings take a morale penalty.
+   On a hillside the Zwinger wall doubles as a retaining wall (the stepping from item 2 makes this visible). **Phase B.**
+7. **Gatehouse with flanking towers.** A gate that snaps two towers on its sides (already on our ROADMAP "Wall editor improvements"). The towers protect the gate (attackers at the
+   gate are shot from both sides). **Phase B.**
+8. **Regions with a Manor House or a Tower House.** Exactly the fiefs in 3.7: take it as phase 5 of the feudal plan.
+9. **Tournaments and market day.** Events that fit the feudal plan: a **tournament** (a decision; costs coin, gives renown, knights gain experience, vassals' opinion rises if they are
+   invited, a chance for the hero to be wounded) and a **market day** (a weekly decree: the market sells at better prices and draws newcomers, villeins lose a work day). **Phase C.**
+10. **Tactical pause.** We have pause for the whole game but not a battle-only "pause and give orders" with companies; worth checking how the single player battle UI handles it now.
+    For multiplayer it cannot stop the world; a slow-motion order mode for single player only. **Phase C, single player only.**
+11. **Enemy siege camps.** Our raids form up and attack. A raid that **camps** before the walls (tents, a camp you can sally out to burn, and a siege that waits for engines) fits big
+    raids and the Warlord. **Phase C.**
+
+### 5.3 What not to take
+
+* A free-building "decorative" mode separate from the game: our dev panel's level tool and the test hall cover it.
+* Removing the economy for a pure castle sandbox: our strength is the whole village.
+
+---
+
+## 6. Open questions for the owner
+
+1. Should the Crown be a hard power (it can punish with an army) or soft (only opinion, honour, grants)? The plan assumes soft, with a royal company as protection only.
+2. Licence to crenellate: in or out? It is historically nice but may feel like a chore.
+3. Villeins as a share (simple) or as named villagers with a status (richer, more work in the villager view)? The plan assumes a share.
+4. Claiming the crown (phase 8): wanted at all?

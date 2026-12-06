@@ -1497,11 +1497,16 @@ function drawMarchPreview(request: MarchPreviewRequest, plan: Float32Array) {
   ui.hint(bits.join(' · '), !!shortage);
 }
 
+/** When each army last slowed to keep with its riders or engines (its status says so for a moment after, so it does not flicker as the pace evens out). */
+const pacedAt = new Map<number, number>();
 function updateDets() {
-  const f = lv.world.det_flat(), list: { id: number; units: number[]; text: string; selected: boolean; leftWp: number }[] = [];
-  for (let o = 0; o < f.length; o += 17) {
+  const f = lv.world.det_flat(), pace = lv.world.det_pace_flat(), list: { id: number; units: number[]; text: string; selected: boolean; leftWp: number }[] = [];
+  for (let o = 0, i = 0; o < f.length; o += 17, i++) {
     const st = f[o + 8], regroup = st === 1 && f[o + 10] === 0;   // the soldiers are there, their riders and engines (who march apart) still on the way
-    const state = regroup ? 'Waiting for its riders and engines' : STATE_TEXT[st] + (st === 3 || st === 2 ? ` (${Math.round(f[o + 11] * 100)}%)` : '');
+    const engines = f[o + 7] + f[o + 16] > 0;
+    const state = regroup ? 'Waiting for its riders and engines'
+      : (pace[i] ? (pacedAt.set(f[o], performance.now()), true) : performance.now() - (pacedAt.get(f[o]) ?? -1e9) < 3000) && (st === 1 || st === 7) ? `${STATE_TEXT[st]} at the pace of its ${engines ? 'siege engines' : 'riders'}`
+      : STATE_TEXT[st] + (st === 3 || st === 2 ? ` (${Math.round(f[o + 11] * 100)}%)` : '');
     list.push({ id: f[o], units: [f[o + 3], f[o + 4], f[o + 5], f[o + 6], f[o + 7], f[o + 16]], text: state, selected: multiDets.includes(f[o]), leftWp: f[o + 10] });
   }
   ui.setDets(list);

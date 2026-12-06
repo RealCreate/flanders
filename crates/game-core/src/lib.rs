@@ -3401,6 +3401,13 @@ impl World {
         });
         back.to_vec()
     }
+    /// For each field army, in the order of `det_flat`: 1 while its foot soldiers slow down to keep with riders or engines behind them (see `march::pace_caps`), else 0.
+    pub fn det_pace_flat(&self) -> Vec<u8> {
+        self.dets.iter().map(|d| {
+            let travelling = matches!(d.state, march::S_MARCH | march::S_HOME | march::S_FELL);
+            (travelling && Self::pace_caps(d, &Self::head_units(d)).0.is_some()) as u8
+        }).collect()
+    }
     /// Which allied village each field army belongs to, in the order of `det_flat` (0: ours).
     pub fn det_ally_flat(&self) -> Vec<i32> { self.dets.iter().map(|d| d.ally).collect() }
     /// [id, x, y, spear, archer, sword, knight, catapult, state, legMode, legsLeft, workProgress, atkX, atkY, heading, speed] (stride 17, the last is the number of rams)
@@ -5678,9 +5685,10 @@ mod toll_tests {
 #[cfg(test)]
 mod own_pace_tests {
     use super::*;
-    /// Foot soldiers, knights and catapults sent together each go at their own pace along their own route; the army has arrived when the slowest has.
+    /// Foot soldiers, knights and catapults sent together march as parts of their own along their own routes, but keep together (the knights do not ride off, the soldiers
+    /// do not leave the engines behind: see `march::pace_caps`); the army has arrived when the slowest has.
     #[test]
-    fn riders_and_engines_march_apart_at_their_own_pace() {
+    fn riders_and_engines_march_apart_but_keep_together() {
         let units = [12u32, 0, 0, 4, 2, 1]; let mut w = World::new(1337, 0, 0); w.stock = [3000; N_RES]; w.army = units;
         let id = w.det_form(&units); assert!(id > 0);
         assert_eq!(w.det_march(id, 160.0, 0.0, true, 160.0, 0.0), 0);
@@ -5698,10 +5706,11 @@ mod own_pace_tests {
         }
         eprintln!("arrived: knights {cav_t}s, foot {foot_t}s, catapults {eng_t}s, army {done_t}s, widest gap {max_gap:.0}");
         assert!(cav_t > 0 && foot_t > 0 && eng_t > 0 && done_t > 0, "all three groups arrive");
-        assert!(cav_t < foot_t, "knights ride faster than the foot: {cav_t} vs {foot_t}");
-        assert!(foot_t < eng_t, "catapults are slower than the foot: {foot_t} vs {eng_t}");
+        assert!(cav_t <= foot_t + 5, "the knights come in with the foot, not after them: {cav_t} vs {foot_t}");
+        assert!(foot_t <= eng_t, "the catapults come last: {foot_t} vs {eng_t}");
+        assert!(eng_t - cav_t < 30, "but not long after: knights {cav_t}, catapults {eng_t}");
         assert!(done_t >= eng_t, "the army has arrived only when the slowest group has");
-        assert!(max_gap > 30.0, "they really spread out on the way");
+        assert!(max_gap > 3.0 && max_gap < 45.0, "they march apart, but close: {max_gap}");
         assert_eq!(w.det_flat()[3] as u32 + w.det_flat()[6] as u32 + w.det_flat()[7] as u32 + w.det_flat()[16] as u32, 12 + 4 + 2 + 1, "nobody is lost");
         assert!(w.det_groups_flat().is_empty(), "once there the groups are one army again");
     }

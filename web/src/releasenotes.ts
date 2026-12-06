@@ -29,7 +29,7 @@ export const RELEASES: Release[] = [
       'Worn paths: where your villagers walk most, the grass wears to trodden earth, and grows back when left alone.',
     ],
     changed: [
-      'A mixed army marches as one: its knights ride beside the column instead of galloping off and waiting alone at the end of the march, and the soldiers keep their siege engines close instead of leaving them far behind. The army goes at the pace of its slowest part. Anyone held up (engines waiting for the soldiers to fell a way through the forest, soldiers building a bridge) is not waited for.',
+      'A mixed army marches as one, and smoothly: its knights ease into place beside the column instead of galloping off and waiting alone at the end of the march, and the soldiers keep their siege engines close instead of leaving them far behind. The army goes at the pace of its slowest part, and its status says so ("Marching at the pace of its siege engines"). Anyone held up (engines waiting for the soldiers to fell a way through the forest, soldiers building a bridge) is not waited for.',
       'Merge an army with one that is further off: it marches over and the two become one when it gets there. With several armies selected, Merge on their card makes one army of them all.',
       'The battle panel is smaller and plainer: one headline with the head count of each side and the clock, one line of what is going on, and one row of orders. With companies selected their own orders take the row; how-to hints moved into the tooltips. The bribe is one button (its tooltip says why it is greyed), and Greed shows only once there is some.',
       'Crossbowmen pick out the most heavily armoured raider in reach (a warlord first, then knights) instead of whoever stands nearest, and shoot as far as the wall height lets them. Their reach shows as its own ring on a wall piece.',
@@ -57,6 +57,9 @@ export const RELEASES: Release[] = [
       'Lit windows glow candle-orange at night, with a soft halo when Glow is on.',
     ],
     fixed: [
+      'An army crossing a river by boat was lifted off its boats onto the nearest bank every few seconds, as if it were stuck, and set off again: it now crosses in one go.',
+      'Ordering an army with siege engines to some places near a river could freeze the game for many seconds while it worked out the way. The search no longer combs the whole map for a long way round it would not take: such orders now take a fraction of a second.',
+      'Knights and siege engines that could not take the army\'s way across a river no longer ride a long way round on their own: they keep to the army\'s way and cross with it.',
       'Two armies sent to the same place, or formed one after the other at the barracks, no longer camp on top of each other: the second leaves the first one\'s places free and camps beside it. Their name plates stack instead of one hiding the other, so both can be clicked.',
       'A halted army no longer leaves its knights and siege engines strewn along the road: they come to where the soldiers stopped and the army makes camp there together.',
       'Splitting or merging an army on the march no longer makes its knights or engines jump to the soldiers: each part stays where it is, and the new army goes on from there to where the old one was going. A merged army\'s riders and engines ride over to it.',

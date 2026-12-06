@@ -665,12 +665,15 @@ impl World {
         }
         // The way over existing bridges and decks only, unless bridging or ferrying is much shorter and the village can pay for it. (The dry way used to win whenever
         // there was one: on a map of rivers and lakes that sent armies seven to fifteen times the distance round, and they seemed lost or stuck.)
-        let dry = self.route_with_water(units, sx, sy, tx, ty, WaterTravel::ExistingDecks);
+        // (The way with crossings is found first: when the village can pay for it, a dry way is only wanted if it is at most `DRY_DETOUR` times as long, so the search for one
+        // need not look further afield than such a way could go. Searching the whole map for a dry way round, to throw it away for being too long, took seconds.)
         let wet = self.route_with_water(units, sx, sy, tx, ty, WaterTravel::Build);
+        let bound = match &wet { Ok(b) if self.can_pay_crossings(units, sx, sy, b) => Some(Self::route_length(sx, sy, b) * DRY_DETOUR + 150.0), _ => None };
+        let dry = self.route_with_water_within(units, sx, sy, tx, ty, WaterTravel::ExistingDecks, bound);
         match (dry, wet) {
             (Ok(d), Ok(b)) => {
-                let (dl, bl) = (Self::route_length(sx, sy, &d), Self::route_length(sx, sy, &b));
-                if dl <= bl * DRY_DETOUR + 150.0 || !self.can_pay_crossings(units, sx, sy, &b) { Ok(d) } else { Ok(b) }
+                let dl = Self::route_length(sx, sy, &d);
+                if bound.is_none_or(|l| dl <= l) { Ok(d) } else { Ok(b) }
             }
             (Ok(d), Err(_)) => Ok(d),
             (Err(_), b) => b,
@@ -713,28 +716,47 @@ impl World {
     }
 
     pub(crate) fn route_with_water(&self, units: &[u32; NK], sx: f32, sy: f32, tx: f32, ty: f32, water: WaterTravel) -> Result<Vec<Wp>, i32> {
+        self.route_with_water_within(units, sx, sy, tx, ty, water, None)
+    }
+
+    /// The search windows tried in turn, each wider than the last. With `max_len`, a way no longer than that is all that is wanted: such a way strays at most half the length
+    /// it has to spare from the straight line, so no window need be wider than that (and a narrower one that finds nothing is not followed by the whole map).
+    fn route_margins(water: WaterTravel, sx: f32, sy: f32, tx: f32, ty: f32, max_len: Option<f32>) -> Vec<f32> {
+        let base: &[f32] = if water == WaterTravel::Dry { &[30.0, 90.0, 500.0] } else { &[45.0, 180.0, 2500.0] };
+        let Some(max_len) = max_len else { return base.to_vec() };
+        let need = ((max_len - (tx - sx).hypot(ty - sy)) * 0.5).max(0.0) + 2.0 * CELL;
+        let mut m: Vec<f32> = base.iter().copied().filter(|&m| m < need).collect();
+        m.push(need.max(base[0]).min(base[base.len() - 1]));   // (never narrower than the first window always was)
+        m
+    }
+
+    /// The way for `units` from (sx, sy) to (tx, ty) (see `route_with_water`); with `max_len`, only a way at most that long is looked for (Err(-2) when there is none).
+    pub(crate) fn route_with_water_within(&self, units: &[u32; NK], sx: f32, sy: f32, tx: f32, ty: f32, water: WaterTravel, max_len: Option<f32>) -> Result<Vec<Wp>, i32> {
         if !Self::infrastructure_in_bounds(sx, sy) || !Self::infrastructure_in_bounds(tx, ty) { return Err(-2); }
-        let margins = if water == WaterTravel::Dry { [30.0, 90.0, 500.0] } else { [45.0, 180.0, 2500.0] };
-        let mut last = Err(-2);
-        if units[4] + units[5] == 0 {
-            for m in margins { last = self.route_in_window(units, sx, sy, tx, ty, m, water, 0); if !matches!(last, Err(-2)) { break; } }
-            return last;
-        }
+        let search = |lvl: u8, max_len: Option<f32>| {
+            let mut last = Err(-2);
+            for m in Self::route_margins(water, sx, sy, tx, ty, max_len) { last = self.route_in_window(units, sx, sy, tx, ty, m, water, lvl); if !matches!(last, Err(-2)) { break; } }
+            last
+        };
+        if units[4] + units[5] == 0 { return search(0, max_len); }
         // A siege engine wants a road wide enough for it (level 3, then 2), but not at any price: the widest road whose way is at most `SIEGE_DETOUR` times the
         // shortest the engines can take is used. (Taking the widest road there was, however far round, sent whole armies on detours several times the distance:
-        // the soldiers walk the engines' route, and then stood at the goal for minutes waiting for them.)
-        let mut found: Vec<(Vec<Wp>, f32)> = vec![];
-        'levels: for &lvl in &[3u8, 2, 1] {
-            for m in margins {
-                match self.route_in_window(units, sx, sy, tx, ty, m, water, lvl) {
-                    Ok(p) => { let len = Self::route_length(sx, sy, &p); found.push((p, len)); break; }
-                    Err(-2) => { last = Err(-2); }
-                    Err(e) => { last = Err(e); if found.is_empty() { return last; } break 'levels; }   // (as before: a hard refusal ends the search)
-                }
+        // the soldiers walk the engines' route, and then stood at the goal for minutes waiting for them.) The shortest is found first, so the search for a wider road
+        // looks no further afield than a way within that bound could go: a wide road far round used to be searched for over the whole map, for seconds, and then dropped.
+        let narrow = match search(1, max_len) {
+            Ok(p) => p,
+            // no narrow way (or none the engines can take alone, through a forest only soldiers can cut): the widest road there is, as far afield as it takes
+            Err(e) => return search(3, max_len).or_else(|_| search(2, max_len)).map_err(|_| e),
+        };
+        let bound = Self::route_length(sx, sy, &narrow) * SIEGE_DETOUR + 60.0;
+        for lvl in [3u8, 2] {
+            match search(lvl, Some(max_len.map_or(bound, |l| l.min(bound)))) {
+                Ok(p) => if Self::route_length(sx, sy, &p) <= bound { return Ok(p); },
+                Err(-2) => {}
+                Err(e) => return Err(e),   // (as it always was: a hard refusal for the wider road, such as a forest the engines cannot cut alone, ends the search)
             }
         }
-        let Some(shortest) = found.iter().map(|f| f.1).reduce(f32::min) else { return last };
-        Ok(found.into_iter().find(|f| f.1 <= shortest * SIEGE_DETOUR + 60.0).map(|f| f.0).expect("the shortest is within its own bound"))
+        Ok(narrow)
     }
     pub(crate) fn route_length(sx: f32, sy: f32, p: &[Wp]) -> f32 { let mut prev = (sx, sy); p.iter().map(|w| { let l = (w.x - prev.0).hypot(w.y - prev.1); prev = (w.x, w.y); l }).sum() }
 
@@ -1183,8 +1205,11 @@ impl World {
         for (i, gu) in gus.into_iter().enumerate() {
             let old = d.grp.iter().find(|g| (g.units[3] > 0) == (gu[3] > 0));
             let (gx, gy) = old.map_or((x, y), |g| (g.x, g.y));
+            // a way of their own only if it needs no felling or crossing and is not much longer than the army's (riders sent the long way round a river, while the army
+            // crossed it, came in from somewhere else entirely); otherwise they keep to the army's way and wait for it where it fells or crosses
+            let army_len = Self::route_length(x, y, &path) + (gx - x).hypot(gy - y);
             let (route, tied) = match self.order_path(&gu, gx, gy, tx, ty, false, cached_only) {
-                Ok(q) if q.iter().all(|w| w.mode == 0) => (q, false),
+                Ok(q) if q.iter().all(|w| w.mode == 0) && Self::route_length(gx, gy, &q) <= army_len * 1.15 + 20.0 => (q, false),
                 Err(ROUTE_PENDING) => return Err(ROUTE_PENDING),
                 _ if (gx, gy) == (x, y) => (path.clone(), true),
                 _ => {
@@ -1353,8 +1378,9 @@ impl World {
             let mut remove = false;
             // An army (or some of its riders and engines) standing where nobody can stand, because a castle, a wall or a house was raised over it, can never walk out: every step it tries is blocked.
             // It is set down on the nearest free ground and finds its way again from there.
+            // (not soldiers on the water in a boat: they are where they should be)
             if d.state != S_FIGHT && (d.state == S_BLOCKED || self.tick % 4 == 0)
-                && (self.member_blocked_inner(d.x, d.y, 0) || d.grp.iter().any(|g| self.member_blocked_inner(g.x, g.y, 0))) {
+                && ((!Self::afloat(&d) && self.member_blocked_inner(d.x, d.y, 0)) || d.grp.iter().any(|g| !Self::grp_afloat(g) && self.member_blocked_inner(g.x, g.y, 0))) {
                 self.unstick(&ns, &mut d);
             }
             if matches!(d.state, S_IDLE | S_ARRIVED | S_FORMATION) && d.file.mustered()
@@ -1523,9 +1549,12 @@ impl World {
         let Some((r, rear_left, rear_speed, held_up)) = rear else { return (None, caps) };
         if held_up { return (None, caps); }
         let allow = PACE_LEASH + if r != 0 { MarchFile::lag(hu) } else { 0.0 };
+        // the hindmost part's pace, plus a share of the room left before the part is too far ahead: it eases into its place beside the column (and drops back to it when it has got
+        // too far ahead) instead of running on and stopping dead
         let cap = |l: f32| {
             let ahead = rear_left - l;
-            if ahead > allow + 8.0 { Some(0.0) } else if ahead > allow { Some(rear_speed * 0.85) } else if ahead > allow - 4.0 { Some(rear_speed) } else { None }
+            let c = (rear_speed + (allow - ahead) * 0.35).max(0.0);
+            (ahead > allow - 12.0).then_some(c)
         };
         let head_cap = if r != 0 { cap(head.0) } else { None };
         for (i, g) in d.grp.iter().enumerate() {
@@ -1544,13 +1573,18 @@ impl World {
         stamp
     }
 
+    /// The head of the army is out on the water in its boats (it stands on the water, and must).
+    fn afloat(d: &Det) -> bool { d.state == S_FERRY && d.phase == 1 }
+    /// A group crossing the water in the army's boats (on a ferry leg of its way).
+    fn grp_afloat(g: &Grp) -> bool { g.wi > 0 && g.wi < g.path.len() && g.path[g.wi].mode >= 2 }
+
     /// Set an army (and the groups of it that are stuck) down on the nearest free ground and give it a way again from there.
     fn unstick(&self, ns: &NavStatic, d: &mut Det) {
         let Some((x, y)) = self.free_spot(d.x, d.y) else { return };
-        let head_blocked = self.member_blocked_inner(d.x, d.y, 0);
+        let head_blocked = !Self::afloat(d) && self.member_blocked_inner(d.x, d.y, 0);
         if head_blocked { d.x = x; d.y = y; d.sx = x; d.sy = y; d.speed = 0.0; d.file = Default::default(); d.file.record(x, y, 0); }
         let (hx, hy) = (d.x, d.y);
-        for g in d.grp.iter_mut() { if self.member_blocked_inner(g.x, g.y, 0) { g.x = hx; g.y = hy; g.speed = 0.0; g.file = Default::default(); g.file.record(hx, hy, 0); } }
+        for g in d.grp.iter_mut() { if !Self::grp_afloat(g) && self.member_blocked_inner(g.x, g.y, 0) { g.x = hx; g.y = hy; g.speed = 0.0; g.file = Default::default(); g.file.record(hx, hy, 0); } }
         d.retry_at = 0; d.retry_n = 0; d.blocked_stamp = 0;
         if matches!(d.state, S_IDLE | S_ARRIVED | S_FORMATION) {
             d.file = self.arrival_formation(ns, (hx, hy), d.heading, &d.units, &[]);
