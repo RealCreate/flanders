@@ -340,3 +340,20 @@ fn the_dukes_claim_needs_two_counts_and_two_loyalist_victories() {
     assert_eq!(duke.loyalist_round(), 0);
     assert_eq!(duke.crown_war_flat()[8], 1);
 }
+
+#[test]
+fn a_robbed_scutage_cart_cannot_be_credited() {
+    let (mut lord, mut vassal) = (world(), world());
+    assert!(vassal.homage_send(1, 1, 680, 0.0));
+    deliver_feudal(&mut vassal, 2, &mut lord, 1);
+    assert!(lord.homage_send(2, 3, 680, 0.0));
+    deliver_feudal(&mut lord, 1, &mut vassal, 2);
+    assert!(lord.homage_send(2, 5, 5 + 64 * 5, 0.0));
+    deliver_feudal(&mut lord, 1, &mut vassal, 2);
+    assert!(vassal.homage_send(1, 6, 0, 0.0));
+    assert_eq!(&vassal.caravans_flat()[..3], &[i32::from(GD), 50, 1]);
+    let cart = vassal.caravans.remove(0);
+    vassal.payment_robbed(&cart);
+    vassal.tick += DAY;
+    assert!(vassal.homage_letters(1, 1).is_empty());
+}

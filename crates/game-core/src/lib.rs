@@ -2821,11 +2821,12 @@ impl World {
     fn caravan_step(&mut self) {
         let mut lost = vec![];
         for (i, c) in self.caravans.iter().enumerate() { if c.eta > self.tick && self.tick % 10 == 0 && self.rng.range(300 + 120 * c.escort) == 0 { lost.push(i); } }
-        for &i in lost.iter().rev() { let c = self.caravans.remove(i); if c.to == CROWN { self.crown.orders.retain(|o| !(o.start == c.start && o.res == c.res && o.amount == c.amount)); } self.army[0] = self.army[0].saturating_add(c.escort).min(ARMY_MAX); self.push_event(EV_ROBBED, c.amount, (c.res & !GIFT_FLAG) as i32); }   // the goods are lost, the escort comes home (audit A1.10)
+        for &i in lost.iter().rev() { let c = self.caravans.remove(i); if c.to == CROWN { self.crown.orders.retain(|o| !(o.start == c.start && o.res == c.res && o.amount == c.amount)); } self.army[0] = self.army[0].saturating_add(c.escort).min(ARMY_MAX); self.payment_robbed(&c); self.push_event(EV_ROBBED, c.amount, (homage::display_cargo(c.res) & !GIFT_FLAG) as i32); }   // the goods are lost, the escort comes home (audit A1.10)
         // arrivals: the escort comes home, and the goods wait for the other village to take them
         let now = self.tick; let mut rest = vec![]; let mut crown_arrived = vec![];
         for c in std::mem::take(&mut self.caravans) {
             if c.eta <= now && c.to == CROWN { self.army[0] = self.army[0].saturating_add(c.escort).min(ARMY_MAX); crown_arrived.push(c); }   // (the Crown decides at once, in this world: crown.rs)
+            else if c.eta <= now && homage::payment_kind(c.res).is_some() { self.army[0] = self.army[0].saturating_add(c.escort).min(ARMY_MAX); }
             else if c.eta <= now { self.army[0] += c.escort; self.awaiting.push([c.res as i32, c.amount, c.to]); self.delivered.push([c.res as i32, c.amount, c.to]); } else { rest.push(c); }
         }
         self.caravans = rest;
@@ -3380,7 +3381,8 @@ impl World {
     /// Everything on the road to another village: [kind, to (tag), a, b, escort, start tick, arrival tick] each, stride 7. Kinds 0..5 and 7 as in `journey_start` (a = days), 6 a caravan (a = resource, b = amount).
     pub fn journeys_flat(&self) -> Vec<i32> {
         let mut v: Vec<i32> = self.journeys.iter().flat_map(|j| [j.kind as i32, j.tag, j.arg, 0, 0, j.start as i32, j.arrive as i32]).collect();
-        for c in &self.caravans { v.extend([JK_CARAVAN as i32, c.to, c.res as i32, c.amount, c.escort as i32, c.start as i32, c.eta as i32]); }
+        for c in &self.caravans { v.extend([JK_CARAVAN as i32, c.to, homage::display_cargo(c.res) as i32, c.amount, c.escort as i32, c.start as i32, c.eta as i32]); }
+        v.extend(self.feudal_heralds().flatten());
         v
     }
     /// Errands that arrived since the last call: [kind, to (tag), arg, tick] each. Only a notice for the player's own client (the effect was already applied in `step`).
@@ -3390,7 +3392,7 @@ impl World {
         self.links.iter().find(|pl| pl.last().map_or(false, |e| (e.0 - tx).hypot(e.1 - ty) < 12.0)).map_or(vec![], |pl| pl.iter().flat_map(|p| [p.0, p.1]).collect())
     }
     /// Goods on the road: [resource, amount, to, ticks left, escort] each.
-    pub fn caravans_flat(&self) -> Vec<i32> { self.caravans.iter().flat_map(|c| [c.res as i32, c.amount, c.to, (c.eta.saturating_sub(self.tick)) as i32, c.escort as i32]).collect() }
+    pub fn caravans_flat(&self) -> Vec<i32> { self.caravans.iter().flat_map(|c| [homage::display_cargo(c.res) as i32, c.amount, c.to, (c.eta.saturating_sub(self.tick)) as i32, c.escort as i32]).collect() }
     /// Caravans that reached their destination since the last call: [resource, amount, to] each. Only a notice: the village's own client passes it on so the other village can take
     /// the goods (see `receive_goods`) and pay (see `settle`). The caravan itself is moved on in `step`, so every peer's copy of this village agrees.
     pub fn take_delivered(&mut self) -> Vec<i32> { std::mem::take(&mut self.delivered).into_iter().flatten().collect() }
@@ -4063,7 +4065,7 @@ pub fn state_hash_part_names() -> String { HASH_PART_NAMES.to_string() }
 /// Cheap once the navigation grid of `seed` has been built (see `warm_navigation`).
 /// Moved by hand when a rule changes that the scripted village of `rules_fingerprint` never meets (a repair in a battle, the mint, a burning building pulled down...),
 /// so that builds which would replay a history differently still tell each other apart. 1: the fixes of the audit of 29 November 2026, second round; 2: the tier balance; 3: crossbow and gun batteries, ramparts; 4: the library and its studies, the armoury's among them (docs/AUDIT-FIXES.md); 5: crossbowmen on stone walls (their bolts, pace and armour, the walk's height, crossbows handed back), and the archers posted in towers and on walls eat; 10: opinion with reasons, honour and defiance (feudal.rs), and high ground in battle (bows reach farther downhill, blows up a slope are weaker, climbing in a fight is slower); 11: the Crown without the map (crown.rs): titles granted by the Crown, tribute, summons, aids, the royal progress, trade by cart, the licence to crenellate; 12: the Royal March (phase 2b): the map runs east to x = 3000, carts to the Crown travel the real way to the royal city, the navigation grid and the fog of war cover the March; 12 also: a tower standing in the line of a wall joins its run (wallnet.rs); 13: the siege of the Crown (phase 2c, siege_crown.rs): a refusal below -50 after a warning sends the royal punitive army, weighted soldiers, the Crown's war and its outcomes; 14: the manor (phase 3, manor.rs): villeins and free tenants, demesne, boon-work, dues, the custom of the manor and grievances, the manor court and manumission, flight to chartered towns, the labourers after a plague, the peasants' revolt.
-const RULES_REVISION: u64 = 15;
+const RULES_REVISION: u64 = 16;
 
 #[wasm_bindgen]
 pub fn rules_fingerprint(seed: u64) -> String {

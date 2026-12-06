@@ -73,7 +73,8 @@ pub const OP_KIN: u8 = 24;
 pub const OP_FAILED_PROTECTION: u8 = 25;
 pub const OP_RIVAL_FIEF: u8 = 26;
 pub const OP_EXCOMMUNICATED: u8 = 27;
-pub const N_REASONS: u8 = 28;
+pub const OP_ATTACKED_HOUSE: u8 = 28;
+pub const N_REASONS: u8 = 29;
 
 pub const GIFT_CAP: i32 = 30;
 pub const TRADE_CAP: i32 = 20;

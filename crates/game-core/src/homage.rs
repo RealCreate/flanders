@@ -5,6 +5,20 @@ use super::*;
 const LIMIT: usize = 64;
 const TERM: u64 = 10 * DAY;
 const PENANCE: i32 = 300;
+const PAYMENT_CART: u8 = 128;
+
+pub(crate) fn payment_kind(resource: u8) -> Option<u8> {
+    let kind = resource.checked_sub(PAYMENT_CART)?;
+    matches!(kind, 6 | 13 | 24 | 29).then_some(kind)
+}
+
+pub(crate) fn display_cargo(resource: u8) -> u8 {
+    if payment_kind(resource).is_some() {
+        GD
+    } else {
+        resource
+    }
+}
 
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 struct Bond {
@@ -30,6 +44,7 @@ struct Letter {
     kind: u8,
     arg: i32,
     at: u64,
+    start: u64,
 }
 
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
@@ -74,7 +89,7 @@ fn letter(kind: u8, arg: i32) -> bool {
     match kind {
         1..=4 => terms(arg),
         5 => terms(arg) && arg < 8192,
-        7 | 8 | 12 | 14 | 15 => arg == 0,
+        7 | 8 | 12 | 15 => arg == 0,
         6 => (0..=8000).contains(&arg),
         9 => (1..=500).contains(&arg),
         10 => (1..=3).contains(&arg),
@@ -82,7 +97,7 @@ fn letter(kind: u8, arg: i32) -> bool {
         13 => (1..=500).contains(&arg),
         16 | 17 | 25 | 26 => (0..4096).contains(&arg),
         18..=21 => arg == 0,
-        27 => village(arg),
+        14 | 27 => village(arg),
         28 => (0..=3).contains(&arg),
         29 => (0..=3).contains(&arg),
         22 | 23 => (1..=5).contains(&arg),
@@ -93,7 +108,8 @@ fn letter(kind: u8, arg: i32) -> bool {
 
 impl Homage {
     pub(crate) fn valid(&self, tick: u64, seed: u64) -> bool {
-        self.loyalist_round <= 2 && self.sequence >= 0
+        self.loyalist_round <= 2
+            && self.sequence >= 0
             && (-100..=100).contains(&self.bishop)
             && [&self.kin, &self.peers_at_peace, &self.excommunicated_peers]
                 .into_iter()
@@ -155,6 +171,8 @@ impl Homage {
                     && l.id > 0
                     && l.id <= self.sequence
                     && letter(l.kind, l.arg)
+                    && l.start <= tick
+                    && l.start <= l.at
                     && l.at <= tick.saturating_add(TERM)
             })
             && self
@@ -383,7 +401,7 @@ impl World {
             return false;
         }
         if let Some((_, known)) = self.homage.epochs.iter_mut().find(|r| r.0 == tag) {
-            if *known == epoch {
+            if *known >= epoch {
                 return false;
             }
             *known = epoch;
@@ -441,107 +459,110 @@ impl World {
                     _ => false,
                 }
         });
-        let allowed =
-            match kind {
-                1 | 2 => self.can_add_bond(tag, kind == 1, arg),
-                3 | 4 => reply.is_some() && self.can_add_bond(tag, kind == 4, arg),
-                5 => bond.is_some_and(|b| {
-                    !b.lord
-                        && b.release == 0
-                        && (arg & 63) + i32::from(b.served) <= b.terms & 63
-                        && arg >> 6 <= b.terms >> 6 & 127
-                }),
-                6 | 7 | 13 | 15 => reply.is_some(),
-                8 => bond.is_some_and(|b| b.lord) && self.battle.is_some(),
-                9 => {
-                    bond.is_some_and(|b| !b.lord)
-                        && self.homage.aid_since != 0
-                        && self.tick.saturating_sub(self.homage.aid_since) < TERM
-                }
-                10 => {
-                    bond.is_some_and(|b| !b.lord && i32::from(b.rank_granted) < arg)
-                        && i32::from(self.realm.title) > arg
-                        && self.relation(tag) >= 20
-                }
-                11 => {
-                    bond.is_some_and(|b| !b.lord)
-                        && self.homage.bonds.iter().any(|b| !b.lord && b.tag == arg)
-                        && arg != tag
-                }
-                12 => bond.is_some_and(|b| !b.lord && b.felony),
-                14 => bond.is_some_and(|b| !b.lord) && self.battle.is_some(),
-                16 => {
-                    bond.is_some_and(|b| !b.lord)
-                        && self.homage.fiefs.iter().any(|f| {
-                            f.site == arg as u32 && f.holder == 0 && f.lord == 0 && f.kind != 3
-                        })
-                }
-                17 => {
-                    bond.is_some_and(|b| !b.lord)
-                        && self
-                            .homage
-                            .fiefs
-                            .iter()
-                            .any(|f| f.site == arg as u32 && f.holder == tag)
-                }
-                18 => bond.is_some_and(|b| b.lord),
-                19 => reply.is_some(),
-                20 => {
-                    reply.is_some()
-                        && self.away_to.iter().any(|a| {
-                            a.0 == tag
-                                && a.1.iter().sum::<u32>()
-                                    >= (self.homage.inbox[reply.unwrap()].arg >> 6) as u32
-                        })
-                }
-                21 => self.married.contains(&tag),
-                22 => {
-                    self.has_treaty(tag, TREATY_PEACE)
-                        && self.homage.wards.len() < LIMIT
-                        && self.army[0] >= arg as u32
-                        && !self.homage.wards.iter().any(|w| w.0 == tag && !w.2)
-                }
-                23 => {
-                    !self.has_treaty(tag, TREATY_PEACE)
-                        && self.homage.wards.contains(&(tag, arg as u8, true))
-                }
-                24 => self.married.contains(&tag),
-                25 => self.fief_raider(tag, arg as u32),
-                29 => {
-                    bond.is_some_and(|b| {
-                        b.lord
-                            && b.relief_rank < self.realm.title
-                            && b.rank_reported == self.realm.title
-                    }) && arg == i32::from(self.realm.title)
-                }
-                28 => {
-                    bond.is_some_and(|b| b.lord && i32::from(b.rank_reported) != arg)
-                        && i32::from(self.realm.title) == arg
-                }
-                27 => {
-                    bond.is_some_and(|b| b.lord)
-                        && self.homage.inbox.iter().any(|l| {
-                            l.kind == 11
-                                && l.tag == tag
-                                && l.arg == arg
-                                && self.tick.saturating_sub(l.at) < TERM
-                        })
-                        && self.wars.iter().any(|&(enemy, at, _)| {
-                            enemy == arg
-                                && self.homage.inbox.iter().any(|l| {
-                                    l.kind == 11 && l.tag == tag && l.arg == arg && at >= l.at
-                                })
-                        })
-                }
-                26 => {
-                    reply.is_some()
-                        && self.homage.lost_fiefs.len() < LIMIT
-                        && self.homage.fiefs.iter().any(|f| f.site == arg as u32)
-                        && !self.feudal_peace(tag)
-                        && !self.fief_defended(arg as u32)
-                }
-                _ => false,
-            };
+        let allowed = match kind {
+            1 | 2 => self.can_add_bond(tag, kind == 1, arg),
+            3 | 4 => reply.is_some() && self.can_add_bond(tag, kind == 4, arg),
+            5 => bond.is_some_and(|b| {
+                !b.lord
+                    && b.release == 0
+                    && (arg & 63) + i32::from(b.served) <= b.terms & 63
+                    && arg >> 6 <= b.terms >> 6 & 127
+            }),
+            6 | 7 | 13 | 15 => reply.is_some(),
+            8 => bond.is_some_and(|b| b.lord) && self.battle.is_some(),
+            9 => {
+                bond.is_some_and(|b| !b.lord)
+                    && self.homage.aid_since != 0
+                    && self.tick.saturating_sub(self.homage.aid_since) < TERM
+            }
+            10 => {
+                bond.is_some_and(|b| !b.lord && i32::from(b.rank_granted) < arg)
+                    && i32::from(self.realm.title) > arg
+                    && self.relation(tag) >= 20
+            }
+            11 => {
+                bond.is_some_and(|b| !b.lord)
+                    && self.homage.bonds.iter().any(|b| !b.lord && b.tag == arg)
+                    && arg != tag
+            }
+            12 => bond.is_some_and(|b| !b.lord && b.felony),
+            14 => {
+                (bond.is_some() || self.feudal_kin(tag)) && self.battle_tag() == arg && tag != arg
+            }
+            16 => {
+                bond.is_some_and(|b| !b.lord)
+                    && self.homage.fiefs.iter().any(|f| {
+                        f.site == arg as u32 && f.holder == 0 && f.lord == 0 && f.kind != 3
+                    })
+            }
+            17 => {
+                bond.is_some_and(|b| !b.lord)
+                    && self
+                        .homage
+                        .fiefs
+                        .iter()
+                        .any(|f| f.site == arg as u32 && f.holder == tag)
+            }
+            18 => bond.is_some_and(|b| b.lord),
+            19 => reply.is_some(),
+            20 => {
+                reply.is_some()
+                    && self.away_to.iter().any(|a| {
+                        a.0 == tag
+                            && a.1.iter().sum::<u32>()
+                                >= (self.homage.inbox[reply.unwrap()].arg >> 6) as u32
+                    })
+            }
+            21 => self.married.contains(&tag),
+            22 => {
+                self.has_treaty(tag, TREATY_PEACE)
+                    && self.homage.wards.len() < LIMIT
+                    && self.army[0] >= arg as u32
+                    && !self.homage.wards.iter().any(|w| w.0 == tag && !w.2)
+            }
+            23 => {
+                !self.has_treaty(tag, TREATY_PEACE)
+                    && self.homage.wards.contains(&(tag, arg as u8, true))
+            }
+            24 => self.married.contains(&tag),
+            25 => self.fief_raider(tag, arg as u32),
+            29 => {
+                bond.is_some_and(|b| {
+                    b.lord
+                        && b.relief_rank < self.realm.title
+                        && b.rank_reported == self.realm.title
+                }) && arg == i32::from(self.realm.title)
+            }
+            28 => {
+                bond.is_some_and(|b| b.lord && i32::from(b.rank_reported) != arg)
+                    && i32::from(self.realm.title) == arg
+            }
+            27 => {
+                bond.is_some_and(|b| b.lord)
+                    && self.homage.inbox.iter().any(|l| {
+                        l.kind == 11
+                            && l.tag == tag
+                            && l.arg == arg
+                            && self.tick.saturating_sub(l.at) < TERM
+                    })
+                    && self.wars.iter().any(|&(enemy, at, _)| {
+                        enemy == arg
+                            && self
+                                .homage
+                                .inbox
+                                .iter()
+                                .any(|l| l.kind == 11 && l.tag == tag && l.arg == arg && at >= l.at)
+                    })
+            }
+            26 => {
+                reply.is_some()
+                    && self.homage.lost_fiefs.len() < LIMIT
+                    && self.homage.fiefs.iter().any(|f| f.site == arg as u32)
+                    && !self.feudal_peace(tag)
+                    && !self.fief_defended(arg as u32)
+            }
+            _ => false,
+        };
         if !allowed
             || self
                 .homage
@@ -561,7 +582,10 @@ impl World {
         } else {
             0
         };
-        if cost > 0 && self.stock[GD as usize] < cost {
+        if cost > 0
+            && (self.stock[GD as usize] < cost
+                || self.caravans.len() as u32 >= self.caravan_capacity())
+        {
             return false;
         }
         // Keep undelivered letters. Finished letters remain available for several seasons.
@@ -641,13 +665,31 @@ impl World {
             .map(|l| l.at)
             .max()
             .unwrap_or(0);
-        let at = (self.tick + 30 + (distance / 4.0) as u64).max(prior);
+        let travel = if cost > 0 {
+            let percent = self.caravan_speed_percent();
+            let speed = CARAVAN_SPEED * percent as f32 / 100.0;
+            60 * 100 / u64::from(percent) + (distance / speed) as u64
+        } else {
+            30 + (distance / 4.0) as u64
+        };
+        let at = (self.tick + travel).max(prior);
+        if cost > 0 {
+            self.caravans.push(Caravan {
+                res: PAYMENT_CART + kind,
+                amount: cost,
+                to: tag,
+                start: self.tick,
+                eta: at,
+                escort: 0,
+            });
+        }
         self.homage.sent.push(Letter {
             tag,
             id: self.homage.sequence,
             kind,
             arg: if kind == 6 { cost.min(8000) } else { arg },
             at,
+            start: self.tick,
         });
         true
     }
@@ -695,6 +737,19 @@ impl World {
                                 || kind == 13 && l.kind == 9 && arg == l.arg)
                     }) =>
             {
+                if kind == 6 {
+                    let days = self
+                        .homage
+                        .sent
+                        .iter()
+                        .rev()
+                        .find(|l| {
+                            l.kind == 5 && l.tag == tag && arg == (l.arg & 63) * (l.arg >> 6) * 2
+                        })
+                        .map_or(0, |l| (l.arg & 63) as u16);
+                    let bond = &mut self.homage.bonds[b.unwrap()];
+                    bond.served = bond.served.saturating_add(days);
+                }
                 self.homage
                     .sent
                     .retain(|l| l.tag != tag || l.kind != if kind == 6 { 5 } else { 9 });
@@ -722,7 +777,9 @@ impl World {
                 self.realm.charters.truncate(self.realm.title as usize);
                 self.honour = (self.honour - 30).max(0);
             }
-            14 if lord => self.opinion_set(tag, OP_ATTACKED, -40, 60),
+            14 if b.is_some() || self.feudal_kin(tag) => {
+                self.opinion_set(arg, feudal::OP_ATTACKED_HOUSE, -20, 60)
+            }
             15 if lord => {
                 self.homage.sent.retain(|l| l.tag != tag || l.kind != 8);
                 self.opinion_set(tag, OP_SUMMONS_ANSWERED, 10, 30);
@@ -1083,6 +1140,23 @@ impl World {
         })
     }
 
+    pub(crate) fn payment_robbed(&mut self, cart: &Caravan) {
+        let Some(kind) = payment_kind(cart.res) else {
+            return;
+        };
+        self.homage
+            .sent
+            .retain(|l| !(l.tag == cart.to && l.kind == kind && l.start == cart.start));
+    }
+
+    pub(crate) fn feudal_heralds(&self) -> impl Iterator<Item = [i32; 7]> + '_ {
+        self.homage
+            .sent
+            .iter()
+            .filter(|l| l.at > self.tick && !matches!(l.kind, 6 | 13 | 24 | 29))
+            .map(|l| [JK_ENVOY.into(), l.tag, 0, 0, 0, l.start as i32, l.at as i32])
+    }
+
     pub(crate) fn excommunicated_peer(&self, tag: i32) -> bool {
         self.homage.excommunicated_peers.contains(&tag)
     }
@@ -1148,6 +1222,7 @@ impl World {
             kind,
             arg,
             at: self.tick,
+            start: self.tick,
         });
     }
 }

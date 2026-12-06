@@ -161,11 +161,11 @@ export function sanitizeCmd(raw: unknown, allowTesting = false): WireCmd | null 
       : kind === 6 ? x >= 0 && x <= (receiving ? 8000 : 0)
       : kind === 9 || kind === 13 || kind === 24 ? x >= 1 && x <= 500
       : kind === 10 ? x >= 1 && x <= 3
-      : kind === 11 || kind === 27 ? x > 0 && x !== idx
+      : [11, 14, 27].includes(kind) ? x > 0 && x !== idx
       : [28, 29].includes(kind) ? x >= 0 && x <= 3
       : kind === 22 || kind === 23 ? x >= 1 && x <= 5
       : [16, 17, 25, 26].includes(kind) ? x >= 0 && x < 4096
-      : [7, 8, 12, 14, 15, 18, 19, 20, 21].includes(kind) && x === 0;
+      : [7, 8, 12, 15, 18, 19, 20, 21].includes(kind) && x === 0;
     if (!ok) return null;
   }
   if (r.op === 'feudal_relatives' && !(isInt(out.kind) && [1, 2, 3].includes(out.kind)

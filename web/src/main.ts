@@ -1793,7 +1793,14 @@ function defendAgainst(att: Rival, sent: number[] | undefined): 'raid' | 'reinfo
   if (!u) { console.warn(`${att.name} sent an attack with no army behind it (on our copy of their village); it was ignored.`); return 'none'; }
   const angle = Math.atan2(att.village.oz - lv.oz, att.village.ox - lv.ox), tag = tagOf(att.key), tech = att.village.world.military_tech();
   watch.observe(performance.now(), document.hidden);
-  if (!watch.away && lv.world.start_raid_equipped(angle, Uint32Array.from(u), tag, tech)) { commit({ op: 'raid', from: att.key, units: u, angle, tag, tech }); ui.toast(`${att.name} attacks your village!`, 'bad'); lv.afterTick(); return 'raid'; }
+  if (!watch.away && lv.world.start_raid_equipped(angle, Uint32Array.from(u), tag, tech)) {
+    commit({ op: 'raid', from: att.key, units: u, angle, tag, tech });
+    for (const relative of rivals.values()) {
+      if (relative !== att && lv.world.feudal_peace(tagOf(relative.key))) sendFeudal(relative, 14, tag);
+    }
+    ui.toast(`${att.name} attacks your village!`, 'bad');
+    lv.afterTick(); return 'raid';
+  }
   else if (lv.world.battle_active() && lv.world.battle_tag() === tag && lv.world.battle_reinforce_equipped(tag, Uint32Array.from(u), tech)) { commit({ op: 'reinforce', from: att.key, units: u, tag, tech }); ui.toast(`${att.name} sends more soldiers into the fight!`, 'bad'); lv.afterTick(); return 'reinforce'; }
   commit({ op: 'refuse', to: att.key, units: u });
   return 'refuse';
@@ -2279,6 +2286,7 @@ OPINION_NAMES[24] = 'Kin';
 OPINION_NAMES[25] = 'Failed to protect you';
 OPINION_NAMES[26] = 'Seized your fief';
 OPINION_NAMES[27] = 'Excommunicated';
+OPINION_NAMES[28] = 'Attacked your house';
 OPINION_NAMES[23] = 'You kept their runaway villeins';   // (OP_HARBOURED: set in the town that kept them)
 /** How a village and ours stand, as our village sees it: the relation with what their honour adds (read off our copy of their village), why, and whether a war on them now would be lawful. */
 function standing(r: Rival) {
