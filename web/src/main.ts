@@ -1296,9 +1296,9 @@ async function doAttack(key: string, u: number[]) {
 
 /** The armies you have selected march to an ally's village to help: when they arrive the ally is asked to let them in. */
 async function doAssistSelected(key: string) {
-  const r = rivals.get(key); if (!r || r.ai) { ui.toast('That village is not in this world.', 'bad'); return; }
+  const r = rivals.get(key); if (!r) { ui.toast('That village is not in this world.', 'bad'); return; }
   if (!isAlly(key)) { ui.toast(`You are not allied with ${r.name}.`, 'bad'); return; }
-  if (!r.online) { ui.toast(`${r.name} is away: only a player who is here can let soldiers in.`, 'info'); return; }
+  if (!r.online && !r.ai) { ui.toast(`${r.name} is away and cannot take troops in.`, 'info'); return; }
   if (lv.world.battle_active()) { ui.toast('You cannot march while your own village is under attack.', 'bad'); return; }
   const ids = multiDets.length ? multiDets : selectedDet !== null ? [selectedDet] : [];
   if (!ids.length) { ui.toast('Select an army first.', 'info'); return; }
@@ -2971,16 +2971,19 @@ function sendFeudal(r: Rival, kind: number, x: number) {
 function pollHomage() {
   const w = lv.world, mine = myTag(), guestReturns = Array.from(w.guests_due_flat());
   const liege = w.liege_tag(), kin: number[] = [], peace: number[] = [], excommunicated: number[] = [];
+  const bishopVassals: number[] = [], rebelLords: number[] = [];
   const houses = [...rivals.values()].filter(r => !r.broken && !r.loading);
   const spouses = houses.filter(r => w.married_to(tagOf(r.key)));
   for (const r of houses) {
     const tag = tagOf(r.key);
     if (r.village.world.feudal_excommunicated()) excommunicated.push(tag);
+    if (r.village.world.bishop_vassal()) bishopVassals.push(tag);
+    if (r.village.world.war_lawful(-1) >= 0) rebelLords.push(tag);
     if (w.war_lawful(tag) >= 0 || records(w.defied_flat(), 2).some(([t]) => t === tag)) continue;
     if (spouses.some(s => s.village.world.married_to(tag))) kin.push(tag);
     if (liege !== -1 && liege === r.village.world.liege_tag()) peace.push(tag);
   }
-  for (const [kind, tags] of [[1, kin], [2, peace], [3, excommunicated]] as const) {
+  for (const [kind, tags] of [[1, kin], [2, peace], [3, excommunicated], [4, bishopVassals], [5, rebelLords]] as const) {
     const units = [...new Set(tags)].sort((a, b) => a - b).slice(0, 64);
     if (w.feudal_relatives(kind, Int32Array.from(units))) void commit({ op: 'feudal_relatives', kind, units });
   }
@@ -3055,8 +3058,34 @@ function feudalTreeHtml(): string {
     return `<li>${esc(member.name)} · ${title}${children.length ? `<ul>${children.map(branch).join('')}</ul>` : ''}</li>`;
   };
   const tenants = members.filter(member => member.w.liege_tag() === -1).map(branch).join('');
+  const church = members.filter(member => member.w.liege_tag() === -2).map(branch).join('');
   const other = members.filter(member => !shown.has(member.tag)).map(branch).join('');
-  return `<ul><li>The Crown${tenants ? `<ul>${tenants}</ul>` : ''}</li>${other}</ul>`;
+  return `<ul><li>The Crown${tenants ? `<ul>${tenants}</ul>` : ''}</li>${church ? `<li>The Bishop<ul>${church}</ul></li>` : ''}${other}</ul>`;
+}
+
+async function musterFeudalService(tag: number) {
+  const w = lv.world, r = [...rivals.values()].find(v => tagOf(v.key) === tag);
+  const summons = records(w.homage_inbox(), 4).find(([from, kind]) => from === tag && kind === 5);
+  if (!r || !summons || (!r.ai && !r.online) || w.battle_active()) {
+    ui.toast('You cannot muster a service army now.', 'info'); return;
+  }
+  const available = Array.from(w.army()), contingent = available.map(() => 0);
+  const fees = records(w.fiefs_flat(), 3).filter(([, kind, holder]) => kind === 3 && !holder).length;
+  contingent[3] = Math.min(fees, available[3], 20);
+  contingent[0] = Math.min(fees * 4, available[0], 80);
+  const want = summons[2] >> 6;
+  let left = Math.max(0, want - contingent[0] - contingent[3]);
+  for (const kind of [0, 1, 2, 3]) {
+    const n = Math.min(left, available[kind] - contingent[kind]);
+    contingent[kind] += n;
+    left -= n;
+  }
+  if (left > 0) { ui.toast(`The summons calls for ${want} soldiers. Your barracks are short.`, 'info'); return; }
+  const id = w.det_form(Uint32Array.from(contingent));
+  if (!id) { ui.toast('There is no room to form the service army.', 'info'); return; }
+  void commit({ op: 'form', units: contingent });
+  lv.afterTick(); selectDet(id); updateHud();
+  if (await orderArmies([id], () => marchOn(id, r.key, r))) ui.toast(`Your service army marches to ${r.name}.`, 'good');
 }
 
 function feudalRealmHtml(): string {
@@ -3065,7 +3094,9 @@ function feudalRealmHtml(): string {
   const button = (label: string, kind: number, tag: number, arg = 0) =>
     `<button class="pbtn" data-act="homage:${kind}:${tag}:${arg}">${label}</button>`;
   const heir = w.hero_name();
-  let h = `<div class="act-sec"><h3>Feudal realm</h3><p>Honour ${w.honour()} · ${w.liege_tag() === -1 ? 'Tenant of the Crown' : 'Holds from a village'}</p>${feudalTreeHtml()}${heir ? `<p>Heir · ${esc(heir)}</p>` : ''}`;
+  const court = lv.people.roster().sort((a, b) => a.id - b.id).slice(0, 4)
+    .map((person, i) => `${['Steward', 'Marshal', 'Chaplain', 'Reeve'][i]} ${esc(person.name)}`).join(' · ');
+  let h = `<div class="act-sec"><h3>Feudal realm</h3><p>Honour ${w.honour()} · ${w.liege_tag() === -1 ? 'Tenant of the Crown' : w.bishop_vassal() ? 'Vassal of the bishop' : 'Holds from a village'}</p>${feudalTreeHtml()}${heir ? `<p>Heir · ${esc(heir)}</p>` : ''}${court ? `<p>${court}</p>` : ''}`;
   for (const r of rivals.values()) {
     const tag = tagOf(r.key), b = bonds.find(row => row[0] === tag), their = r.village.world;
     let actions = '', description = '';
@@ -3110,7 +3141,7 @@ function feudalRealmHtml(): string {
     else if (w.has_treaty(tag, 1)) actions += button('Pledge one soldier as a hostage', 22, tag, 1);
     for (const [, kind, arg] of inbox.filter(row => row[0] === tag)) {
       if (kind === 1 || kind === 2) actions += button('Accept homage terms', kind + 2, tag, arg) + button('Decline homage', 30, tag, kind);
-      if (kind === 5) actions += button(`Pay ${2 * (arg & 63) * (arg >> 6)} gold scutage (+1 honour)`, 6, tag) + button('Refuse summons (−15 honour)', 7, tag);
+      if (kind === 5) actions += `<button class="pbtn" data-act="feudal-muster:${tag}">Muster service (${arg >> 6} soldiers)</button>` + button(`Pay ${2 * (arg & 63) * (arg >> 6)} gold scutage (+1 honour)`, 6, tag) + button('Refuse summons (−15 honour)', 7, tag);
       if (kind === 8) actions += '<p>Protection requested. Send an army as guests from the village list.</p>';
       if (kind === 9) actions += button(`Pay aid of ${arg} gold (+1 honour)`, 13, tag, arg);
       if (kind === 11) actions += '<p>Your lord calls for peace with a fellow vassal.</p>';
@@ -3120,7 +3151,11 @@ function feudalRealmHtml(): string {
   }
   h += `</div><div class="act-sec"><h3>The bishop</h3><p>Opinion ${opinion}${excommunicated ? ' · Excommunicated. Chapels give no happiness.' : ''}</p>
     <button class="pbtn" data-act="bishop:${truce ? 0 : 1}">${truce ? 'End' : 'Observe'} the Truce of God</button>
-    <p>Declaring war on Sunday under the truce costs 20 opinion and 5 honour.</p>
+    <p>Starting hostilities on Sunday under the truce costs 20 opinion and 5 honour.</p>
+    ${w.bishop_vassal() ? '<button class="pbtn" data-act="bishop:4">Leave the bishop’s protection</button>'
+      : opinion >= 20 && w.liege_tag() === -1 && w.realm_flat().subarray(13).includes(4)
+        ? '<button class="pbtn" data-act="bishop:3">Do homage to the bishop</button>' : ''}
+    <button class="pbtn" data-act="bishop:${w.crown_precedence() ? 5 : 6}">${w.crown_precedence() ? 'Give local service precedence over the Crown' : 'Give Crown service precedence'}</button>
     ${excommunicated ? '<button class="pbtn" data-act="bishop:2">Do penance (300 gold)</button>' : ''}</div>`;
   return h;
 }
@@ -4196,6 +4231,10 @@ function workersHtml(idx: number): string {
 
 function onAct(a: string) {
   keepSelection(lv.world);
+  if (a.startsWith('feudal-muster:')) {
+    void musterFeudalService(Number(a.split(':')[1]));
+    return;
+  }
   if (a.startsWith('arbitrate:')) {
     const [, first, second] = a.split(':').map(Number);
     const one = [...rivals.values()].find(r => tagOf(r.key) === first);

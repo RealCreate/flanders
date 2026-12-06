@@ -6,6 +6,7 @@ const LIMIT: usize = 64;
 const TERM: u64 = 10 * DAY;
 const PENANCE: i32 = 300;
 const PAYMENT_CART: u8 = 128;
+const BISHOP: i32 = -2;
 
 pub(crate) fn payment_kind(resource: u8) -> Option<u8> {
     let kind = resource.checked_sub(PAYMENT_CART)?;
@@ -69,6 +70,10 @@ pub(crate) struct Homage {
     kin: Vec<i32>,
     peers_at_peace: Vec<i32>,
     excommunicated_peers: Vec<i32>,
+    bishop_vassals: Vec<i32>,
+    rebel_lords: Vec<i32>,
+    bishop_vassal: bool,
+    follow_local_lord: bool,
     truce_broken: u64,
     wards: Vec<(i32, u8, bool)>,
     aid_since: u64,
@@ -112,13 +117,19 @@ impl Homage {
         self.loyalist_round <= 2
             && self.sequence >= 0
             && (-100..=100).contains(&self.bishop)
-            && [&self.kin, &self.peers_at_peace, &self.excommunicated_peers]
-                .into_iter()
-                .all(|list| {
-                    list.len() <= LIMIT
-                        && list.windows(2).all(|p| p[0] < p[1])
-                        && list.iter().copied().all(village)
-                })
+            && [
+                &self.kin,
+                &self.peers_at_peace,
+                &self.excommunicated_peers,
+                &self.bishop_vassals,
+                &self.rebel_lords,
+            ]
+            .into_iter()
+            .all(|list| {
+                list.len() <= LIMIT
+                    && list.windows(2).all(|p| p[0] < p[1])
+                    && list.iter().copied().all(village)
+            })
             && self.wards.len() <= LIMIT
             && self.aid_since <= tick
             && self.wards.iter().enumerate().all(|(i, &(tag, n, held))| {
@@ -271,7 +282,7 @@ impl World {
     }
     pub(crate) fn church_war(&mut self, tag: i32, lawful: bool) {
         self.sunday_hostilities();
-        if !lawful && self.feudal_kin(tag) {
+        if !lawful && (self.feudal_kin(tag) || self.homage.bishop_vassals.contains(&tag)) {
             self.bishop_add(-40);
             if self.homage.bishop < -60 {
                 self.homage.excommunicated = true;
@@ -365,6 +376,9 @@ impl World {
 #[wasm_bindgen]
 impl World {
     pub fn liege_tag(&self) -> i32 {
+        if self.homage.bishop_vassal {
+            return BISHOP;
+        }
         self.homage
             .bonds
             .iter()
@@ -767,7 +781,15 @@ impl World {
             {
                 self.add_bond(tag, kind == 3, arg)
             }
-            5 | 9 if lord => self.store_homage(tag, id, kind, arg),
+            5 if lord => {
+                let b = &self.homage.bonds[b.unwrap()];
+                if (arg & 63) > (b.terms & 63) || (arg >> 6) > (b.terms >> 6 & 127) {
+                    self.opinion_set(tag, feudal::OP_FAILED_PROTECTION, -30, 60);
+                } else if self.homage.follow_local_lord || !self.homage.rebel_lords.contains(&tag) {
+                    self.store_homage(tag, id, kind, arg);
+                }
+            }
+            9 if lord => self.store_homage(tag, id, kind, arg),
             11 if lord => {
                 self.treaty_set(arg, TREATY_PEACE, 15);
                 self.store_homage(tag, id, kind, arg);
@@ -945,6 +967,13 @@ impl World {
             self.homage.excommunicated as i32,
         ]
     }
+    pub fn bishop_vassal(&self) -> bool {
+        self.homage.bishop_vassal
+    }
+    pub fn crown_precedence(&self) -> bool {
+        !self.homage.follow_local_lord
+    }
+
     pub fn bishop_act(&mut self, action: u8) -> bool {
         match action {
             0 | 1 => self.homage.truce = action == 1,
@@ -953,6 +982,15 @@ impl World {
                 self.homage.excommunicated = false;
                 self.homage.bishop = self.homage.bishop.max(-20);
             }
+            3 if self.liege_tag() == CROWN
+                && self.homage.bishop >= 20
+                && !self.homage.excommunicated
+                && self.realm.has(realm::CH_PIETY) =>
+            {
+                self.homage.bishop_vassal = true;
+            }
+            4 if self.homage.bishop_vassal => self.homage.bishop_vassal = false,
+            5 | 6 => self.homage.follow_local_lord = action == 5,
             _ => return false,
         }
         true
@@ -1092,6 +1130,8 @@ impl World {
             1 => &mut self.homage.kin,
             2 => &mut self.homage.peers_at_peace,
             3 => &mut self.homage.excommunicated_peers,
+            4 => &mut self.homage.bishop_vassals,
+            5 => &mut self.homage.rebel_lords,
             _ => return false,
         };
         if current == tags {
@@ -1105,6 +1145,8 @@ impl World {
             1 => self.homage.kin.clone(),
             2 => self.homage.peers_at_peace.clone(),
             3 => self.homage.excommunicated_peers.clone(),
+            4 => self.homage.bishop_vassals.clone(),
+            5 => self.homage.rebel_lords.clone(),
             _ => vec![],
         }
     }

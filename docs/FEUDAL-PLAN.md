@@ -682,9 +682,10 @@ Each phase is playable on its own and ends with tests (core unit tests in a new 
 * Cleared camps are eligible manor sites. A Manor House loans a worker for grain, a Tower House watches the surrounding camps, and a knight's fee supplies a knight and
   four retainers. A vassal can receive a fief from its lord. A force of at least 15 can contest an enemy's fief at the site, and a garrison of that size holds it.
 * Marriage consent uses an exchange of heralds. A married house can send a gold dowry, and a peace can be backed by pledged soldiers. Kin and fellow vassals share a peace.
-* The bishop reacts to abbey tithes, chapels, the piety charter and Sunday hostilities. Excommunication removes chapel happiness and lowers other villages' opinions until penance.
+* The bishop reacts to abbey tithes, chapels, the piety charter and Sunday hostilities. Vassals with a piety charter can do homage to the bishop. Excommunication removes chapel happiness and lowers other villages' opinions until penance.
+  A vassal can choose whether the Crown's claims take precedence over a local lord's summons during rebellion.
 * A multiplayer Duke can choose the crown after winning the existing royal siege with three vassals, including two Counts. After the keep falls, the claimant must defeat two loyalist counterattacks. Single-player siege outcomes follow the existing rules.
-* State uses snapshot layout N, rules revision 17 and sync protocol 12. Layouts through M still load without feudal bonds or holdings.
+* State uses snapshot layout N, rules revision 18 and sync protocol 13. Layouts through M still load without feudal bonds or holdings.
 
 ### Balance targets
 

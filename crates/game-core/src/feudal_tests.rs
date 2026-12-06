@@ -375,3 +375,21 @@ fn crossed_offers_cannot_make_each_village_the_lord_of_the_other() {
     assert_eq!(b.liege_tag(), 1);
     assert_eq!(a.liege_tag(), CROWN);
 }
+
+#[test]
+fn the_bishop_can_take_homage_and_protect_his_vassals() {
+    let (mut ward, mut attacker) = (world(), world());
+    assert!(!ward.bishop_act(3));
+    ward.realm.title = 1;
+    ward.realm.charters.push(realm::CH_PIETY);
+    ward.bishop_add(30);
+    assert!(ward.bishop_act(3));
+    assert_eq!(ward.liege_tag(), -2);
+    assert!(world_restore(&ward.snapshot()).unwrap().bishop_vassal());
+    assert!(attacker.feudal_relatives(4, &[7]));
+    attacker.bishop_add(-25);
+    attacker.declare_war(7);
+    assert!(attacker.feudal_excommunicated());
+    assert!(ward.bishop_act(4));
+    assert_eq!(ward.liege_tag(), CROWN);
+}

@@ -169,9 +169,9 @@ export function sanitizeCmd(raw: unknown, allowTesting = false): WireCmd | null 
       : [7, 8, 12, 15, 18, 19, 20, 21].includes(kind) && x === 0;
     if (!ok) return null;
   }
-  if (r.op === 'feudal_relatives' && !(isInt(out.kind) && [1, 2, 3].includes(out.kind)
+  if (r.op === 'feudal_relatives' && !(isInt(out.kind) && [1, 2, 3, 4, 5].includes(out.kind)
     && out.units && out.units.length <= 64 && out.units.every((tag, i, tags) => tag > 0 && (i === 0 || tags[i - 1] < tag)))) return null;
-  if (r.op === 'bishop' && !(isInt(out.kind) && out.kind >= 0 && out.kind <= 2)) return null;
+  if (r.op === 'bishop' && !(isInt(out.kind) && out.kind >= 0 && out.kind <= 6)) return null;
   if (r.op === 'fief' && !(isInt(out.kind) && out.kind >= 1 && out.kind <= 3
     && isInt(out.idx) && out.idx >= 0 && out.idx < 4096)) return null;
   if (r.op === 'manor') {   // runaway villeins (manor.rs): kind 1 ours went to town idx, 2 our town took in idx's, 3 we gave idx's back, 4 ours came back from idx, 5 we kept idx's; x how many (1-1000, 0-1000 for 5)
