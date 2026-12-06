@@ -40,7 +40,7 @@ fn no_command_panics_on_hostile_arguments() {
         let mut r = Rng(0x9E37_79B9_7F4A_7C15 ^ seed.wrapping_mul(0x1234_5678_9ABC_DEF1));
         let mut w = village();
         for round in 0..4000 {
-            let op = r.next() % 48; if std::env::var("TRACE").is_ok() { eprintln!("seed {seed} round {round} op {op}"); }
+            let op = r.next() % 50; if std::env::var("TRACE").is_ok() { eprintln!("seed {seed} round {round} op {op}"); }
             let t0 = std::time::Instant::now();
             match op {
                 0 => { w.place(r.b(), r.i(), r.i(), r.b()); }
@@ -67,7 +67,7 @@ fn no_command_panics_on_hostile_arguments() {
                 21 => { w.envoy(r.i()); }
                 43 => { w.buy(r.b(), r.i()); w.market_goods(); }
                 22 => { w.marriage(r.i()); }
-                23 => { w.declare_war(r.i()); }
+                23 => { w.declare_war(r.i()); let (k, t) = (r.b(), r.i()); w.hear(k, t, r.next() % 2 == 0); w.journey_start(k % 9, t, r.i(), r.f()); let _ = (w.opinion_flat(t), w.relation_with_honour(t, r.i()), w.treaty_acceptable_with(t, k, r.i()), w.war_lawful_now(t), w.war_lawful(t), w.defied_flat(), w.war_record_flat(), w.honour()); }
                 24 => { w.clear_deposit(r.u()); }
                 25 => { w.caravan_send(r.b(), r.i(), r.i(), r.f(), r.u()); }
                 26 => { w.rebuild(r.u()); }
@@ -80,6 +80,20 @@ fn no_command_panics_on_hostile_arguments() {
                 33 => { w.det_send(r.u()); }
                 34 => { w.return_army(&r.units(), &r.flat()); }
                 35 => { w.gate_set(r.u(), r.next() % 2 == 0); }
+                36 => {   // the Crown (crown.rs): carts to it, the licence, its demands put and answered, and everything the interface reads
+                    w.crown_trade(r.b(), r.i(), r.b(), r.i(), r.u()); w.buy_licence();
+                    if r.next() % 5 == 0 { w.rel_add(game_core::CROWN, r.i().clamp(-200, 200)); }
+                    if r.next() % 3 == 0 { for _ in 0..r.pick(&[1usize, 30, 241]) { w.step(); } }
+                    w.choose(r.b());
+                    let _ = (w.crown_flat(), w.crown_market_flat(), w.crown_returns_flat(), w.crown_orders_flat(), w.crown_licence(), w.opinion_flat(game_core::CROWN), w.choice_flat(), w.choice_cost(r.b()));
+                }
+                37 => {   // the war with the Crown (siege_crown.rs): an army against the royal city, the siege's end, the punitive army turned back, and what the page reads
+                    if r.next() % 4 == 0 { w.rel_add(game_core::CROWN, r.i().clamp(-200, 200)); }
+                    let _ = w.crown_assault(r.u()); let _ = w.crown_siege_end(r.b()); let _ = w.crown_turn_back();
+                    if r.next() % 3 == 0 { w.choose(r.b()); for _ in 0..r.pick(&[1usize, 30, 241]) { w.step(); } }
+                    let _ = (w.crown_war_flat(), w.royal_status(), w.royal_front(r.i()), w.battle_weights(), w.battle_men());
+                    w.royal_step(); w.royal_watch(true, true); let _ = w.royal_assault(&r.units(), r.i(), r.pick(&[0u16, 255, u16::MAX])); let _ = w.royal_resolve(r.b(), r.i());
+                }
                 38 => { let (a, b, c, d) = (r.b() % 4, r.i(), r.i(), r.i()); w.demo(a, b, c, d); }
                 39 => { w.forest_spot(r.f(), r.f(), r.f(), r.f()); }
                 40 => { w.set_field_mode(r.u(), r.b()); }
@@ -95,10 +109,41 @@ fn no_command_panics_on_hostile_arguments() {
                     w.co_order(r.i(), co, r.b(), r.f(), r.f(), r.f(), r.b(), r.b());
                     let _ = (w.co_preview(co, r.f(), r.f(), r.f(), r.b(), r.b()), w.battle_companies_flat(), w.battle_unit_companies(), w.company_route(co));
                 }
+                48 => {   // the manor (manor.rs): its decrees, runaways sent, taken in, given back, kept and got back, a bailiff, its decisions, and what the page reads
+                    w.realm_act(r.pick(&[6u8, 7, 8, 9]), r.i()); let (t, n) = (r.i(), r.u());
+                    let _ = (w.manor_flee(t, n), w.manor_harbour(t, n), w.manor_give_back(t, n), w.manor_keep(t, n), w.manor_got_back(t, n), w.journey_start(10, t, r.i(), r.f()));
+                    if r.next() % 3 == 0 { w.choose(r.b()); for _ in 0..r.pick(&[1usize, 30, 241]) { w.step(); } }
+                    let _ = (w.manor_flat(), w.manor_towns_flat(), w.manor_fled_to(t), w.manor_harboured(t), w.manor_gave_back(t), w.manor_sent_to(t), w.manor_runaways(), w.manor_would_return(t));
+                }
+                49 => {
+                    let tag = r.i();
+                    let kind = r.b();
+                    let arg = r.i();
+                    let _ = (w.homage_send(tag, kind, arg, r.f()), w.homage_receive(tag, r.i(), kind, arg));
+                    let _ = (w.fief_act(kind, r.u()), w.bishop_act(kind), w.feudal_relatives(kind, &r.flat()));
+                }
                 _ => { let n = r.pick(&[1, 2, 5]); for _ in 0..n { w.step(); } }
             }
             if t0.elapsed().as_millis() > 5000 { eprintln!("SLOW op {op} seed {seed} round {round}: {:?}", t0.elapsed()); }
             if round % 97 == 0 { let _ = w.state_hash(); }
         }
     }
+}
+
+/// The royal city's own calls (siege_crown.rs) on hostile arguments: assaults of any size by anyone, the victor's choice, the camp and the road, a reload's king.
+#[test]
+fn the_royal_city_takes_no_harm_from_hostile_calls() {
+    let mut r = Rng(0x5EED_C0DE);
+    let mut w = World::new_royal_city(7);
+    for round in 0..300 {
+        match r.next() % 8 {
+            0 | 1 => { let _ = w.royal_assault(&r.units(), r.i(), r.pick(&[0u16, 255, u16::MAX])); }
+            2 => { let _ = w.royal_resolve(r.b(), r.i()); }
+            3 => { w.royal_watch(r.next() % 2 == 0, r.next() % 2 == 0); }
+            4 => { if r.next() % 9 == 0 { w.royal_set_king(r.i()); } let _ = (w.royal_status(), w.royal_front(r.i()), w.battle_weights(), w.battle_men(), w.battle_units_flat()); }
+            _ => { for _ in 0..r.pick(&[1usize, 5, 20]) { w.royal_step(); } }
+        }
+        if round % 50 == 0 { let _ = w.state_hash(); assert!(game_core::world_restore(&w.snapshot()).is_some(), "the royal city restores after round {round}"); }
+    }
+    let _ = World::royal_limits();
 }

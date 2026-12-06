@@ -1,6 +1,8 @@
+import { realmActionChapter, realmUnlockText, type RealmChapter } from './realm-guide';
 import type { World } from './wasm/game_core.js';
-import { RES, defs, PLACE_ERRORS, STATUS, tierName, units } from './data';
+import { RES, defs, PLACE_ERRORS, STATUS, tierName, units, CHOICES, CROWN_REASONS, CROWN_REFUSALS, WANT_LICENCE } from './data';
 import { icon } from './ui/icons';
+import { parseManor, DUES, demandsText } from './manor';
 
 /**
  * The agent bridge: lets an AI agent (through the MCP server in /mcp) play this village with the same rules as a human.
@@ -16,6 +18,7 @@ import { icon } from './ui/icons';
  */
 
 export interface AgentHost {
+  realmOpen(chapter: RealmChapter): boolean;
   world(): World;
   /** Sign, save and send a command that was already applied to the local world. */
   commit(cmd: Record<string, unknown>): void;
@@ -27,17 +30,32 @@ export interface AgentHost {
   /** Start an attack on a rival with these soldiers [spear, archer, sword, knight, catapult] (the same as the Army tab's attack button). */
   attack(key: string, units: number[]): boolean;
   /** How the other villages feel about us and what we have agreed with them. */
-  relations(): { key: string; name: string; relation: number; married: boolean; trade: boolean; peace: boolean; alliance: boolean }[];
-  /** The same as the trade form in the peers pane: action 'gift' | 'envoy' | 'alliance' | 'marriage' | 'war'. True when the party or caravan set out (the game shows the reason on screen when not). */
+  /** `relation` includes what their honour adds; `why` is the breakdown ([reason, value, days left (0: no end date)]); `war_lawful`: a war arriving now would not be war without defiance. */
+  relations(): { key: string; name: string; relation: number; married: boolean; trade: boolean; peace: boolean; alliance: boolean; honour: number; my_honour: number; why: { reason: string; value: number; days: number }[]; war_lawful: boolean }[];
+  /** The same as the trade form in the peers pane: action 'gift' | 'envoy' | 'alliance' | 'marriage' | 'defy' | 'war'. True when the party or caravan set out (the game shows the reason on screen when not). */
   diplomacy(key: string, action: string, res: number, amount: number): boolean;
+  /** The war with the Crown (siege_crown.rs): the royal city's siege as the Crown card shows it, the punitive army, the outcome so far. */
+  crownSiege(): Record<string, unknown>;
+  /** Field army `id` marches on the royal city and goes in against the ring in front when it gets there (the Crown card's attack). False: no such army, or it cannot go. */
+  attackCrown(id: number): boolean;
+  /** The manor's runaways (manor.ts): towns that hold ours (and whether a bailiff rides), and other lords' bailiffs waiting for our answer. */
+  manorTowns(): { key: string; name: string; held: number; bailiff_riding: boolean }[];
+  manorReclaims(): { key: string; name: string; demands: number }[];
+  /** Do what a Manor section button does: 'manor:reclaim:tag:n', 'manor:give:tag:n' or 'manor:keep:tag:n' (the page builds the tag; see main.ts onAct). */
+  manorAct(a: string): void;
+  feudal(key: string, kind: number, arg: number): boolean;
+  /** A village's tag (who it is in the core). */
+  tagOf(key: string): number;
 }
 
 /** Tools the agent may call. Anything else is refused. */
-export const AGENT_TOOLS = ['observe', 'catalog', 'buildings', 'probe', 'can_place', 'place', 'upgrade', 'option', 'demolish', 'repair', 'train', 'garrison', 'drawbridge', 'form_army', 'march_army', 'recall_army', 'defend_army', 'rivals', 'attack', 'prices', 'choice', 'decide', 'bribe', 'relations', 'envoy', 'gift', 'alliance', 'marriage', 'declare_war'] as const;
+export const AGENT_TOOLS = ['observe', 'catalog', 'buildings', 'probe', 'can_place', 'place', 'upgrade', 'option', 'demolish', 'repair', 'train', 'garrison', 'drawbridge', 'form_army', 'march_army', 'recall_army', 'defend_army', 'rivals', 'attack', 'prices', 'choice', 'decide', 'bribe', 'relations', 'envoy', 'gift', 'alliance', 'marriage', 'defy', 'declare_war', 'crown', 'crown_trade', 'buy_licence', 'crown_siege', 'attack_crown', 'manor', 'manor_set', 'realm', 'homage', 'summon', 'arbitrate', 'enfeoff'] as const;
 /** The most goods one gift may carry (the game itself allows 500). */
 export const MAX_GIFT = 100;
 
-const MUTATING = new Set(['place', 'upgrade', 'option', 'demolish', 'repair', 'train', 'garrison', 'drawbridge', 'form_army', 'march_army', 'recall_army', 'defend_army', 'attack', 'decide', 'bribe', 'envoy', 'gift', 'alliance', 'marriage', 'declare_war']);
+const MUTATING = new Set(['place', 'upgrade', 'option', 'demolish', 'repair', 'train', 'garrison', 'drawbridge', 'form_army', 'march_army', 'recall_army', 'defend_army', 'attack', 'decide', 'bribe', 'envoy', 'gift', 'alliance', 'marriage', 'defy', 'declare_war', 'crown_trade', 'buy_licence', 'attack_crown', 'manor_set', 'homage', 'summon', 'arbitrate', 'enfeoff']);
+/** The most goods one cart to the Crown may carry from an agent (the game itself allows 500). */
+export const MAX_CROWN_CART = 200;
 const NEVER_BUILD = new Set([15]);   // the town hall cannot be built (the game refuses it too)
 
 /** A token-bucket-ish limiter: a minimum gap between calls plus a budget per minute. */
@@ -188,10 +206,99 @@ export function startAgentBridge(host: AgentHost, port: number, token: string) {
       if (a.confirm !== true) throw new Error('marriage needs confirm: true. It costs 150 gold and binds for good.');
       return { ok: host.diplomacy(rivalKey(a), 'marriage', 0, 0) };
     },
+    realm() {
+      return { honour: w().honour(), liege: w().liege_tag(), bonds: Array.from(w().bonds_flat()),
+        inbox: Array.from(w().homage_inbox()), fiefs: Array.from(w().fiefs_flat()), bishop: Array.from(w().bishop_flat()) };
+    },
+    homage(a) {
+      const action = int(a.action ?? 1, 1, 4, 'action');
+      const days = int(a.days ?? 40, 1, 40, 'days'), soldiers = int(a.soldiers ?? 10, 1, 100, 'soldiers');
+      return { ok: host.feudal(rivalKey(a), action, days + 64 * soldiers + (a.castle_guard === true ? 8192 : 0) + (a.simple === true ? 16384 : 0)) };
+    },
+    summon(a) {
+      const days = int(a.days, 1, 40, 'days'), soldiers = int(a.soldiers, 1, 100, 'soldiers');
+      return { ok: host.feudal(rivalKey(a), 5, days + 64 * soldiers) };
+    },
+    arbitrate(a) {
+      const first = rivalKey(a), second = rivalKey({ key: a.other });
+      if (first === second) throw new Error('arbitration needs two distinct vassals');
+      return { first: host.feudal(first, 11, host.tagOf(second)), second: host.feudal(second, 11, host.tagOf(first)) };
+    },
+    enfeoff(a) {
+      const idx = int(a.site, 0, 4095, 'site');
+      if (a.confirm !== true) throw new Error('enfeoff needs confirm: true');
+      const ok = w().fief_act(3, idx);
+      if (ok) { host.commit({ op: 'fief', kind: 3, idx }); host.afterChange(); }
+      return { ok };
+    },
+    defy(a) {
+      if (!allowAttack) throw new Error('defying other players is switched off. The human must open the game with allow_attack=1 to allow it.');
+      if (a.confirm_attack !== true) throw new Error('defy needs confirm_attack: true. Treaties and marriage with them end, and it costs 10 honour unless they wronged you first.');
+      return { ok: host.diplomacy(rivalKey(a), 'defy', 0, 0) };
+    },
     declare_war(a) {
       if (!allowAttack) throw new Error('declaring war on other players is switched off. The human must open the game with allow_attack=1 to allow it.');
-      if (a.confirm_attack !== true) throw new Error('declare_war needs confirm_attack: true. Treaties end and relations collapse.');
+      if (a.confirm_attack !== true) throw new Error('declare_war needs confirm_attack: true. Treaties end and relations collapse; without a defiance in force (see relations: war_lawful) it costs 25 honour.');
       return { ok: host.diplomacy(rivalKey(a), 'war', 0, 0) };
+    },
+    crown() {   // the Crown (crown.rs): its opinion and why, the tribute, the demand waiting, the licence, soldiers on service, and its market today
+      const world = w(), c = Array.from(world.crown_flat()), f = Array.from(world.opinion_flat(-1)), m = Array.from(world.crown_market_flat()), back = Array.from(world.crown_returns_flat());
+      const why: { reason: string; value: number; days: number }[] = []; for (let i = 0; i + 2 < f.length; i += 3) why.push({ reason: CROWN_REASONS[f[i]] ?? `reason ${f[i]}`, value: f[i + 1], days: f[i + 2] });
+      const market: Record<string, unknown>[] = []; for (let i = 0; i + 7 < m.length; i += 8) market.push({ resource: RES[m[i]]?.key, stock: m[i + 2], target: m[i + 1], deals: m[i + 3] === 1 ? 'buys' : m[i + 3] === 2 ? 'sells' : 'neither', pays: m[i + 4] / 100, most_ask: m[i + 5] / 100, asks: m[i + 6] / 100, quota_left: m[i + 7] });
+      const returning: Record<string, unknown>[] = []; for (let i = 0; i + 3 < back.length; i += 4) returning.push({ resource: RES[back[i]]?.key, amount: back[i + 1], ticks_left: back[i + 2], refused: back[i + 3] ? CROWN_REFUSALS[back[i + 3]] : undefined });
+      return {
+        opinion: c[0], why, title: c[12], eligible_title: c[11], grant_at: 20,
+        tribute: { owed: { grain: c[1], iron: c[2], gold: c[3] }, state: ['none owed', 'owed', 'overdue'][c[4]], days: c[5], next_in_days: c[17], next: { grain: c[18], iron: c[19], gold: c[20] } },
+        demand: c[6] >= 0 ? { kind: c[6], title: CHOICES[c[6]]?.title, options: CHOICES[c[6]]?.options, soldiers_or_coins: c[7] } : null,
+        licence: c[8] === 1, licence_price: c[9], unlicensed_works: c[10] === 1, serving: c[13], serving_back_in_days: c[14], warnings: c[15], cart_days: c[16], carts_out: c[21], carts_back: c[22], market, returning,
+      };
+    },
+    crown_trade(a) {   // a cart to the Crown: sell goods for coin (want gold), buy a good with coin (resource gold, want the good), or trade goods for the licence (want 'licence')
+      const res = RES.findIndex(r => r.key === a.resource); if (res < 0) throw new Error(`resource must be one of ${RES.map(r => r.key).join(', ')}`);
+      const want = a.want === undefined ? 8 : a.want === 'licence' ? WANT_LICENCE : RES.findIndex(r => r.key === a.want); if (want < 0) throw new Error('want must be a resource key or "licence"');
+      const amount = int(a.amount, 1, MAX_CROWN_CART, 'amount'), ask = a.ask === undefined ? 0 : int(a.ask, 0, 100000, 'ask (hundredths of a coin a unit)');
+      const code = w().crown_trade(res, amount, want, ask, 0);
+      if (code === 0) { host.commit({ op: 'crown', kind: 1, idx: res, x: amount, y: want, rot: ask, ax: 0 }); host.afterChange(); }
+      return { ok: code === 0, code, reason: code === 0 ? 'the cart sets out for the Crown: it is decided when it arrives (see crown.returning)' : code === -2 ? 'not enough in store' : code === -4 ? 'every cart is on the road' : code === -1 ? 'the Crown does not trade that way (goods for gold, gold for a good, goods for the licence)' : `code ${code}` };
+    },
+    buy_licence(a) { if (a.confirm !== true) throw new Error('buy_licence needs confirm: true. It costs gold (see crown: licence_price).'); const code = w().buy_licence(); if (code === 0) { host.commit({ op: 'crown', kind: 2 }); host.afterChange(); } return { ok: code === 0, code, reason: code === 0 ? 'licence held' : code === -6 ? 'not enough gold' : code === -22 ? 'the Crown will not deal with you' : 'held already' }; },
+    crown_siege() { return host.crownSiege(); },
+    manor() {   // the manor (manor.rs): villeins and free tenants, the demesne, the dues against the custom, grievances, the court, runaways, after a plague, a revolt's demands
+      const m = parseManor(w().manor_flat());
+      return {
+        villein_pct: m.villeinPct, villeins: m.villeins, free_tenants: m.free, demesne_pct: m.demesne * 25, demesne_step: m.demesne,
+        dues: DUES.filter(d => m.dues & d.bit).map(d => d.name.toLowerCase()), custom: m.customSet ? { demesne_step: m.customDemesne, dues: DUES.filter(d => m.customDues & d.bit).map(d => d.name.toLowerCase()) } : { fixed_in_days: m.customIn },
+        steps_above_custom: m.above, grievances: m.grievances, revolt_possible_at: m.revoltAt, good_lord_days: m.goodLord, manor_happiness: m.happy, farm_pace_pct: m.pace, rent_pct: m.rent, dues_a_day: m.duesDay,
+        boon: { days_left: m.boonDays, this_year: m.boons }, court: m.court ? { in_days: m.courtIn, last_fines: m.fines, manumission_in_days: m.manumitWait, would_free: m.manumitN, price_each: m.manumitPrice } : null,
+        labour: ['none', 'asked (see choice)', 'commuted', 'statute', 'ignored'][m.labour] ?? 'none', labour_days: m.labourDays, commuted: m.commuted,
+        revolt: m.revolt ? { rebels: m.rebels, demands: demandsText(m.demands), demands_mask: m.demands } : null, revolts: m.revolts,
+        runaways_waiting: m.runaways, runaways_in_towns: host.manorTowns(), got_back: m.gotBack, harboured_here: m.harboured, bailiffs_waiting: host.manorReclaims(),
+      };
+    },
+    manor_set(a) {   // the manor's decrees and runaways: demesne (0-3, steps of 25%), dues (names), boon: true, manumit: true, reclaim: a town's key, give_back / keep: a lord's key
+      const did: string[] = [], act = (kind: number, v: number, what: string) => { const code = w().realm_act(kind, v); if (code === 0) { host.commit({ op: 'realm', kind, idx: v }); did.push(what); } else did.push(`${what} refused (code ${code})`); };
+      if (a.demesne !== undefined) act(6, int(a.demesne, 0, 3, 'demesne (steps of 25%)'), 'demesne');
+      if (a.dues !== undefined) {
+        if (!Array.isArray(a.dues)) throw new Error(`dues must be a list of ${DUES.map(d => d.name.toLowerCase()).join(', ')} (empty: waive all)`);
+        let mask = 0; for (const n of a.dues) { const d = DUES.find(d => d.name.toLowerCase() === String(n).toLowerCase()); if (!d) throw new Error(`unknown due ${String(n)}`); mask |= d.bit; }
+        act(7, mask, 'dues');
+      }
+      if (a.boon === true) act(8, 1, 'boon-work');
+      if (a.manumit === true) act(9, 0, 'manumission');
+      const town = (k: unknown) => { const key = rivalKey({ key: k }); return host.tagOf(key); };
+      if (a.reclaim !== undefined) { const tag = town(a.reclaim), held = host.manorTowns().find(t => host.tagOf(t.key) === tag)?.held ?? 0; if (!held) did.push('none of your runaways are in that town'); else { host.manorAct(`manor:reclaim:${tag}:${held}`); did.push('bailiff sent'); } }
+      for (const [field, verb] of [['give_back', 'give'], ['keep', 'keep']] as const) if (a[field] !== undefined) {
+        const tag = town(a[field]), r = host.manorReclaims().find(x => host.tagOf(x.key) === tag);
+        if (!r) did.push(`no bailiff from that lord is waiting`); else { host.manorAct(`manor:${verb}:${tag}:${r.demands}`); did.push(verb === 'give' ? 'runaways given back' : 'runaways kept'); }
+      }
+      if (!did.length) throw new Error('manor_set needs one of demesne, dues, boon, manumit, reclaim, give_back, keep');
+      host.afterChange();
+      return { ok: !did.some(d => / refused|none|no bailiff/.test(d)), did };
+    },   // the siege of the royal city: the ring in front, its garrison and waves, the reserve, repairs, and the punitive army
+    attack_crown(a) {   // war on one's liege: fenced like an attack on a player (felony without a defiance: honour -25; a failed siege brings the punitive army)
+      if (!allowAttack) throw new Error('attacking the Crown is switched off. The human must open the game with allow_attack=1 to allow it.');
+      if (a.confirm_attack !== true) throw new Error('attack_crown needs confirm_attack: true. It is rebellion: without a defiance in force it is felony (honour -25), the Crown\'s opinion collapses, and a failed siege brings its punitive army.');
+      return { ok: host.attackCrown(int(a.army_id, 1, 100000, 'army_id')) };
     },
     attack(a) {
       if (!allowAttack) throw new Error('attacking other players is switched off. The human must open the game with allow_attack=1 to allow it.');
@@ -205,6 +312,12 @@ export function startAgentBridge(host: AgentHost, port: number, token: string) {
   function handle(tool: string, args: Record<string, unknown>): { ok: boolean; result?: unknown; error?: string; retry_after_ms?: number } {
     if (!(AGENT_TOOLS as readonly string[]).includes(tool) || !tools[tool]) return { ok: false, error: `unknown tool ${tool}` };
     if (paused) return { ok: false, error: 'the human has paused the agent' };
+    const chapter = tool === 'attack_crown' ? 'siege'
+      : tool === 'enfeoff' ? 'fiefs'
+      : tool === 'crown_trade' || tool === 'buy_licence' ? 'crown'
+      : tool === 'homage' ? realmActionChapter(`homage:${args.action ?? 1}`)
+      : ['marriage', 'defy', 'summon', 'arbitrate'].includes(tool) ? 'homage' : undefined;
+    if (chapter && !host.realmOpen(chapter)) return { ok: false, error: realmUnlockText(chapter) };
     const wait = (MUTATING.has(tool) ? acts : looks).take(Date.now());
     if (wait) return { ok: false, error: `slow down: the agent plays at human pace. Try again in ${Math.ceil(wait / 100) / 10}s.`, retry_after_ms: wait };
     try {

@@ -2,7 +2,7 @@ import { cleanWorld, withWorld } from '../worldname';
 import { touchHint, touchWording } from '../touchtext';
 import { studyLock, ARMY_STUDIES, type Study } from '../research';
 import { dayPhase, clockText, nightFactor } from '../daycycle';
-import { HALF } from '../render/terrain';
+import { mapToWorld } from './minimap';
 import { CATS, RES, defs, units, fmtCost, resIcon, KIND_ICON, LEVEL_TOOL, PLANT_TOOL, PAINT_TOOL, TIER_NAMES, tierName, type BuildingDef } from '../data';
 import { buildSearch } from '../buildsearch';
 import { ORDER_NAMES, TROOP_GROUPS } from '../battlefield';
@@ -28,6 +28,8 @@ import { loadFlag, saveFlag } from '../flag';
 import { versionLabel } from '../version';
 import { renderNotes } from '../releasenotes';
 import { modals } from './modal';
+import { REALM_LESSONS, realmUnlockText } from '../realm-guide';
+import { searchGlossary } from '../realm-glossary';
 import { mountDropdowns } from './dropdown';
 
 /** The keys bound to an action, as they are now (after any rebinding), e.g. "W / Z / ↑". */
@@ -133,7 +135,13 @@ const BATTLE_TARGET_HINTS: Record<number, string> = {
   4: 'Click or tap a point around the enemy to flank',
 };
 
-export interface PeerRow { key: string; name: string; where?: string; online?: boolean; pop: number; buildings: number; sync: string; busy: boolean; rel?: number; married?: boolean; treaties?: number }
+export interface PeerRow { key: string; name: string; where?: string; online?: boolean; pop: number; buildings: number; sync: string; busy: boolean; rel?: number; married?: boolean; treaties?: number;
+  /** Their honour (read off our copy of their village), ours, why they feel the way they do (days 0: no end date), and whether a war on them now would be lawful (feudal.rs). */
+  honour?: number; myHonour?: number; why?: { reason: string; value: number; days: number }[]; lawful?: boolean }
+/** A one-line account of why a village feels the way it does, strongest reason first. */
+export const whyText = (why: { reason: string; value: number; days: number }[] | undefined) => !why?.length ? 'No dealings yet.'
+  : [...why].sort((a, b) => Math.abs(b.value) - Math.abs(a.value)).map(m => `${m.reason} ${m.value > 0 ? '+' : ''}${m.value}${m.days ? ` (${m.days} d)` : ''}`).join(' · ');
+const honourWord = (h: number) => h >= 75 ? 'renowned' : h >= 55 ? 'honourable' : h >= 45 ? 'of fair name' : h >= 25 ? 'doubted' : 'faithless';
 const relWord = (r: number) => r >= 80 ? 'devoted' : r >= 50 ? 'friendly' : r >= 20 ? 'warm' : r > -20 ? 'neutral' : r > -50 ? 'cool' : r > -80 ? 'hostile' : 'sworn enemies';
 
 import { parseWinter, winterTip, winterWarning, winterLines } from '../winter';
@@ -210,7 +218,7 @@ export class UI {
     return `
 <div id="stage"><canvas id="gl"></canvas><div class="vignette"></div><div id="labels"></div></div>
 <header class="topbar" hidden id="topbar">
-  <div class="brand"><h1>Flanders</h1><span class="sub" id="sub">Day 1 · Spring</span></div>
+  <div class="brand"><h1>Flanders</h1><span class="sub" id="sub">Day 1 · Spring</span><span class="sub" id="feudal-obligations" title="See the Feudal realm in your town hall" hidden></span></div>
   <div class="treasury" id="treasury"></div>
   <div class="vitals">
     <button type="button" class="pill" id="v-pop" aria-label="Open villagers" title="Villagers / housing"><span class="ic">${icon('pop', 16)}</span><b>0</b></button>
@@ -228,6 +236,7 @@ export class UI {
   <button class="btn" id="btn-home" aria-label="Go to your town hall" title="Go to your town hall (centre the camera on your village)">${bi('townhall')} Home</button>
   <button class="btn" id="btn-bell" hidden aria-pressed="false" aria-label="Notifications" title="Show the battle notice">${bi('attack')}</button>
   <button class="btn" id="btn-mp" title="Players in this world">${bi('globe')} <span id="mp-count">Online</span></button>
+  <button type="button" class="btn" id="btn-help" title="Help and medieval glossary" aria-label="Help and medieval glossary" aria-haspopup="dialog"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor"/><path d="M6 6a2 2 0 1 1 3.2 1.6C8.5 8.1 8 8.5 8 9.5" fill="none" stroke="currentColor" stroke-linecap="round"/><circle cx="8" cy="11.5" r=".65" fill="currentColor"/></svg></button>
   <button class="btn" id="btn-settings" title="Settings: display, sound, controls, your data, about">${bi('gear')} Settings</button>
   </div>
 </header>
@@ -340,7 +349,7 @@ export class UI {
     <div class="btnrow"><button class="pbtn danger" id="selected-demolish" data-act="demolish" hidden>Demolish</button></div>
   </section>
 </aside>
-<div id="minimap-card" hidden><div class="cap" id="mm-cap" title="Hide / show the minimap"><span>REALM</span><span id="mm-hint">click to travel</span><b id="mm-chev">▾</b></div><canvas id="minimap" width="190" height="190"></canvas>
+<div id="minimap-card" hidden><div class="cap" id="mm-cap" title="Hide / show the minimap"><span>REALM</span><span id="mm-hint">click to travel</span><b id="mm-chev">▾</b></div><canvas id="minimap" width="252" height="144"></canvas>
   <div class="layers" role="group" aria-label="Map layers">
     <button class="btn small" id="btn-map" title="Full-screen map (M)">${bi('map', 14)} Map</button>
     <button class="btn small" id="btn-cov" aria-pressed="false" title="Show how far wells and towers reach, and what they leave unprotected (C)">${bi('coverage', 14)} Reach</button>
@@ -465,6 +474,24 @@ export class UI {
     <div class="btnrow"><button class="pbtn primary" data-close="settings">Done</button></div>
   </div>
 </div>
+<div class="overlay" id="realm-help" hidden>
+  <div class="sheet wide" aria-labelledby="realm-help-heading">
+    <div class="realm-help-head"><h2 id="realm-help-heading">Help</h2><button type="button" class="pbtn" data-close="realm-help" aria-label="Close help">${bi('close', 14)}</button></div>
+    <label for="realm-help-search">Search medieval terms</label>
+    <input id="realm-help-search" type="search" placeholder="Homage, scutage, crenellate…" autocomplete="off" autofocus>
+    <div class="realm-help-body">
+      <section id="realm-help-guide"><h3>Your first five days</h3>
+        <ol>${Object.values(REALM_LESSONS).map(lesson => `<li><strong>${lesson.title}</strong> <span class="muted">· ${lesson.where}</span><p>${lesson.text}</p></li>`).join('')}</ol>
+        <button type="button" class="pbtn" id="realm-help-settings">Open Gameplay settings</button>
+      </section>
+      <section aria-labelledby="realm-glossary-heading">
+        <h3 id="realm-glossary-heading">Medieval glossary</h3>
+        <p id="realm-help-status" class="muted" role="status"></p>
+        <dl id="realm-help-results"></dl>
+      </section>
+    </div>
+  </div>
+</div>
 <div class="overlay" id="restart" hidden>
   <div class="sheet wide"></div>
 </div>
@@ -478,7 +505,7 @@ export class UI {
     <p class="muted">Choose how many of each troop leave to form a new army. The rest stay behind.</p>
     <div id="split-rows"></div>
     <p class="muted" id="split-sum"></p>
-    <div class="btnrow"><button type="button" class="pbtn" data-close="split">Cancel</button><button id="split-go" class="pbtn primary">Split off</button></div>
+    <div class="btnrow"><button type="button" class="pbtn" data-close="split">Cancel</button><button type="button" id="split-pace" class="pbtn" title="One army for the foot soldiers, one for the riders, one for the siege engines: each marches at its own speed" hidden>By pace</button><button id="split-go" class="pbtn primary">Split off</button></div>
   </form>
 </div>
 <div class="overlay clear" id="mp" hidden>
@@ -545,6 +572,9 @@ export class UI {
     this.initTitleTips();
     $('sub').onclick = () => this.openWinter();
     $('btn-settings').onclick = () => this.openSettings(this.lastSettingsSection);
+    $('btn-help').onclick = () => this.openRealmHelp();
+    $('realm-help-settings').onclick = () => { this.modal('realm-help', false); this.openSettings('game'); };
+    $('realm-help-search').addEventListener('input', () => { this.drawRealmHelp(); $('realm-help-guide').parentElement!.scrollTop = 0; });
     const restart = mountRestart($('restart'), { info: () => this.h.restartInfo(), run: () => this.h.restartRun(), restore: () => this.h.restartRestore(), backup: () => downloadBackup(), toast: (t, k) => this.toast(t, k) });
     this.restartSection = () => { void restart.drawSection($('restart-section')); };
     this.initSettingsTabs();
@@ -584,6 +614,7 @@ export class UI {
       if (go(take)) { this.splitDone = null; this.modal('split', false); }
     };
     $('split-rows').oninput = () => this.splitSum();
+    $('split-pace').onclick = () => { const pace = this.splitPace; this.splitDone = null; this.splitPace = null; this.modal('split', false); pace?.(); };
     $('work-body').onclick = e => this.workClick(e); $('work-body').onchange = e => this.workChange(e);
     for (const id of ['work-body', 'pane-sel']) $(id).addEventListener('pointerdown', e => { if ((e.target as HTMLElement).matches?.('input[type=range]')) this.sliding = true; });
     addEventListener('pointerup', () => { setTimeout(() => (this.sliding = false), 0); });
@@ -607,7 +638,7 @@ export class UI {
     $('btn-map').onclick = () => this.toggleMap(); $('btn-full').onclick = () => toggleFullscreen();
     // iPhone Safari has no element full screen: the button would do nothing there, so it goes, with its row in the settings (audit B7)
     if (!document.fullscreenEnabled) { const row = $('btn-full').closest('.setrow') as HTMLElement | null; (row ?? $('btn-full')).hidden = true; }   // (toggleFullscreen uses the standard API)
-    $('bigmap').onclick = e => { const r = $('bigmap').getBoundingClientRect(); this.h.minimapClick(((e.clientX - r.left) / r.width - 0.5) * HALF * 2, ((e.clientY - r.top) / r.height - 0.5) * HALF * 2); this.toggleMap(false); };
+    $('bigmap').onclick = e => { const r = $('bigmap').getBoundingClientRect(); this.h.minimapClick(...mapToWorld((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height)); this.toggleMap(false); };
     // the browser's own context menu never shows: right-click belongs to the game
     addEventListener('contextmenu', e => e.preventDefault(), true);
     addEventListener('selectstart', e => { if (!(e.target as Node).parentElement?.closest('input,textarea')) e.preventDefault(); });
@@ -618,7 +649,7 @@ export class UI {
     document.addEventListener('fullscreenchange', () => { $('btn-full').innerHTML = document.fullscreenElement ? `${bi('windowed')} Leave full screen` : `${bi('fullscreen')} Full screen`; });
     $('minimap').onclick = e => {
       const r = this.minimap.getBoundingClientRect();
-      this.h.minimapClick(((e.clientX - r.left) / r.width - 0.5) * HALF * 2, ((e.clientY - r.top) / r.height - 0.5) * HALF * 2);
+      this.h.minimapClick(...mapToWorld((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height));
     };
     $('pane-village').onclick = $('mp').onclick = e => {
       const ally = (e.target as HTMLElement).closest<HTMLElement>('[data-ally]');
@@ -763,6 +794,31 @@ export class UI {
 
   /** Show the rules fingerprint (the hash other players compare) next to the build in The shared world and in the home page tooltip. */
   setRules(fp: string) { const t = `${versionLabel()} · rules ${fp}`; $('mp-build').textContent = t; $('home-version').title = `Rules fingerprint ${fp}: players with the same one play by the same rules.`; }
+  private feudalDiplomacyOpen = false;
+  setFeudalDiplomacy(open: boolean) {
+    this.feudalDiplomacyOpen = open;
+    for (const id of ['dip-marry', 'dip-defy', 'dip-staged']) {
+      const el = document.getElementById(id);
+      if (el) el.hidden = id === 'dip-staged' ? open : !open;
+    }
+  }
+
+  openRealmHelp() {
+    ($('realm-help-search') as HTMLInputElement).value = '';
+    this.drawRealmHelp();
+    $('realm-help-guide').parentElement!.scrollTop = 0;
+    this.modal('realm-help', true);
+  }
+  private drawRealmHelp() {
+    const query = ($('realm-help-search') as HTMLInputElement).value.trim();
+    const results = searchGlossary(query);
+    $('realm-help-guide').hidden = query.length > 0;
+    $('realm-help-status').textContent = query
+      ? results.length ? `${results.length} ${results.length === 1 ? 'term' : 'terms'} found` : 'No terms found. Try a shorter search.'
+      : '';
+    $('realm-help-results').innerHTML = results.map(({ term, meaning }) => `<dt>${esc(term)}</dt><dd>${esc(meaning)}</dd>`).join('');
+  }
+
   private lastSettingsSection = 'display';
   private restartSection = () => {};
   /** The one settings page: Display, Sound, Gameplay, Controls, Data and network, About (and the test tools when they are on). */
@@ -1126,12 +1182,12 @@ export class UI {
     const query = $<HTMLInputElement>('villager-search').value.trim().toLowerCase();
     const work = (v: VillagerEntry) => v.job ?? (v.kind === 15 ? 'Village resident' : defs[v.kind]?.name ?? 'Village resident');
     const visible = rows.filter(row => (this.workplaceFilter === null || row.workplace === this.workplaceFilter)
-      && `${row.name} ${work(row)}`.toLowerCase().includes(query));
+      && `${row.name} ${work(row)} ${row.status ?? ''}`.toLowerCase().includes(query));
     const sig = JSON.stringify([visible, sheltering]);
     if (sig === this.villagersSig) return;
     this.villagersSig = sig;
     $('villagers-note').textContent = sheltering ? 'Villagers are sheltering indoors.' : visible.length ? '' : 'No villagers match.';
-    $('villagers-list').innerHTML = visible.map(v => `<li><span><b>${esc(v.name)}</b><small>${esc(work(v))}</small></span>
+    $('villagers-list').innerHTML = visible.map(v => `<li><span><b>${esc(v.name)}</b><small>${esc(work(v))}${v.status ? ` · ${esc(v.status)}` : ''}</small></span>
       <button class="pbtn" data-follow="${v.id}" ${sheltering ? 'disabled' : ''}>Follow</button></li>`).join('');
   }
   setFollowing(name: string | null) {
@@ -1149,9 +1205,11 @@ export class UI {
   }
 
   private splitDone: ((take: number[]) => boolean) | null = null;
+  private splitPace: (() => void) | null = null;
   /** Ask which troops leave an army. `done` gets the counts per kind and returns true to close the card. */
-  openSplit(have: readonly number[], done: (take: number[]) => boolean) {
-    this.splitDone = done;
+  /** `pace`, when given, offers a one-press split into an army for each pace (foot, riders, engines). */
+  openSplit(have: readonly number[], done: (take: number[]) => boolean, pace: (() => void) | null = null) {
+    this.splitDone = done; this.splitPace = pace; $('split-pace').hidden = !pace;
     $('split-rows').innerHTML = have.map((n, i) => n > 0
       ? `<div class="mrow"><span class="mi">${unitIcon(i, 24)}</span><span class="mn">${units[i].name}<small>${n} in the army</small></span>
         <input type="number" inputmode="numeric" enterkeyhint="done" min="0" max="${n}" step="1" value="${Math.floor(n / 2)}" data-have="${n}" aria-label="${units[i].name} to split off"></div>`
@@ -1315,11 +1373,13 @@ export class UI {
   }
 
   /** Rival villages in the shared world. */
-  setPeers(rows: PeerRow[], world: string) {
+  /** `crown`: the Crown's royal city (docs/FEUDAL-PLAN.md 3.4.7), listed first; nobody plays it, so it is no target in the army form. */
+  setPeers(rows: PeerRow[], world: string, crown?: { name: string; where: string; pop: number; buildings: number } | null) {
     this.peers = rows;
     $('mp-count').textContent = rows.length ? `${rows.length + 1} players` : 'Online';
     $('mp-world').textContent = world;
-    const list = rows.length ? rows.map(r => `<li><b>${esc(r.name)}</b> — ${r.pop} villagers, ${r.buildings} buildings · ${r.sync} <button class="chip" data-peer="${esc(r.key)}">Visit</button> <button class="chip" data-watch="${esc(r.key)}" title="Replay this player's history">Watch history</button>${(r.treaties ?? 0) & 4 ? ` <button class="chip" data-ally="ask" data-key="${esc(r.key)}" title="Ask your ally for help">Ask for help</button> <button class="chip" data-ally="recall" data-key="${esc(r.key)}" title="Ask your ally to send your soldiers, who are guests in their village, home">Recall my soldiers</button> <button class="chip" data-ally="guests" data-key="${esc(r.key)}" title="Send your ally's soldiers, who are guests in your village, home">Send their soldiers home</button>` : ''}</li>`).join('') : '<li class="muted">Nobody else is here yet.</li>';
+    const king = crown ? `<li class="crown"><b>${esc(crown.name)}</b> — the Crown · ${crown.pop} people, ${crown.buildings} buildings · ${esc(crown.where)} <button class="chip" data-peer="crown">Visit</button></li>` : '';
+    const list = king + (rows.length ? rows.map(r => `<li><b>${esc(r.name)}</b> — ${r.pop} villagers, ${r.buildings} buildings${r.honour !== undefined ? ` · honour ${r.honour}` : ''} · ${r.sync} <button class="chip" data-peer="${esc(r.key)}">Visit</button> <button class="chip" data-watch="${esc(r.key)}" title="Replay this player's history">Watch history</button>${(r.treaties ?? 0) & 4 ? ` <button class="chip" data-ally="ask" data-key="${esc(r.key)}" title="Ask your ally for help">Ask for help</button> <button class="chip" data-ally="recall" data-key="${esc(r.key)}" title="Ask your ally to send your soldiers, who are guests in their village, home">Recall my soldiers</button> <button class="chip" data-ally="guests" data-key="${esc(r.key)}" title="Send your ally's soldiers, who are guests in your village, home">Send their soldiers home</button>` : ''}</li>`).join('') : '<li class="muted">Nobody else is here yet.</li>');
     $('peer-list').innerHTML = list; $('mp-peers').innerHTML = list;
     const form = $('attack-form');
     const sig = rows.map(r => r.key + r.busy + r.name + r.where).join(',');
@@ -1334,10 +1394,12 @@ export class UI {
            <div class="trade-row"><select id="trd-res" aria-label="Goods">${RES.map((r, i) => `<option value="${i}">${r.name}</option>`).join('')}</select><label class="tfield" title="Amount"><span>#</span><input type="number" inputmode="numeric" enterkeyhint="done" min="1" max="500" value="50" id="trd-amt"></label><label class="tfield" title="Spearmen as escort"><span>${bi('shield', 14)}</span><input type="number" inputmode="numeric" enterkeyhint="done" min="0" value="0" id="trd-esc"></label></div>
            <div class="btnrow"><button class="pbtn" id="trd-send">${bi('caravan')} Send caravan</button><button class="pbtn" id="trd-gift" title="Send the goods as a gift: nothing is paid, but relations improve. A village that loathes you turns it back">${bi('caravan')} Send as gift</button><button class="pbtn" id="trd-pact">${bi('pact')} Trade pact</button><button class="pbtn" id="trd-peace">${bi('peace')} Peace</button></div>
            <h4>Diplomacy</h4><p class="muted" id="dip-rel"></p>
-           <div class="btnrow"><button class="pbtn" id="dip-envoy" title="Send an envoy with gifts (20 gold, once every 3 days): relations improve when he arrives">${bi('envoy')} Envoy</button><button class="pbtn" id="dip-ally" title="An alliance needs a trade pact and warm relations">${bi('alliance')} Alliance</button><button class="pbtn" id="dip-marry" title="Marry into their house: 150 gold, needs good relations. The wedding party takes the road and the marriage binds on arrival">${bi('marriage')} Marriage</button><button class="pbtn danger" id="dip-war" title="A herald rides to them; when he arrives treaties end and relations collapse">${bi('war')} Declare war</button></div>`
+           <div class="btnrow"><button class="pbtn" id="dip-envoy" title="Send an envoy with gifts (20 gold, once every 3 days): relations improve when he arrives">${bi('envoy')} Envoy</button><button class="pbtn" id="dip-ally" title="An alliance needs a trade pact and warm relations">${bi('alliance')} Alliance</button><button class="pbtn" id="dip-marry" ${this.feudalDiplomacyOpen ? '' : 'hidden'} title="Marry into their house: 150 gold, needs good relations. The wedding party takes the road and the marriage binds on arrival">${bi('marriage')} Marriage</button><button class="pbtn" id="dip-defy" ${this.feudalDiplomacyOpen ? '' : 'hidden'} title="Formally renounce your bond with them: when the herald arrives your treaties and marriage end, and a war a day or more later is lawful. Costs 10 honour unless they wronged you first">${bi('war')} Defy</button><button class="pbtn danger" id="dip-war" title="A herald rides to them; when he arrives treaties end and relations collapse. Without a defiance in force it is war without defiance: honour -25, and everyone thinks less of you">${bi('war')} Declare war</button></div>
+           <p id="dip-staged" class="muted" ${this.feudalDiplomacyOpen ? 'hidden' : ''}>${realmUnlockText('homage')}</p>
+           <p class="muted" id="dip-why"></p><p class="muted" id="dip-warn" hidden></p>`
         : '<p class="muted">No other villages to attack yet — invite someone, or wait for neighbours to arrive.</p>';
       const trade = (action: string) => { const key = ($('atk-target') as HTMLSelectElement).value; this.h.trade(key, action, Number(($('trd-res') as HTMLSelectElement).value), Number(($('trd-amt') as HTMLInputElement).value) || 0, Number(($('trd-esc') as HTMLInputElement).value) || 0); };
-      for (const [id, a] of [['trd-send', 'caravan'], ['trd-gift', 'gift'], ['trd-pact', 'pact'], ['trd-peace', 'peace'], ['dip-envoy', 'envoy'], ['dip-ally', 'alliance'], ['dip-marry', 'marriage'], ['dip-war', 'war']] as const) { const b = document.getElementById(id); if (b) b.onclick = () => trade(a); }
+      for (const [id, a] of [['trd-send', 'caravan'], ['trd-gift', 'gift'], ['trd-pact', 'pact'], ['trd-peace', 'peace'], ['dip-envoy', 'envoy'], ['dip-ally', 'alliance'], ['dip-marry', 'marriage'], ['dip-defy', 'defy'], ['dip-war', 'war']] as const) { const b = document.getElementById(id); if (b) b.onclick = () => trade(a); }
       const goSel = document.getElementById('atk-sel');
       if (goSel) goSel.onclick = () => this.h.attackSelected(($('atk-target') as HTMLSelectElement).value);
       const goAid = document.getElementById('aid-sel');
@@ -1346,7 +1408,12 @@ export class UI {
     this.showAttackMode();
     const sel = document.getElementById('atk-target') as HTMLSelectElement | null, rel = document.getElementById('dip-rel');
     if (sel && rel) {
-      const show = () => { const r = rows.find(x => x.key === sel.value); rel.textContent = r ? `${r.name}: ${relWord(r.rel ?? 0)} (${r.rel ?? 0})${r.married ? ' · married into our house' : ''}${(r.treaties ?? 0) & 4 ? ' · allies' : ''}${(r.treaties ?? 0) & 2 ? ' · at peace' : ''}${(r.treaties ?? 0) & 1 ? ' · trade pact' : ''}` : ''; };
+      const show = () => {
+        const r = rows.find(x => x.key === sel.value), why = document.getElementById('dip-why'), warn = document.getElementById('dip-warn');
+        rel.textContent = r ? `${r.name}: ${relWord(r.rel ?? 0)} (${r.rel ?? 0})${r.married ? ' · married into our house' : ''}${(r.treaties ?? 0) & 4 ? ' · allies' : ''}${(r.treaties ?? 0) & 2 ? ' · at peace' : ''}${(r.treaties ?? 0) & 1 ? ' · trade pact' : ''}${r.honour !== undefined ? ` · honour ${r.honour} (${honourWord(r.honour)})` : ''}${r.myHonour !== undefined ? ` · your honour ${r.myHonour}` : ''}` : '';
+        if (why) why.textContent = r ? `Why: ${whyText(r.why)}` : '';
+        if (warn) { warn.hidden = !r || r.lawful !== false; warn.textContent = r && r.lawful === false ? `No defiance in force: declaring war on ${r.name} now is war without defiance (honour -25, and others think less of you). Defy them first and wait a day.` : ''; }
+      };
       sel.onchange = () => { show(); this.showAttackMode(); }; show();
     }
   }

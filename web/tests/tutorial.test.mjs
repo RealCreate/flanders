@@ -68,3 +68,65 @@ test('on a touch screen the first step explains the gestures, not the keyboard a
   assert.match(stepText(STEPS[0], false), /W A S D.*wheel/, 'the keyboard text stays for a mouse');
   for (const s of STEPS) assert.doesNotMatch(stepText(s, true), /\bclick/i, `${s.title}: no clicking on a touch screen`);
 });
+
+import { DAY_TICKS } from '../src/daycycle.ts';
+import { REALM_LESSONS, realmAvailable, realmActionChapter, realmUnlockText } from '../src/realm-guide.ts';
+import { GLOSSARY, searchGlossary } from '../src/realm-glossary.ts';
+
+test('feudal chapters unlock on the first tick of their day and stay available', () => {
+  const chapters = Object.entries(REALM_LESSONS);
+  assert.deepEqual(chapters.map(([, lesson]) => lesson.day), [1, 2, 3, 4, 5]);
+  for (const [chapter, lesson] of chapters) {
+    const opens = (lesson.day - 1) * DAY_TICKS;
+    if (opens) assert.equal(realmAvailable(chapter, opens - 1, false), false);
+    assert.equal(realmAvailable(chapter, opens, false), true);
+    assert.equal(realmAvailable(chapter, 40 * DAY_TICKS, false), true);
+    assert.equal(realmAvailable(chapter, 0, true), true);
+    assert.match(realmUnlockText(chapter), new RegExp(`day ${lesson.day}`));
+    assert.ok(STEPS.some(s => s.title === lesson.title));
+  }
+});
+
+test('the rollout gates new feudal actions and allows replies to existing obligations', () => {
+  for (const [act, chapter] of [
+    ['realm:6:1', 'manor'], ['crown:licence', 'crown'], ['crown:sell:0:50', 'crown'],
+    ['homage:1:19:680', 'homage'], ['marriage', 'homage'], ['defy', 'homage'],
+    ['fief:3:7', 'fiefs'], ['homage:16:19:7', 'fiefs'], ['bishop:1', 'fiefs'],
+    ['crown:attack', 'siege'],
+  ]) assert.equal(realmActionChapter(act), chapter, act);
+
+  for (const act of ['homage:3:19:680', 'homage:6:19:0', 'homage:19:19:0', 'homage:29:19:1',
+    'feudal-muster:19', 'crown:tribute', 'crown:turnback', 'manor:give:19:2', 'realm:1:0', 'gift']) {
+    assert.equal(realmActionChapter(act), undefined, act);
+  }
+});
+
+test('the glossary searches names, aliases and definitions across case and accents', () => {
+  assert.equal(searchGlossary(' SCUT ').at(0)?.term, 'Scutage');
+  assert.ok(searchGlossary('shield money').some(e => e.term === 'Scutage'));
+  assert.ok(searchGlossary('banalites').some(e => e.term === 'Dues'));
+  assert.ok(searchGlossary('license crenellation').some(e => e.term === 'Licence to crenellate'));
+  assert.ok(searchGlossary('soldier pledged').some(e => e.term === 'Hostage'));
+  assert.deepEqual(searchGlossary(''), GLOSSARY);
+  assert.deepEqual(searchGlossary('no-such-feudal-phrase'), []);
+});
+
+test('the immediate unlock setting persists through a reload and graphics preset changes', async () => {
+  const old = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const store = new Map(), storage = { getItem: key => store.get(key) ?? null, setItem: (key, value) => store.set(key, value) };
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: storage });
+  try {
+    const fresh = await import('../src/settings.ts?realm-guide-new');
+    assert.equal(fresh.settings().allRealmFeatures, false);
+    fresh.setSettings({ allRealmFeatures: true });
+    fresh.setSettings({ quality: 'low' });
+    assert.equal(fresh.settings().allRealmFeatures, true);
+    const reloaded = await import('../src/settings.ts?realm-guide-reload');
+    assert.equal(reloaded.settings().allRealmFeatures, true);
+    reloaded.setSettings({ allRealmFeatures: false });
+    assert.equal(reloaded.settings().allRealmFeatures, false);
+  } finally {
+    if (old) Object.defineProperty(globalThis, 'localStorage', old);
+    else delete globalThis.localStorage;
+  }
+});

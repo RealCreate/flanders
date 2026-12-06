@@ -27,6 +27,7 @@ interface Field {
   moving: boolean; seed: number; elev: number; telev: number; fireT: number; lastCore: number;   // height it stands at (on a wall) and where that is heading
   sx: number; sz: number; segT: number; segD: number; lastSync: number;   // glide from where it was drawn to where the core put it, over the time one tick takes
   gait: number; spd: number;   // gait angle (advances with distance walked) and smoothed ground speed
+  men: number;   // the men this body stands for (a royal soldier of the Crown stands for several: siege_crown.rs); 1 for everyone else
   gy: number; wade: boolean; wet: boolean;   // drawn height of the ground (or water) under its feet, chasing where that should be; wading (as the core says); out over the water on a raft
   flash: number; deadAt: number;   // seconds of hit flash left; when (army clock) the soldier fell, or -1 while standing
   boss: number; phase: number; bname: number; aura: boolean;   // 0 for a soldier, else 1 warlord / 2 ogre; 1 when enraged; his name; the war horn is sounding on him
@@ -217,7 +218,8 @@ export class ArmyView {
   }
 
   /** Live positions from a running battle (call whenever the world ticks). */
-  syncBattle(flat: Float32Array, detachments?: Uint32Array) {
+  /** `weights`: the men each unit stands for (World.battle_weights), absent when nobody stands for more than one. */
+  syncBattle(flat: Float32Array, detachments?: Uint32Array, weights?: Uint8Array) {
     const n = flat.length / SB;
     if (n === 0) {
       if (this.battle) { // battle over: the dead stay on the field for a while
@@ -228,12 +230,12 @@ export class ArmyView {
     }
     if (!this.battle) this.quiet = 2;   // a battle just appeared (or we just loaded): whatever was mid-swing in the core is not shown as a fresh attack
     this.battle = true;
-    while (this.field.length < n) { const i = this.field.length; this.field.push({ boss: 0, phase: 0, bname: 0, aura: false, x: flat[i * SB + 2], z: flat[i * SB + 3], elev: 0, telev: 0, fireT: 0, lastCore: 0, tx: 0, tz: 0, yaw: 0, side: 0, kind: 0, det: 0, wheelTravel: 0, ryaw: NaN, drawn: false, alive: true, anim: 0, hp: 1, max: 1, moving: false, gy: NaN, wade: false, wet: false, seed: i * 2.3, gait: i * 1.7, spd: 0, flash: 0, deadAt: -1, sx: flat[i * SB + 2], sz: flat[i * SB + 3], segT: 1, segD: 1, lastSync: this.t }); }
+    while (this.field.length < n) { const i = this.field.length; this.field.push({ boss: 0, phase: 0, bname: 0, aura: false, x: flat[i * SB + 2], z: flat[i * SB + 3], elev: 0, telev: 0, fireT: 0, lastCore: 0, tx: 0, tz: 0, yaw: 0, side: 0, kind: 0, det: 0, wheelTravel: 0, ryaw: NaN, drawn: false, alive: true, anim: 0, hp: 1, max: 1, moving: false, gy: NaN, wade: false, wet: false, seed: i * 2.3, gait: i * 1.7, spd: 0, flash: 0, deadAt: -1, men: 1, sx: flat[i * SB + 2], sz: flat[i * SB + 3], segT: 1, segD: 1, lastSync: this.t }); }
     for (let i = 0; i < n; i++) {
       const f = this.field[i], o = i * SB;
       const det = detachments?.[i] ?? 0;
       if (f.det !== det || f.kind !== flat[o + 1] || f.side !== flat[o]) f.wheelTravel = 0;
-      f.det = det;
+      f.det = det; f.men = weights?.[i] || 1;
       f.side = flat[o]; f.kind = flat[o + 1]; f.boss = flat[o + B_BOSS]; f.phase = flat[o + B_PHASE]; f.bname = flat[o + B_NAME]; f.aura = flat[o + B_AURA] > 0;
       f.wade = f.side === 1 && flat[o + 9] > 0.02;   // (only attackers wade; the core's number for them is water depth, not a wall height: see update)
       f.telev = f.wade ? 0 : flat[o + 9];
@@ -471,9 +473,14 @@ export class ArmyView {
     };
     let si = 0, nr = 0, nb = 0; for (const r of this.rafts) r.visible = false;
     for (const m of this.marks) m.horn.visible = m.rage.visible = false;
+    // a weighted body (a royal soldier standing for several men) close to the camera brings a comrade at his shoulder; far from it only every other one is drawn,
+    // so a wave of a thousand men costs no more to draw than a raid (the battle banner counts the true numbers: World.battle_men)
+    const close2 = (radius * 0.3) ** 2, far2 = (radius * 0.55) ** 2;
     if (this.battle) {
+      let wi = 0;
       for (const f of this.field) {
         f.drawn = near(f.x, f.z);
+        if (f.men > 1 && f.drawn && f.alive && (wi++ & 1) === 1 && (f.x - cx) ** 2 + (f.z - cz) ** 2 > far2) { f.drawn = false; continue; }
         if (!f.alive && f.hp > 0) continue;   // ran off the field
         if (!f.drawn) continue;
         if (!f.alive) { if (f.kind !== 4 && f.kind !== 5) this.drawFallen(crowd, f); continue; }
@@ -499,6 +506,10 @@ export class ArmyView {
         const flinch = f.flash / 0.3;
         const lg = (f.kind !== 1 ? lunge(f.anim, 0.55, 0.36) : 0) - flinch * 0.16;
         crowd.add({ x: f.x + Math.sin(f.yaw) * lg, y: this.height(f) + f.elev, z: f.z + Math.cos(f.yaw) * lg, yaw: f.yaw, pose: f.anim > 0 ? 3 : f.moving ? 1 : 3, phase: f.anim > 0 || !f.moving ? t + f.seed : f.gait, speed: f.moving ? f.spd : 0, swing: Math.min(1, f.anim / 0.55), flinch, reload: f.kind === 7 && f.anim <= 0 ? f.fireT / CROSSBOW_RELOAD : 0, skin: 0xd9a877, scale: 0.92, ...l } as Draw);
+        if (f.men > 1 && f.elev < 0.3 && (f.x - cx) ** 2 + (f.z - cz) ** 2 < close2) {   // his comrade, half a pace behind and to the side, a beat out of step
+          const sx = Math.cos(f.yaw) * 0.85, sz = -Math.sin(f.yaw) * 0.85, bx = -Math.sin(f.yaw) * 0.6, bz = -Math.cos(f.yaw) * 0.6, x = f.x + sx + bx, z = f.z + sz + bz;
+          crowd.add({ x, y: this.terrain.walkAt(x, z), z, yaw: f.yaw, pose: f.anim > 0 ? 3 : f.moving ? 1 : 3, phase: (f.anim > 0 || !f.moving ? t + f.seed : f.gait) + 0.7, speed: f.moving ? f.spd : 0, swing: Math.min(1, Math.max(0, f.anim - 0.15) / 0.55), skin: 0xd9a877, scale: 0.92, ...l } as Draw);
+        }
       }
       for (const c of this.corpses) if (near(c.f.x, c.f.z)) this.drawFallen(crowd, c.f);
     } else {

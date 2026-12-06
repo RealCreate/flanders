@@ -171,7 +171,7 @@ impl World {
             let done = self.neutral_done.get(i).copied().unwrap_or(false);
             if kind == 2 && done {
                 let p = self.wilds.places[i];
-                if p.cleared_at > 0 && self.tick >= p.cleared_at + REOCCUPY_DAYS * DAY && p.rounds < MAX_ROUNDS
+                if p.cleared_at > 0 && self.tick >= p.cleared_at + REOCCUPY_DAYS * DAY && p.rounds < MAX_ROUNDS && !self.fief_watches(&list, x, y)
                     && !self.watched_place(x, y)
                     && roll(self.seed, 1, i, day) < REOCCUPY_CHANCE {
                     self.neutral_done[i] = false;
@@ -300,6 +300,7 @@ impl World {
                 let cost = self.tithe_cost();
                 if self.stock[GD as usize] < cost { return -6; }
                 self.stock[GD as usize] -= cost;
+                self.bishop_add(12);
                 let heal = self.tick >= self.wilds.places[i].next_heal;
                 let p = &mut self.wilds.places[i]; p.goodwill = (p.goodwill + TITHE_GOODWILL).min(100);
                 if heal { p.next_heal = self.tick + TITHE_SEASON_DAYS * DAY; let n = self.sick; self.end_plague(); self.push_event(EV_WILD, WILD_HEALED, n as i32); 0 } else { 1 }

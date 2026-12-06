@@ -30,6 +30,7 @@ impl World {
     /// What the raiders ask to turn back right now, or -1 when they cannot be bought off (no raid, a lair, another player's army, a boss that refuses, a blow already struck, too late).
     pub fn bribe_price(&self) -> i32 {
         let Some(b) = &self.battle else { return -1 };
+        if self.manor.revolt.is_some() { return -1; }   // (rebels want their demands met, not coin: manor.rs)
         if b.tag != 0 || b.lair >= 0 || b.bought || b.t >= BRIBE_SECS || b.atk_dead + b.def_dead + b.militia_dead + b.bld_lost > 0 || b.pillage > 0.0 { return -1; }
         if b.units.iter().any(|u| u.side == 1 && u.alive && u.hp < u.maxhp - 0.001) { return -1; }
         let mut value = 0i32;

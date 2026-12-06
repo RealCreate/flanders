@@ -18,7 +18,8 @@ fn village(cutters: usize) -> World {
 /// Plays `days` with food supplied and the next raid held until after the firewood and cold checks.
 fn play(w: &mut World, days: u64, wood: Option<i32>) {
     w.raid_warning_ticks = (days * DAY + 1) as u32;
-    for _ in 0..days * DAY { w.step(); w.stock[GR as usize] = w.stock[GR as usize].max(400); if let Some(k) = wood { w.stock[W as usize] = k; } }
+    // (the Crown's warnings are forgotten: a village that leaves its liege unanswered for years is raided by the punitive army, siege_crown.rs, which is not what is tested here)
+    for _ in 0..days * DAY { w.step(); w.stock[GR as usize] = w.stock[GR as usize].max(400); if let Some(k) = wood { w.stock[W as usize] = k; } w.crown.warnings = 0; }
 }
 
 #[test]
@@ -86,3 +87,4 @@ fn the_books_balance_through_a_winter() {
     for _ in 0..40 { cold.step(); }
     assert!(cold.stock[W as usize] < 100, "winter burns wood");
 }
+

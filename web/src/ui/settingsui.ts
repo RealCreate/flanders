@@ -36,6 +36,9 @@ const ROWS: { sec: 'display' | 'game' | 'controls'; title: string; rows: Row[] }
   { sec: 'controls', title: 'Camera', rows: [
     { key: 'cameraSpeed', label: 'Camera speed', hint: 'How fast the keys move, turn, tilt and zoom the camera.', kind: 'range', min: 0.5, max: 2, step: 0.1 },
   ] },
+  { sec: 'game', title: 'Tutorial', rows: [
+    { key: 'allRealmFeatures', label: 'Enable all feudal mechanics immediately', hint: 'Open all five chapters from day one. Turn this off to unlock them as village days pass.', kind: 'toggle' },
+  ] },
   { sec: 'game', title: 'Raids', rows: [
     { key: 'jumpToRaiders', label: 'Jump to raiders', hint: 'When raiders attack your village, the camera moves to them by itself at the start of the fight (the red banner also takes you there when you click it).', kind: 'toggle' },
     { key: 'pauseForRaids', label: 'Pause at bandit warnings', hint: 'Pause your village when a bandit warning begins, giving you time to check defences and resume the countdown.', kind: 'toggle' },

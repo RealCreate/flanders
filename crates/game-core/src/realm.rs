@@ -14,7 +14,8 @@
 //! * **Wages.** Once a day every soldier is paid: one coin per `WAGE_HOME` soldiers at home (barracks, towers), one per `WAGE_FIELD` out in the field or holding
 //!   a mineshaft. What cannot be paid is owed by a deserter: one soldier walks off a day while the chest is empty.
 //! * **Renown and titles.** Renown is counted from what the village is and has done (people, the hall, camps cleared, lairs taken, shafts held, years);
-//!   titles at `TITLES` renown: Lord, Baron, Count, Duke (a title once reached is kept). Each title above Lord lets the lord grant one charter (`realm_act` 5).
+//!   titles at `TITLES` renown: Lord, Baron, Count, Duke (a title once granted is kept). Renown only makes the village eligible: the Crown grants the title when its
+//!   opinion is high enough (crown.rs). Each title above Lord lets the lord grant one charter (`realm_act` 5).
 //!   Bandits raid a titled village harder: +10% strength a title.
 //! * **Focus.** Every `FOCUS_EVERY_DAYS` days the reeve proposes three or four focus areas (a decision, `CH_FOCUS`); each costs goods or gold and gives its
 //!   bonus for `FOCUS_DAYS` days. Turning them all down costs nothing.
@@ -101,7 +102,8 @@ impl World {
         if kind == FARM { if self.focus_on(F_FARMING) { p = p * 125 / 100; } if self.realm.has(CH_FARMING) { p = p * 110 / 100; } }
         if d.req == 1 { if self.focus_on(F_MINING) { p = p * 130 / 100; } if self.realm.has(CH_MINING) { p = p * 115 / 100; } }
         if d.cat == 3 && self.focus_on(F_INDUSTRY) { p = p * 120 / 100; }
-        p
+        let m = self.manor_pace(kind); if m != 0 { p = p * (100 + m) as u32 / 100; }   // (the demesne's week-work and free tenants: manor.rs)
+        p * self.manor_boon_x(kind)   // (boon-work at the harvest)
     }
     /// What decrees, focus, charters and unmet needs add to happiness.
     pub(crate) fn realm_happy(&self) -> i32 {
@@ -109,6 +111,7 @@ impl World {
         if self.realm.long_hours { h -= 6; }
         if self.focus_on(F_FAITH) { h += 8; }
         if self.realm.has(CH_PIETY) { h += 4; }
+        h += self.manor_happy();   // (the burden on the villeins, custom, grievances: manor.rs)
         let houses: Vec<u8> = self.buildings.iter().filter(|b| b.kind == HOUSE).map(|b| b.tier).collect();
         if !houses.is_empty() {
             let unmet = houses.iter().filter(|&&t| !self.needs_met(t)).count() as i32;
@@ -143,8 +146,8 @@ impl World {
     /// Soldiers at home (barracks, towers) and out (field armies, mineshaft garrisons), and what they cost a day.
     pub(crate) fn wages(&self) -> (u32, u32, i32) {
         let home: u32 = self.army.iter().sum::<u32>();
-        let field: u32 = self.dets.iter().filter(|d| d.ally == 0).map(|d| d.units.iter().sum::<u32>()).sum::<u32>() + self.garrisoned();
-        let mut pay = home * WAGE_HOME + field * WAGE_FIELD;
+        let field: u32 = self.dets.iter().filter(|d| d.ally == 0).map(|d| d.units.iter().sum::<u32>()).sum::<u32>() + self.garrisoned() + self.crown.serving().iter().sum::<u32>();   // (the Crown's service is at our cost)
+        let mut pay = home.saturating_sub(self.fief_knight_allowance()) * WAGE_HOME + field * WAGE_FIELD + self.overdue_guest_wages();
         if self.realm.has(CH_MILITARY) { pay = pay * 3 / 4; }
         (home, field, pay as i32)
     }
@@ -164,7 +167,7 @@ impl World {
         let lairs = list.iter().enumerate().filter(|(i, n)| n.0 == 3 && self.neutral_done.get(*i).copied().unwrap_or(false)).count() as u32;
         let shafts = self.wilds.shafts.iter().filter(|s| s.garrison.iter().sum::<u32>() > 0).count() as u32;
         let hall = self.buildings.first().map_or(0, |b| b.tier as u32);
-        self.population + 30 * hall + 25 * camps + 60 * lairs + 40 * shafts + 20 * (self.year() - 1)
+        self.population + 30 * hall + 25 * camps + 60 * lairs + 40 * shafts + 20 * (self.year() - 1) + crate::crown::FEAST_RENOWN * self.crown.feasts + self.vassal_renown()
     }
     pub(crate) fn title_of(renown: u32) -> u8 { TITLES.iter().filter(|&&t| renown >= t).count() as u8 }
 
@@ -183,7 +186,8 @@ impl World {
         if self.tick % DAY != 0 || self.tick == 0 { return; }
         let day = self.tick / DAY;
         let hap = self.happiness();
-        if hap < UNREST && self.population > 5 && day > SETTLING_DAYS { self.leave(1); self.push_event(EV_REALM, R_LEFT, hap as i32); }
+        if hap < UNREST && self.population > 5 && day > SETTLING_DAYS && !self.manor_flight() { self.push_event(EV_REALM, R_LEFT, hap as i32); }   // (a villein runs first: manor.rs)
+        self.manor_day(hap);
         // wages
         let (_, _, pay) = self.wages();
         if pay > 0 {
@@ -201,11 +205,10 @@ impl World {
                 self.push_event(EV_REALM, R_DESERTED, gone as i32);
             }
         }
-        // titles
-        let t = Self::title_of(self.renown());
-        if t > self.realm.title { self.realm.title = t; self.push_event(EV_REALM, R_TITLE, t as i32); }
+        // titles: renown makes the village eligible, the Crown grants them (crown.rs)
+        self.crown_titles();
         // a focus at work
-        if self.focus_on(F_DIPLOMACY) { for r in self.relations.iter_mut() { r.1 = (r.1 + 1).min(100); } }
+        if self.focus_on(F_DIPLOMACY) { for tag in self.opinion_tags() { self.opinion_add(tag, crate::OP_OLD, 1); } }   // (courtesy warms every village we know: old feelings and other dealings)
         if self.focus_on(F_FAITH) && self.sick > 0 { self.sick -= 1; }
         if self.realm.focus != 0 && self.tick >= self.realm.focus_until { self.realm.focus = 0; self.push_event(EV_REALM, R_FOCUS_END, 0); }
         // a focus proposed
@@ -230,6 +233,8 @@ pub const R_FOCUS_END: i32 = 4;
 impl World {
     /// The lord's standing orders (`realm` command): 1 taxes (0 normal, 1 low, 2 high), 2 rations (0 normal, 1 lean, 2 generous), 3 long hours (0/1), 4 muster (0/1),
     /// 5 grant charter `value` (0 market, 1 mining, 2 military, 3 farming, 4 piety; one per title above Lord, each once). 0 done, -1 no such order or value, -2 no charter left to grant.
+    /// The manor (manor.rs): 6 the demesne (0..3 steps of 25%), 7 the dues levied (a mask: 1 merchet, 2 heriot, 4 mill fee, 8 oven fee), 8 call the boon-work (1; -4 out of the
+    /// harvest seasons or while one runs), 9 manumission (0; -3 no Courthouse, -4 once a court week, -5 no villeins).
     pub fn realm_act(&mut self, action: u8, value: i32) -> i32 {
         match (action, value) {
             (1, 0..=2) => { self.realm.tax = value as u8; 0 }
@@ -241,6 +246,7 @@ impl World {
                 if self.realm.charters.len() >= self.realm.title as usize { return -2; }
                 self.realm.charters.push(v as u8); 0
             }
+            (6..=9, v) => self.manor_act(action, v),
             _ => -1,
         }
     }

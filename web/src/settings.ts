@@ -24,10 +24,11 @@ export interface Settings {
   pauseForRaids: boolean;            // gives the player time to respond to a local bandit warning
   uiScale: number;                   // 0.8 .. 1.3: size of the interface panels, buttons and text (the map itself is not scaled)
   cameraSpeed: number;               // 0.5 .. 2: how fast the keys move, turn and zoom the camera
+  allRealmFeatures: boolean;         // skip the five-day introduction to feudal actions
   showPaths: boolean;                // draw the invisible path network (red lines), to see where soldiers and villagers may walk
 }
 
-type Preset = Omit<Settings, 'quality' | 'antialias' | 'fpsCap' | 'showFps' | 'showPaths' | 'cameraSpeed' | 'uiScale' | 'jumpToRaiders' | 'pauseForRaids' | 'adaptive' | 'resolution' | 'googlyEyes' | 'miniature'>;
+type Preset = Omit<Settings, 'quality' | 'antialias' | 'fpsCap' | 'showFps' | 'showPaths' | 'cameraSpeed' | 'uiScale' | 'jumpToRaiders' | 'pauseForRaids' | 'adaptive' | 'resolution' | 'googlyEyes' | 'miniature' | 'allRealmFeatures'>;
 export const PRESETS: Record<Exclude<Quality, 'custom'>, Preset> = {
   // no usable graphics card (the browser draws on the processor): the forest's triangles are what it drowns in, so the trees stop at 200 m and only half of those
   // beyond 120 m are drawn (audit 12c). Chosen by itself when gpucheck.ts finds a software renderer.
@@ -42,7 +43,7 @@ export const PRESETS: Record<Exclude<Quality, 'custom'>, Preset> = {
 export const minUiScale = () => (typeof document !== 'undefined' && document.body?.classList.contains('mobile') ? 1 : 0.8);
 export const uiScaleNow = (k: number) => Math.max(minUiScale(), k);
 
-export const DEFAULTS: Settings = { quality: 'high', antialias: true, resolution: 1, adaptive: true, fpsCap: 0, showFps: false, showPaths: false, cameraSpeed: 1, uiScale: 1, jumpToRaiders: false, pauseForRaids: true, googlyEyes: false, miniature: false, ...PRESETS.high };
+export const DEFAULTS: Settings = { quality: 'high', antialias: true, resolution: 1, adaptive: true, fpsCap: 0, showFps: false, showPaths: false, cameraSpeed: 1, uiScale: 1, jumpToRaiders: false, pauseForRaids: true, allRealmFeatures: false, googlyEyes: false, miniature: false, ...PRESETS.high };
 
 const KEY = 'flanders:display';
 let current: Settings = load();

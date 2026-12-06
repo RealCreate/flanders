@@ -2,6 +2,7 @@
 // current step is explained in a small card and the control to use is outlined. A step with a condition completes by itself when the village has what it asks for;
 // a step without one waits for "Next". It starts by itself in a brand-new village, can be skipped at any time, and can be restarted from the help sheet.
 import type { Counts } from './goals.ts';
+import { REALM_LESSONS } from './realm-guide.ts';
 import { touchWording } from './touchtext.ts';
 
 export interface Step {
@@ -48,6 +49,12 @@ export const STEPS: Step[] = [
   { title: 'A grander hall', text: 'Click your town hall and upgrade it. A better hall widens your border. Keep the ground around it clear.', done: c => c.hall >= 1 },
   { title: 'Other players, and your village', text: 'The Players button shows who else is in your world. You can trade, make treaties, or fight. Press {photo} for photo mode. Your village is saved in this browser. Back it up under Display settings. Have a good reign!', point: { sel: '#btn-mp' },
     touch: 'The Players button shows who else is in your world. You can trade, make treaties, or fight. Your village is saved in this browser. Back it up under Settings. Have a good reign!' },
+  ...Object.values(REALM_LESSONS).map(lesson => ({
+    title: lesson.title,
+    text: `Day ${lesson.day}. ${lesson.text}`,
+    point: { sel: '#btn-help' },
+  })),
+  { title: 'A guide you can search', text: 'Use the question mark to look up medieval terms or review the five days. If you already know the rules, enable every feudal mechanic under Settings → Gameplay.', point: { sel: '#btn-help' } },
 ];
 
 const KEY = 'flanders:tutorial';
@@ -84,6 +91,7 @@ const CSS = `
 export class Tutorial {
   private step = 0;
   private active = false;
+  private skipped = false;
   private box: HTMLElement | null = null;
   private lit: Element | null = null;
   private lastCounts: Counts | null = null;
@@ -98,13 +106,14 @@ export class Tutorial {
   begin(isNewVillage: boolean) {
     this.addHelpButton();
     const p = loadProgress();
+    this.skipped = p === 'skipped';
     if (p === null) { if (isNewVillage) this.start(0); }
     else if (typeof p === 'object') this.start(p.step);
   }
 
   start(step = 0) {
     if (!document.getElementById('tutorial-style')) { const st = document.createElement('style'); st.id = 'tutorial-style'; st.textContent = CSS; document.head.appendChild(st); }
-    this.step = step; this.active = true; this.render();
+    this.step = step; this.active = true; this.skipped = false; this.render();
   }
 
   /** Call whenever the village changes. */
@@ -116,7 +125,9 @@ export class Tutorial {
     else this.point();
   }
 
-  private finish(how: 'done' | 'skipped') { this.active = false; saveProgress(how); this.box?.remove(); this.box = null; this.unlight(); }
+  get showsRealmTips() { return !this.skipped; }
+
+  private finish(how: 'done' | 'skipped') { this.active = false; this.skipped = how === 'skipped'; saveProgress(how); this.box?.remove(); this.box = null; this.unlight(); }
 
   private render() {
     if (this.step >= STEPS.length) { this.finish('done'); return; }

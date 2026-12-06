@@ -66,7 +66,7 @@ interface Place {
 type Opt = { y?: number; s?: number | [number, number, number]; ry?: number; rx?: number; rz?: number; shadow?: boolean; live?: boolean };
 
 /** How far from its centre each kind of place reaches (for picking and the selection ring). */
-export const PLACE_RADIUS = [11, 12, 12, 9, 9, 9];
+export const PLACE_RADIUS = [11, 12, 12, 9, 9, 9, 12];
 const SKINS = [0xe0b48f, 0xc99a74, 0xa87655, 0xe8c4a0, 0x8a5c3c];
 
 export class Camps {
@@ -180,11 +180,24 @@ export class Camps {
     for (let i = 0; i < 16; i++) { const side = Math.floor(i / 4), t = (i % 4) / 3 * 1.6 - 0.8; const [dx, dz] = side === 0 ? [t, -0.85] : side === 1 ? [0.85, t] : side === 2 ? [-t, 0.85] : [-0.85, -t]; this.mesh(p, G.bar, M.iron, x + dx, z + dz, { s: [1, 1.95, 1], shadow: false }); }
   }
 
-  private build(kind: number, x: number, z: number): Place {
+  private build(kind: number, x: number, z: number, status: number): Place {
     const g = new THREE.Group(); g.position.set(x, this.terrain.heightAt(x, z), z);
     const p: Place = { g, kind, x, z, done: false, flames: [], tents: [], flags: [], loot: [], seed: Math.floor(x * 7 + z * 13), statics: [], fires: [], lookout: null, held: [], boards: [], sackFx: [], sacked: false, smokeT: 0 };
     const gap = rand(p.seed + 9) * 6.283;
-    if (kind === 2) {   // bandit camp: a stockade of sharpened stakes round tents, a chief's yurt, a fire with a spit, loot, a lookout and a cage
+    if (kind === 6) {
+      this.ground(p, 8, M.sickGround);
+      const tower = status === 2, height = tower ? 8 : 3.8;
+      this.mesh(p, G.box, M.paleStone, 0, 0, { s: [6, height, 5] });
+      if (tower) {
+        this.mesh(p, G.box, M.stone, 0, 0, { y: height, s: [6.5, 0.8, 5.5] });
+        for (const x of [-2.7, 0, 2.7]) for (const z of [-2.2, 2.2])
+          this.mesh(p, G.box, M.paleStone, x, z, { y: height + 0.8, s: [1.1, 1.2, 1.1] });
+      } else {
+        this.mesh(p, G.gable, M.roof, 0, 0, { y: height, s: [3.4, 2, 5.6] });
+        for (const x of [-5, -4, 4, 5]) this.mesh(p, G.box, M.ground, x, 0, { s: [0.8, 0.08, 7] });
+      }
+      this.mesh(p, G.box, M.darkWood, 0, 2.52, { s: [1.2, 1.9, 0.16] });
+    } else if (kind === 2) {   // bandit camp: a stockade of sharpened stakes round tents, a chief's yurt, a fire with a spit, loot, a lookout and a cage
       this.ground(p, 10, M.ground);
       this.palisade(p, 10, gap);
       this.fire(p, 0, 0, false, true);
@@ -319,8 +332,8 @@ export class Camps {
     const seen = new Set<string>(); let changed = false;
     for (let i = 0; i + 3 < flat.length; i += 4) {
       const kind = flat[i];
-      const x = flat[i + 1], z = flat[i + 2], key = `${kind}:${Math.round(x)}:${Math.round(z)}`; seen.add(key);
-      let p = this.places.get(key); if (!p) { p = this.build(kind, x, z); this.places.set(key, p); changed = true; }
+      const x = flat[i + 1], z = flat[i + 2], key = `${kind}:${Math.round(x)}:${Math.round(z)}:${kind === 6 ? flat[i + 3] : 0}`; seen.add(key);
+      let p = this.places.get(key); if (!p) { p = this.build(kind, x, z, flat[i + 3]); this.places.set(key, p); changed = true; }
       const done = flat[i + 3] > 0;
       if (done !== p.done && kind === 5) { p.done = done; for (const o of p.held) o.visible = done; for (const b of p.boards) b.visible = !done; }   // a shaft: yours (garrison) or abandoned (boarded up)
       else if (done !== p.done) {   // cleared: tents slump, flags come down, the fire dies, the loot is gone (an abbey that has healed you stays as it is)
