@@ -5868,7 +5868,7 @@ function frame(now: number) {
   perf.stop('camera + world');
   const treeShadowRange = !s.shadows ? 0 : rig.dist <= 175 ? 135 : rig.pitch < 0.5 ? 65 : 85;
   perf.start('forest'); forest.tick(sceneTime, rig.cam.position, rig.target, treeShadowRange, rig.cam); perf.stop('forest');
-  grass?.update(sceneTime, rig.target, showroom ? 0 : s.drawDistance >= 1300 ? 70 : s.drawDistance >= 750 ? 42 : 0, snowUniform.value);   // tall grass near the camera (not on Low)
+  grass?.update(sceneTime, rig.target, showroom ? 0 : s.drawDistance >= 1300 ? 115 : s.drawDistance >= 750 ? 78 : 0, snowUniform.value);   // tall grass near the camera (not on Low)
   if (forestShadowVersion !== forest.shadowVersion) { forestShadowVersion = forest.shadowVersion; if (forest.group.visible) atmo.invalidateShadows(); }
   const detailRange = viewH() * 1.65 / (2 * Math.tan(THREE.MathUtils.degToRad(rig.cam.fov / 2)) * 36);
   // villagers and soldiers are only drawn near the camera target (`view` below): a village whose edge is well beyond that moves its people a few times a second, not every frame
@@ -5884,7 +5884,7 @@ function frame(now: number) {
   mist.update(atmo.phase, now / 1000, rig.target.x, rig.target.z, (scene.fog as THREE.FogExp2).color); if (showroom) mist.group.visible = false;
   birds?.update(Math.min(dt, 0.1), now / 1000, rig.target.x, rig.target.z, atmo.night, settings().crowds && !showroom);
   leaves?.update(now / 1000, rig.target, showroom ? 1e9 : rig.cam.position.y - rig.target.y);
-  rain?.update(now / 1000, atmo.rain, rig.target, showroom ? 1e9 : rig.cam.position.y - rig.target.y);
+  rain?.update(now / 1000, showroom ? 0 : atmo.rain, rig.target, rig.cam.position);
   perf.stop('animals');
   perf.start('crowd upload');
   travellers.update(worldDt, sceneTime, travellerVillages());

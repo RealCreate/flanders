@@ -413,7 +413,7 @@ export class UI {
     <div class="flagrow"><button type="button" class="flagmini" id="flag-mini" title="Design your flag"><canvas width="60" height="40"></canvas></button><div><b>Your flag</b><div class="muted">Click it to design your own.</div></div></div>
     <div class="btnrow"><button class="pbtn primary" id="found" title="Join the shared world: other players can arrive and meet you. Two computer villages are there too, but only you see them.">Multiplayer</button><button class="pbtn" id="found-pve" title="A game of your own, with nobody else: only the two computer villages grow beside yours, trade with you and raid you, under the same rules as a player.">Single player</button></div>
     <p class="muted">There is no game server: every player runs a copy of the game and your browsers connect to each other. Your village is saved in this browser and keeps growing while you are away.</p>
-    <div class="btnrow"><button class="pbtn" id="home-settings-btn">${bi('gear')} Settings and controls</button></div>
+    <div class="btnrow"><button class="pbtn" id="home-settings-btn">${bi('gear')} Settings and controls</button> <a class="pbtn" href="./crown-editor.html">Crown castle editor</a></div>
     <p class="muted tiny verline"><span id="home-version" title="The build you are running. The rules fingerprint to compare with other players is under The shared world, once you are in.">${esc(versionLabel())}</span> · <a href="#" id="home-notes-btn">Release notes</a></p>
   </div>
 </div>
