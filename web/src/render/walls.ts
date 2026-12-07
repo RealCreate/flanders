@@ -526,7 +526,17 @@ export class Walls {
       if (o & 2) this.brazier(b, px + nx * (pw + 0.35), gTop - 1.6 - 0.5, pz + nz * (pw + 0.35));
     }
     if (o & 4 && tier >= 1) for (let k = -3; k <= 3; k++) { const px = x + ux * k * 0.62, pz = z + uz * k * 0.62; b.cur = [0.2, 0.2, 0.22]; this.obox(b, px, pz, 1, 0, 0.04, 0.04, gTop, gTop + 0.55); }
-    if (o & 8 && tier >= 1) { const cx = x + nx * (THICK[tier] / 2 + 1.6), cz = z + nz * (THICK[tier] / 2 + 1.6), gy = this.gy(cx, cz); b.cur = [0.85, 0.75, 0.6]; this.obox(b, cx, cz, ux, uz, 1.1, 0.9, gy - 0.3, gy + 1.9); b.cur = [0.5, 0.35, 0.28]; this.obox(b, cx, cz, ux, uz, 1.35, 1.15, gy + 1.9, gy + 2.1); }
+    if (o & 8 && tier >= 1) {
+      const inside = this.inSide(x, z, nx, nz), roofHalfLength = 1.35, roofHalfDepth = 1.15;
+      // Put the hut behind a pillar, keeping the roof overhang clear of the passage.
+      const along = inside * (GATE_HALF + Math.max(0, roofHalfLength - pw) + 0.1);
+      const back = inside * (pw + roofHalfDepth + 0.1);
+      const cx = x + ux * along + nx * back, cz = z + uz * along + nz * back, gy = this.gy(cx, cz);
+      b.cur = [0.85, 0.75, 0.6];
+      this.obox(b, cx, cz, ux, uz, 1.1, 0.9, gy - 0.3, gy + 1.9);
+      b.cur = [0.5, 0.35, 0.28];
+      this.obox(b, cx, cz, ux, uz, roofHalfLength, roofHalfDepth, gy + 1.9, gy + 2.1);
+    }
     b.cur = [1, 1, 1];
   }
 
