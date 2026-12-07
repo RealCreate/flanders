@@ -42,3 +42,7 @@ The native release benches on the audit machine gave these results with the othe
 | Royal wave, worst of 40 measured ticks | 28.40 ms | 24.12 ms |
 
 The royal wave ended with the same state hash in both runs. The existing 60 ms stress assertion passed in isolation and failed while several builds and test suites shared the two available CPUs. A separate Node/Wasm microbenchmark on a 1,780-building royal city measured the full status call in tens of microseconds and the scalar holder query below a tenth of a microsecond. These timings cover core simulation and the queried Wasm functions. Rendering and large live rooms still need their own measurements.
+
+## Test results
+
+The audit revision passed the native suite (596 unit tests, 10 ignored), 12 replay tests, two hostile-input tests, 529 web tests, and 94 Wasm demo tests. The following Crown editor revision also passed its Royal March suite (10 tests, three ignored), including checks that a draft changes the real castle and its siege anchors. The production web build and TypeScript checks passed. The review still leaves the design gaps in the coverage table open.

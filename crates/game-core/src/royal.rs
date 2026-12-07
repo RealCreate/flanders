@@ -35,7 +35,13 @@ const N_MOAT: usize = 304;
 pub const OUTER_GATES: [f32; 3] = [PI, -FRAC_PI_4, FRAC_PI_4];
 /// The inner gates, turned off the outer ones: who comes over the outer wall has to cross the lists under fire to reach them.
 const INNER_GATES: [f32; 3] = [PI - 0.3, -FRAC_PI_4 + 0.3, FRAC_PI_4 - 0.3];
-const CASTLE_GATE: f32 = PI / 2.0;
+// Version, gate angle in degrees, outer/inner tower spacing, outer/inner wall tier,
+/// keep offset east/south and keep rotation. Edited by web/crown-editor.html.
+pub(crate) const CASTLE_LAYOUT: [i32; 9] = include!("royal_castle_layout.json");
+
+fn castle_layout_valid(layout: &[i32]) -> bool {
+    matches!(*layout, [1, 0..=359, 4..=12, 4..=12, 2..=3, 2..=3, -12..=12, -46..=-34, 0..=7])
+}
 
 const WALL_OPTS: u16 = (1 << 1) | (1 << 2) | (1 << RAMPART_BIT) | (1 << WALL_CROSSBOW_BIT) | (1 << WALL_GUN_BIT);   // banners, hoarding, rampart, crossbows, guns
 const CURTAIN_OPTS: u16 = (1 << 1) | (1 << 2) | (1 << RAMPART_BIT);   // the lower outer curtain: banners, hoarding, rampart
@@ -134,7 +140,14 @@ impl World {
 
     /// The royal city of `seed`: a world of its own at `terrain::ROYAL_CITY`, owned by the Crown, laid out ring by ring. The same on every page.
     pub fn royal_city(seed: u64) -> World {
+        assert!(castle_layout_valid(&CASTLE_LAYOUT), "invalid committed royal castle layout");
+        Self::royal_city_with_layout(seed, &CASTLE_LAYOUT)
+    }
+
+    fn royal_city_with_layout(seed: u64, layout: &[i32]) -> World {
         let (cx, cy) = terrain::ROYAL_CITY;
+        let castle_angle = (layout[1] as f32).to_radians();
+        let keep = (cx + layout[6] as f32, cy + layout[7] as f32);
         let mut w = World::new(seed, cx as i32, cy as i32);
         w.stock = [100_000_000; N_RES];
         w.defer_roads = true;
@@ -143,12 +156,12 @@ impl World {
         w.terrain_ver += 1;
         // the citadel: the palace castle in the middle (the town hall at the top tier: a whole concentric fortress, its gate to the south) and the keep behind it
         { let p = MOUND_H; let hall = &mut w.buildings[0]; hall.tier = 3; hall.opts = 1 | (1 << 1) | (1 << 2); hall.hp = battle::max_hp(TOWN_HALL, 3); hall.pad_h = p; w.terrain_ver += 1; }   // (the hill's height, not `height_at`: that would read the hall's own old pad, at the town's height, and pin the courtyard down to it)
-        w.royal_put(KEEP, cx, cy - 46.0, 0, 3, KEEP_OPTS);
+        w.royal_put(KEEP, keep.0, keep.1, layout[8] as u8, 3, KEEP_OPTS);
         // the dry neck ditch where the hill faces the town's main (west) gate
         for k in 0..46 { let a = PI * 0.75 + k as f32 / 45.0 * PI * 0.5; w.royal_earthwork(LOWER, cx + a.cos() * 101.0, cy + a.sin() * 101.0, 9.0); }
         // the castle: outer curtain (lower, the top tier as a shield wall facing the west gate) and inner curtain, each gate between twin towers
-        let castle_gate = w.royal_ring(R_CASTLE_OUT, N_CASTLE_OUT, &[CASTLE_GATE], 4, 2, WALL_OPTS, |a| if a.cos() < -0.85 { 3 } else { 2 })[0];
-        w.royal_ring(R_CASTLE_IN, N_CASTLE_IN, &[CASTLE_GATE], 4, 3, WALL_OPTS, |_| 3);
+        let castle_gate = w.royal_ring(R_CASTLE_OUT, N_CASTLE_OUT, &[castle_angle], layout[2] as usize, 2, WALL_OPTS, |a| if a.cos() < -0.85 { 3 } else { layout[4] as u8 })[0];
+        w.royal_ring(R_CASTLE_IN, N_CASTLE_IN, &[castle_angle], layout[3] as usize, 3, WALL_OPTS, |_| layout[5] as u8);
         // ring 2: the inner town wall; ring 1: the outer wall and its moat, a drawbridge before each gate
         let inner_gates = w.royal_ring(R_INNER, N_INNER, &INNER_GATES, 4, 3, WALL_OPTS, |_| 3);
         let outer_gate = w.royal_ring(R_OUTER, N_OUTER, &OUTER_GATES, 5, 3, WALL_OPTS, |_| 3)[0];
@@ -157,7 +170,7 @@ impl World {
         for k in 0..26 { let t = k as f32 / 25.0; w.royal_put(RIVER, cx + 10.0 - 10.0 * t, cy - 384.0 + (384.0 - R_MOAT - 4.0) * t, 0, 0, 0); }   // (stopping short of the river itself: the moat keeps its own level, brim-full)
         for &g in &OUTER_GATES { let (ux, uy) = (g.cos(), g.sin()); w.royal_put(DRAWBRIDGE, cx + ux * R_MOAT, cy + uy * R_MOAT, facing(ux, uy), 0, 3); }
         // the royal town
-        w.royal_town(&inner_gates);
+        w.royal_town(&inner_gates, castle_gate);
         // the royal bridge over the river on the king's road, and its bridge-head fort (a gate between two towers in a short wall across the road)
         let m = terrain::march(seed);
         let d = m.deck;
@@ -187,7 +200,7 @@ impl World {
         w.population = 4000;
         // the siege (siege_crown.rs): each stage's gate and the way out of it towards an army coming over the land bridge, the stages in the order it meets them
         let out = |g: (f32, f32)| { let (dx, dy) = (g.0 - cx, g.1 - cy); let l = dx.hypot(dy).max(1e-3); [g.0, g.1, dx / l, dy / l] };
-        let anchors = [bridge_walls[0], bridge_walls[1], [fx, fy, -ux, -uy], out(outer_gate), out(inner_gates[0]), out(castle_gate), [cx, cy - 46.0, 1.0, 0.0]];
+        let anchors = [bridge_walls[0], bridge_walls[1], [fx, fy, -ux, -uy], out(outer_gate), out(inner_gates[0]), out(castle_gate), [keep.0, keep.1, 1.0, 0.0]];
         w.royal = Some(crate::siege_crown::RoyalSiege::new(anchors));
         w.military_tech = siege_crown::ROYAL_TECH;   // (padded armour and spear drill, masonry and drill manuals: well-armed men, not the best of the realm)
         w
@@ -195,7 +208,7 @@ impl World {
 
     /// The town between the castle and the inner wall: streets from each inner gate to the ring street round the castle hill, and the ramp up to the castle gate; on the
     /// squares by the gates a market and a barracks; the cathedral on its square in the south; storehouses, wells, a courthouse and a hospital; houses in rings in between.
-    fn royal_town(&mut self, gates: &[(f32, f32)]) {
+    fn royal_town(&mut self, gates: &[(f32, f32)], castle_gate: (f32, f32)) {
         let (cx, cy) = terrain::ROYAL_CITY;
         let at = |a: f32, r: f32| (cx + a.cos() * r, cy + a.sin() * r);
         let mut taken: Vec<(f32, f32, f32)> = vec![];
@@ -222,7 +235,8 @@ impl World {
         for &(gx, gy) in gates { let a = (gy - cy).atan2(gx - cx); lines.push(((gx - a.cos() * 6.0, gy - a.sin() * 6.0), at(a, 114.0))); }
         let ring: Vec<(f32, f32)> = (0..=48).map(|k| at(k as f32 * TAU / 48.0, 114.0)).collect();
         for w in ring.windows(2) { lines.push((w[0], w[1])); }
-        lines.push((at(CASTLE_GATE, 114.0), at(CASTLE_GATE, R_CASTLE_OUT + 6.0)));
+        let castle_angle = (castle_gate.1 - cy).atan2(castle_gate.0 - cx);
+        lines.push((at(castle_angle, 114.0), at(castle_angle, R_CASTLE_OUT + 6.0)));
         // houses on rings, clear of the streets and the larger buildings
         let street_d = |x: f32, y: f32| lines.iter().map(|&(a, b)| { let (dx, dy) = (b.0 - a.0, b.1 - a.1); let t = (((x - a.0) * dx + (y - a.1) * dy) / (dx * dx + dy * dy).max(1e-6)).clamp(0.0, 1.0); (x - a.0 - dx * t).hypot(y - a.1 - dy * t) }).fold(f32::MAX, f32::min);
         for (ri, r) in [128.0f32, 141.0, 158.0, 171.0, 188.0].into_iter().enumerate() {
@@ -242,6 +256,13 @@ impl World {
 impl World {
     /// The Crown's royal city for this seed (docs/FEUDAL-PLAN.md 3.4.7): a world of its own, laid out by the rules alone, the same on every page.
     pub fn new_royal_city(seed: u64) -> World { World::royal_city(seed) }
+    /// The castle layout shipped with this build.
+    pub fn royal_castle_layout() -> Vec<i32> { CASTLE_LAYOUT.to_vec() }
+
+    /// Generate an isolated editor preview from a validated draft.
+    pub fn preview_royal_castle(seed: u64, layout: &[i32]) -> Option<World> {
+        castle_layout_valid(layout).then(|| World::royal_city_with_layout(seed, layout))
+    }
     /// The king's road of this seed (from where it leaves the old land to the royal city's west gate), as [x, y, ...], and the royal bridge's deck as the last four numbers.
     pub fn royal_road_flat(seed: u64) -> Vec<f32> { let m = terrain::march(seed); m.road.iter().flat_map(|p| [p.0, p.1]).chain(m.deck).collect() }
 }

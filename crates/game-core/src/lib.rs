@@ -4085,6 +4085,10 @@ pub fn rules_fingerprint(seed: u64) -> String {
     let parts = w.state_hash_parts();
     // The water raster and deployment rules affect peers even when this fingerprint's sample village does not encounter them.
     let mut h: u64 = 0xcbf29ce484222325 ^ seed ^ u64::from(terrain::RIVER_LEVEL.to_bits()) ^ 0x46ba7e08 ^ RULES_REVISION.wrapping_mul(0x9E3779B97F4A7C15);
+    for value in royal::CASTLE_LAYOUT {
+        h ^= value as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
     for p in parts { h ^= p; h = h.wrapping_mul(0x100000001b3); }
     format!("{h:016x}")
 }

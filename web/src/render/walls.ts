@@ -277,7 +277,9 @@ export class Walls {
       if (pw > 0) for (const side of [1, -1]) {
         const open = (side === inner ? gaps : ports).some(([a, c]) => s1 > a && s0 < c);
         if (open) continue;
-        const gm = Math.min(g0, g1) + H - 0.04, ph = PARAPET[tier] + 0.04, off = th - pw / 2;
+        const gm = Math.min(g0, g1) + H - 0.04, ph = PARAPET[tier] + 0.04;
+        // A slight coping overhang separates the parapet face from the curtain below.
+        const off = th - pw / 2 + 0.035;
         if (tier === 3) {   // battlements: a merlon 0.62 long, then an embrasure
           const m0 = s0, m1 = Math.min(s1, s0 + 0.62);
           const w0 = W(m0, side * off / th), w1 = W(m1, side * off / th);
@@ -379,8 +381,8 @@ export class Walls {
   private door(b: Builder, x: number, z: number, dx: number, dz: number, floorY: number, tier: number) {
     const nx = -dz, nz = dx, hw = 0.34, h = 1.15 + tier * 0.05, fw = 0.1;
     const q = (w: number, y0: number, y1: number, out: number, col: number[], cx = 0) => { const a = [x + nx * (cx - w) + dx * out, z + nz * (cx - w) + dz * out], c = [x + nx * (cx + w) + dx * out, z + nz * (cx + w) + dz * out]; b.cur = col; this.quad(b, [a[0], y0, a[1]], [c[0], y0, c[1]], [c[0], y1, c[1]], [a[0], y1, a[1]], [0, 0], [0.1, 0], [0.1, 0.1], [0, 0.1]); b.cur = [1, 1, 1]; };
-    q(hw + fw, floorY, floorY + h + fw, 0.004, [1.15, 1.12, 1.05]);   // pale frame
-    q(hw, floorY, floorY + h, 0.012, [0.07, 0.05, 0.04]);              // the dark opening
+    q(hw + fw, floorY, floorY + h + fw, 0.025, [1.15, 1.12, 1.05]);   // pale frame
+    q(hw, floorY, floorY + h, 0.05, [0.07, 0.05, 0.04]);              // the dark opening
   }
 
   /** A gateway: two pillars and a lintel across the opening, in the line of the wall (axis u). */
@@ -398,7 +400,7 @@ export class Walls {
     if (shut) {   // the doors are closed: two heavy timber leaves with iron bands fill the opening between the pillars
       const open = GATE_HALF - pw + 0.12, y0 = g0 - 0.3, y1 = ya + 0.02, gh = y1 - y0, wood: number[] = [0.42, 0.27, 0.15], iron: number[] = [0.2, 0.2, 0.22];
       b.cur = wood; this.obox(b, x, z, ux, uz, open, 0.16, y0, y1, false);
-      b.cur = [0.3, 0.19, 0.1]; this.obox(b, x, z, ux, uz, 0.05, 0.19, y0, y1);   // the seam where the leaves meet
+      b.cur = [0.3, 0.19, 0.1]; this.obox(b, x, z, ux, uz, 0.05, 0.22, y0, y1);   // the seam where the leaves meet
       b.cur = iron; for (const f of [0.22, 0.52, 0.8]) this.obox(b, x, z, ux, uz, open, 0.19, y0 + gh * f - 0.1, y0 + gh * f + 0.1);
       b.cur = [1, 1, 1];
     } else
@@ -524,7 +526,17 @@ export class Walls {
       if (o & 2) this.brazier(b, px + nx * (pw + 0.35), gTop - 1.6 - 0.5, pz + nz * (pw + 0.35));
     }
     if (o & 4 && tier >= 1) for (let k = -3; k <= 3; k++) { const px = x + ux * k * 0.62, pz = z + uz * k * 0.62; b.cur = [0.2, 0.2, 0.22]; this.obox(b, px, pz, 1, 0, 0.04, 0.04, gTop, gTop + 0.55); }
-    if (o & 8 && tier >= 1) { const cx = x + nx * (THICK[tier] / 2 + 1.6), cz = z + nz * (THICK[tier] / 2 + 1.6), gy = this.gy(cx, cz); b.cur = [0.85, 0.75, 0.6]; this.obox(b, cx, cz, ux, uz, 1.1, 0.9, gy - 0.3, gy + 1.9); b.cur = [0.5, 0.35, 0.28]; this.obox(b, cx, cz, ux, uz, 1.35, 1.15, gy + 1.9, gy + 2.1); }
+    if (o & 8 && tier >= 1) {
+      const inside = this.inSide(x, z, nx, nz), roofHalfLength = 1.35, roofHalfDepth = 1.15;
+      // Put the hut behind a pillar, keeping the roof overhang clear of the passage.
+      const along = inside * (GATE_HALF + Math.max(0, roofHalfLength - pw) + 0.1);
+      const back = inside * (pw + roofHalfDepth + 0.1);
+      const cx = x + ux * along + nx * back, cz = z + uz * along + nz * back, gy = this.gy(cx, cz);
+      b.cur = [0.85, 0.75, 0.6];
+      this.obox(b, cx, cz, ux, uz, 1.1, 0.9, gy - 0.3, gy + 1.9);
+      b.cur = [0.5, 0.35, 0.28];
+      this.obox(b, cx, cz, ux, uz, roofHalfLength, roofHalfDepth, gy + 1.9, gy + 2.1);
+    }
     b.cur = [1, 1, 1];
   }
 

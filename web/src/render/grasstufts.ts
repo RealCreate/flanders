@@ -14,6 +14,7 @@ type Disc = { x: number; z: number; r: number };
 type Trail = { ax: number; az: number; bx: number; bz: number; r: number };
 
 const BLADES = 9;
+const DENSE_RADIUS = 42;
 /** Grid of candidate spots (a clump is jittered inside its cell). */
 const CELL = 1.25;
 
@@ -51,6 +52,7 @@ export class GrassTufts {
   private clear: Disc[] = []; private lines: Trail[] = [];
   private dirty = true;
   private m = new THREE.Matrix4(); private q = new THREE.Quaternion(); private p = new THREE.Vector3(); private s = new THREE.Vector3(); private c = new THREE.Color(); private grey = new THREE.Color();
+  private straw = new THREE.Color(0xd8c870);
   private up = new THREE.Vector3(0, 1, 0);
 
   constructor(private terrain: Terrain, max = 9000) {
@@ -96,7 +98,30 @@ export class GrassTufts {
       d: this.clear.filter(c => c.x + c.r > x0 && c.x - c.r < x1 && c.z + c.r > z0 && c.z - c.r < z1),
       l: this.lines.filter(l => Math.max(l.ax, l.bx) + l.r > x0 && Math.min(l.ax, l.bx) - l.r < x1 && Math.max(l.az, l.bz) + l.r > z0 && Math.min(l.az, l.bz) - l.r < z1),
     });
-    const masks = near(fx - R, fz - R, fx + R, fz + R);
+    const nearby = near(fx - R - 1, fz - R - 1, fx + R + 1, fz + R + 1);
+    const maskCell = 16, buckets = new Map<number, typeof nearby>();
+    const rowWidth = Math.ceil(2 * R / maskCell) + 2;
+    const minX = Math.floor((fx - R) / maskCell), minZ = Math.floor((fz - R) / maskCell);
+    const masksAt = (x: number, z: number) => {
+      const col = Math.floor(x / maskCell), row = Math.floor(z / maskCell);
+      const key = col - minX + (row - minZ) * rowWidth;
+      const existing = buckets.get(key);
+      if (existing) return existing;
+      const x0 = col * maskCell, z0 = row * maskCell, x1 = x0 + maskCell, z1 = z0 + maskCell;
+      const bucket = {
+        d: nearby.d.filter(c => {
+          const r = grassClear(c.r) + 0.6;
+          return c.x + r > x0 && c.x - r < x1 && c.z + r > z0 && c.z - r < z1;
+        }),
+        l: nearby.l.filter(l => {
+          const r = l.r + 0.8;
+          return Math.max(l.ax, l.bx) + r > x0 && Math.min(l.ax, l.bx) - r < x1
+            && Math.max(l.az, l.bz) + r > z0 && Math.min(l.az, l.bz) - r < z1;
+        }),
+      };
+      buckets.set(key, bucket);
+      return bucket;
+    };
     const paint = this.terrain.paint, max = this.mesh.instanceMatrix.count;
     let n = 0;
     const i0 = Math.floor((fx - R) / CELL), i1 = Math.ceil((fx + R) / CELL), j0 = Math.floor((fz - R) / CELL), j1 = Math.ceil((fz + R) / CELL);
@@ -108,12 +133,15 @@ export class GrassTufts {
       // patchy: broad drifts of grass and bare-ish lawn, thicker on painted meadow
       const drift = Math.sin(x * 0.09 + Math.sin(z * 0.05) * 2) * Math.cos(z * 0.08 - x * 0.03) * 0.5 + 0.5;
       const want = kind === 2 ? 0.85 : kind === 1 || kind === 6 ? 0.7 : kind === 7 ? 0.25 : 0.12 + drift * 0.5;
-      if (hash(i, j, 3) > want) continue;
+      // Keep meadow detail up close and spread the same instance budget across the distance.
+      const distanceDensity = 1 - 0.88 * THREE.MathUtils.smoothstep(d, DENSE_RADIUS, DENSE_RADIUS + 22);
+      if (hash(i, j, 3) > want * distanceDensity) continue;
       const h = this.terrain.heightAt(x, z);
       if (h < 0.9) continue;
       if (this.terrain.slopeAt(x, z) > 0.45) continue;
       this.terrain.groundColour(x, z, this.c);
       if (!kind && this.c.g - Math.max(this.c.r, this.c.b) < 0.015) continue;   // only on green ground: not on sand, rock, dirt, pads or snow
+      const masks = masksAt(x, z);
       if (masks.d.some(c => (x - c.x) ** 2 + (z - c.z) ** 2 < (grassClear(c.r) + 0.6) ** 2)) continue;
       if (masks.l.some(l => { const dx = l.bx - l.ax, dz = l.bz - l.az, p = Math.max(0, Math.min(1, ((x - l.ax) * dx + (z - l.az) * dz) / (dx * dx + dz * dz || 1))); return (x - l.ax - dx * p) ** 2 + (z - l.az - dz * p) ** 2 < (l.r + 0.8) ** 2; })) continue;
       const fade = 1 - Math.max(0, (d - R * 0.75) / (R * 0.25));   // smaller towards the edge, so the ring does not show
@@ -124,7 +152,7 @@ export class GrassTufts {
       this.m.compose(this.p, this.q, this.s); this.mesh.setMatrixAt(n, this.m);
       // the ground's own colour, a little brighter; dry meadow straw-coloured
       if (g) this.c.setHex(g.hex);
-      if (kind === 2) this.c.lerp(new THREE.Color(0xd8c870), 0.35);
+      if (kind === 2) this.c.lerp(this.straw, 0.35);
       { const l = this.c.r * 0.2126 + this.c.g * 0.7152 + this.c.b * 0.0722; this.c.lerp(this.grey.setRGB(l, l, l), 0.18); }   // a touch less saturated, as the shaded ground under it
       this.c.multiplyScalar(0.9 + hash(i, j, 7) * 0.16);
       this.mesh.setColorAt(n, this.c);

@@ -278,3 +278,26 @@ fn dump_bridge_width() {
         println!("seed {seed}: {}", row.join(" "));
     }
 }
+
+#[test]
+fn the_castle_editor_uses_the_shipped_rules_and_updates_siege_anchors() {
+    let shipped = World::royal_castle_layout();
+    assert!(World::preview_royal_castle(1337, &shipped[..8]).is_none());
+    let mut layout = shipped.clone();
+    layout[2] = 0;
+    assert!(World::preview_royal_castle(1337, &layout).is_none());
+    let city = World::royal_city(1337);
+    let unchanged = World::preview_royal_castle(1337, &shipped).unwrap();
+    assert_eq!(city.state_hash(), unchanged.state_hash());
+
+    let layout = [1, 180, 8, 6, 3, 2, 8, -42, 3];
+    let edited = World::preview_royal_castle(1337, &layout).unwrap();
+    let (cx, cy) = terrain::ROYAL_CITY;
+    let keep = edited.buildings.iter().find(|building| building.kind == KEEP).unwrap();
+    assert_eq!((keep.x, keep.y, keep.rot), (cx + 8.0, cy - 42.0, 3));
+    assert_eq!(&edited.royal_front(6)[2..], &[keep.x, keep.y]);
+    let gate = edited.royal_front(5);
+    assert!((gate[2] - (cx - royal::R_CASTLE_OUT)).abs() < 0.1);
+    assert!((gate[3] - cy).abs() < 0.1);
+    assert_ne!(city.state_hash(), edited.state_hash());
+}

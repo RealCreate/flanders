@@ -862,12 +862,16 @@ const townhall: Model = b => {
     b.box(2 * X + 4, 3, 2 * Z + 4, m.darkstone, 0, -3, 0);
     b.box(2 * X + 4, 0.2, 2 * Z + 4, m.stone, 0, 0, 0);   // (as wide as the plinth: its top would otherwise lie in the ground beside the slab and flicker)
     b.box(2 * X - 1, 0.04, 2 * Z - 1, lawn, 0, Y, 0);
-    b.box(4.4, 0.06, Z + 5.4 - 2.4, gravel, 0, Y, (Z + 5.4 + 2.4) / 2); b.box(2 * X - 3, 0.06, 2.4, gravel, 0, Y, 6.3);
+    b.box(4.4, 0.06, Z + 5.4 - 2.4, gravel, 0, Y, (Z + 5.4 + 2.4) / 2);
+    for (const side of [-1, 1]) {
+      const length = X - 1.5 - 2.2;
+      b.box(length, 0.06, 2.4, gravel, side * (length / 2 + 2.2), Y, 6.3);
+    }
     // ---- the outer curtain wall, with sixteen towers
-    b.box(2 * X, wh, 1.4, m.stone, 0, 0, -Z); merlons(-X, -Z - 0.3, X, -Z - 0.3, wh, 2.2);
+    b.box(2 * X + 1.4, wh, 1.4, m.stone, 0, 0, -Z); merlons(-X, -Z - 0.3, X, -Z - 0.3, wh, 2.2);
     for (const sx of [-1, 1]) {
-      b.box(1.4, wh, 2 * Z, m.stone, sx * X, 0, 0); merlons(sx * (X + 0.3), -Z, sx * (X + 0.3), Z, wh, 2.2);
-      const fw = X - 3.6; b.box(fw, wh, 1.4, m.stone, sx * (3.6 + fw / 2), 0, Z); merlons(sx * 3.6, Z + 0.3, sx * X, Z + 0.3, wh, 2.2);
+      b.box(1.4, wh, 2 * Z - 1.4, m.stone, sx * X, 0, 0); merlons(sx * (X + 0.3), -Z, sx * (X + 0.3), Z, wh, 2.2);
+      const fw = X + 0.7 - 3.6; b.box(fw, wh, 1.4, m.stone, sx * (3.6 + fw / 2), 0, Z); merlons(sx * 3.6, Z + 0.3, sx * X, Z + 0.3, wh, 2.2);
     }
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) round(sx * X, sz * Z, 3.1, wh + 6.2, 4.4);                      // four great corner towers
     for (const sx of [-1, 1]) { for (const z of [-9.5, 0, 9.5]) round(sx * X, z, 1.9, wh + 3.0, 2.8, false); round(sx * 11, -Z, 1.9, wh + 3.0, 2.8, false); round(sx * 12, Z, 1.9, wh + 3.0, 2.8, false); }
@@ -907,7 +911,9 @@ const townhall: Model = b => {
     for (const y of [10, 12.6]) for (const x of [-1.6, 1.6]) b.window(x, y, dz + 3.56, 0, 0.5, 1.2);
     b.cyl(2.2, 2.3, 1.2, m.darkstone, 0, 15.2, dz, 14); b.cone(2.4, 5.6, m.slate, 0, 16.4, dz, 14); b.sphere(0.4, m.gold, 0, 22.2, dz); b.flag(0, 22.5, dz, 3.4, 2.5);
     // ---- the palace court: lawns, hedged flower beds, gravel paths and a fountain
-    b.box(19, 0.05, 8.4, lawn, 0, Y, -2.3); b.box(2.4, 0.07, 8.4, gravel, 0, Y, -2.3); b.box(19, 0.07, 2.0, gravel, 0, Y, -2.3);
+    b.box(19, 0.05, 8.4, lawn, 0, Y, -2.3);
+    b.box(2.4, 0.07, 8.4, gravel, 0, Y, -2.3);
+    for (const side of [-1, 1]) b.box(8.3, 0.07, 2.0, gravel, side * 5.35, Y, -2.3);
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
       const cx = sx * 5.2, cz = -2.3 + sz * 3.0;
       for (const [w, d, x, z] of [[4.2, 0.4, 0, -1.2], [4.2, 0.4, 0, 1.2], [0.4, 2.0, -2.1, 0], [0.4, 2.0, 2.1, 0]] as const) b.box(w, 0.5, d, hedge, cx + x, Y, cz + z);
