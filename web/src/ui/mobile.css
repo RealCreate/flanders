@@ -144,6 +144,7 @@ body.mobile .chip { padding: 6px 12px; font-size: 15px; }
 body.mobile .btn.small, body.mobile .pbtn.small { min-height: 40px; padding: 6px 12px; }
 body.mobile #minimap-card .btn.small { font-size: 0; gap: 0; min-width: var(--tap); height: var(--tap); padding: 0; display: grid; place-items: center; background: #2a2017ee; box-shadow: 0 4px 14px #0008; }
 body.mobile #minimap-card .btn.small svg { width: 22px; height: 22px; }
+body.mobile #minimap-card .btn.small { flex: none; }   /* (they shrank to 40 px in a short column on a 360 px Android phone: audit 2026-12-09 G9) */
 body.mobile #minimap-card > div { display: flex; flex-direction: column; gap: 6px; }
 body.mobile .card { padding: 10px 12px; }
 body.mobile .card .key { display: none; }   /* keyboard shortcut hints mean nothing without a keyboard */
@@ -401,3 +402,19 @@ body.phone #cats { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; scro
   -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 22px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 22px), transparent); }
 body.phone #cats::-webkit-scrollbar { display: none; }
 body.phone #cats .chip { flex: none; }
+/* (flex took away the summary's own disclosure triangle: draw it, as the other sections show theirs) */
+body.mobile #muster-box > summary { list-style: none; gap: 8px; }
+body.mobile #muster-box > summary::-webkit-details-marker { display: none; }
+body.mobile #muster-box > summary::before { content: '▸'; color: var(--ink-soft); }
+body.mobile #muster-box[open] > summary::before { content: '▾'; }
+
+/* ---- a phone with the sheet opened again while a building is being placed (to pick another, say): the hint, the shape bar and the touch tools stacked above
+   the open sheet ran up under the top bar, and Build here, Rotate and Cancel sat behind the status pills (found re-checking audit 2026-12-09). With the sheet
+   open only the tools stay; the hint and the shapes come back when it folds. */
+body.phone:has(#ledger:not(.min)):has(#touch-tools:not([hidden])) #tool-dock :is(#hint, #penbar, #levelbar) { display: none; }
+
+/* ---- a tablet on its side is short (746 px on an iPad in a Safari tab): the guide card, anchored above the minimap, reaches up over the Goals card. While the
+   guide is up it gives the same first steps, so the Goals card waits (found re-checking audit 2026-12-09 G12; it was hidden under the guide before as well). */
+@media (orientation: landscape) and (max-height: 860px) {
+  body.tablet.guide-up #goals { display: none; }
+}
