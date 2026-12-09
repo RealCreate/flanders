@@ -182,7 +182,9 @@ table.res td.r { text-align: right; }
 .overlay { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: radial-gradient(ellipse at center, #2a2017cc, #120c07f2); }
 .overlay.clear { background: #0007; backdrop-filter: blur(3px); }
 .sheet { width: min(560px, 92vw); max-height: 88vh; overflow: auto; background: var(--paper); color: var(--ink); border-radius: 3px; padding: 26px 30px 24px; box-shadow: 0 24px 80px #000c, inset 0 0 80px rgba(150,115,60,.22); border: 1px solid #0006; display: flex; flex-direction: column; gap: 12px; user-select: none; }
-body:has(#realm-help:not([hidden])) #tutorial { visibility: hidden; }
+/* the guide card stands above the map and the panels, but never above a pop-up page: on a computer it covered the left of Settings, the players' list and the
+   world map, and took the clicks there (audit 2026-12-09 G1) */
+body:has(.overlay:not([hidden])) #tutorial { visibility: hidden; }
 #realm-help .sheet { overflow: hidden; max-height: 88dvh; }
 .realm-help-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .realm-help-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 8px; }
