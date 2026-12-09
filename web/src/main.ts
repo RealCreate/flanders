@@ -9,6 +9,7 @@ import '@fontsource/alegreya-sans/700.css';
 import './ui/style.css';
 import './ui/mobile.css';
 import { sceneIsStill, skipFrame } from './idle';
+import { attackTargetsFromLog, keepLiving, sanitizeOrders, type ArmyOrders } from './armyorders';
 import { clockGap, owe, ticksThisFrame } from './clock';
 import { initViewport, viewW, viewH, keepSizeForKeyboard } from './viewport';
 import { initDevice, deviceClass, touchDefaults, touchLimits, isTouchDevice } from './device';
@@ -403,7 +404,7 @@ function saveFailed(why: string) {
 }
 function writeSave() {
   if (resetting || replay?.target === lv || commitsInFlight > 0) return;
-  const d: SaveData = { site: mySite, name: myName, log: myLog.slice(), savedAt: Date.now(), tick: Number(lv.world.tick()), steward: watch.mode, paused: speed === 0, v: SYNC_PROTOCOL, rules: myRules, epoch: myEpoch, restartedAt: lastRestartAt };
+  const d: SaveData = { site: mySite, name: myName, log: myLog.slice(), savedAt: Date.now(), tick: Number(lv.world.tick()), steward: watch.mode, paused: speed === 0, v: SYNC_PROTOCOL, rules: myRules, epoch: myEpoch, restartedAt: lastRestartAt, orders: armyOrders() };
   if (saveStore.broken) {   // no IndexedDB here: the whole history in localStorage, as before
     try { localStorage.setItem(saveKey(), JSON.stringify(d)); storedN = d.log.length; } catch (e) { saveFailed((e as Error)?.name || 'localStorage refused it'); }
     return;
@@ -822,7 +823,7 @@ function showFreshVillage() {
   const o = siteOrigin(mySite);
   showWorld(lv, lv.world, true);
   deposits.sync(lv.world.deposits_flat(), lv.world.deposits_asleep()); deposits.attach(lv.world.buildings_flat());
-  selectedIdx = null; selectedDet = null; selectedRuin = null; selectedPlace = null; visitOnArrival.clear(); selectKind(null); attackTargets.clear(); lentBridges = new Set();
+  selectedIdx = null; selectedDet = null; selectedRuin = null; selectedPlace = null; visitOnArrival.clear(); joinUps.clear(); joinTries.clear(); crownMarch.clear(); selectKind(null); attackTargets.clear(); lentBridges = new Set();
   updateSelection(); updateHud(); updateGoals(); refreshAll();
   rig.focus(o.x, o.z, 75);
   for (const r of rivals.values()) chainTo(r);   // the invisible roads to the other villages went with the old village
@@ -1451,6 +1452,24 @@ const pendingArmyOrders = new Map<number, symbol>();
 /** Armies marching to join another (a merge ordered from too far off): army → the army it joins once it is there. */
 const joinUps = new Map<number, number>();
 const joinTries = new Map<number, number>();
+/** The orders above that the core does not keep, for the save (audit 2026-12-09 B2; see armyorders.ts). */
+function armyOrders(): ArmyOrders {
+  return {
+    visit: [...visitOnArrival].map(([id, p]) => [id, p.x, p.z]),
+    join: [...joinUps].map(([id, to]) => [id, to, joinTries.get(id) ?? 0]),
+    crown: [...crownMarch],
+  };
+}
+/** After loading: march targets from the history, the rest from the save, for the armies still in the field. */
+function restoreArmyOrders(targets: Map<number, string>, stored: ArmyOrders) {
+  const f = lv.world.det_flat(), alive = new Set<number>();
+  for (let o = 0; o < f.length; o += 17) alive.add(f[o]);
+  const o = keepLiving(stored, alive);
+  for (const [id, key] of targets) if (alive.has(id)) attackTargets.set(id, key);
+  for (const [id, x, z] of o.visit) visitOnArrival.set(id, { x, z });
+  for (const [id, to, tries] of o.join) { joinUps.set(id, to); if (tries) joinTries.set(id, tries); }
+  for (const id of o.crown) crownMarch.add(id);
+}
 
 function cancelMarchPreview() {
   previewWanted = null;
@@ -2053,8 +2072,9 @@ async function startGame(name: string, username: string, pve = false) {
   await warmNavigationInSlices(warm_navigation_step, seedBig, { onProgress: f => ui.progress(50 + Math.round(f * 9), 'Mapping the roads…') });
   ui.progress(60, 'Gathering your villagers…'); await nextFrame();
   // your village: restore from the last visit, or found a new one
-  type SavedFile = { site: number; name: string; log: Signed[]; savedAt: number; tick: number; steward?: StewardMode; paused?: boolean; v?: number; rules?: string; epoch?: number; restartedAt?: number | null };
+  type SavedFile = { site: number; name: string; log: Signed[]; savedAt: number; tick: number; steward?: StewardMode; paused?: boolean; v?: number; rules?: string; epoch?: number; restartedAt?: number | null; orders?: unknown };
   let saved: SavedFile | null = null;
+  let loggedTargets = new Map<number, string>();
   try { saved = await migrateSave(saveStore, localStorage, saveKey()) as SavedFile | null; } catch { /* ignore */ }
   try { void navigator.storage?.persist?.(); } catch { /* not offered: the browser may clear the village under storage pressure */ }
   let storedAtLoad = 0;
@@ -2070,6 +2090,7 @@ async function startGame(name: string, username: string, pve = false) {
   if (saved) {
     const entries = validSavedLog(saved.log);
     for (const s of entries) { myLog.push(s.signed); cmdN = Math.max(cmdN, s.cmd.n + 1); }
+    loggedTargets = attackTargetsFromLog(entries.map(e => e.cmd));
     storedN = Math.min(storedAtLoad, myLog.length); if (myLog.length > storedN) save();   // (what a pagehide left pending goes into the store now)
     myEpoch = entries.length ? entries[0].cmd.e ?? 0 : 0; lastRestartAt = typeof saved.restartedAt === 'number' ? saved.restartedAt : null;
     sharedCount = countShared(entries);
@@ -2085,6 +2106,7 @@ async function startGame(name: string, username: string, pve = false) {
     console.info(`Replayed your history: ${rep.timing.commands} commands and ${rep.timing.ticks} ticks in ${Math.round(rep.timing.totalMs)} ms (ticks alone ${Math.round(rep.timing.stepMs)} ms; slowest commands: ${slow || 'none'}).`);
   }
   lv = new Village(w, 'me', myName, true, shared, 0x2f5fa8); lv.foeColor = foeColorOf; villagesChanged();
+  restoreArmyOrders(loggedTargets, sanitizeOrders(saved?.orders));
   if (saved?.paused === true) speed = 0;
   watch.mode = saved?.steward === 'steward' ? 'steward' : 'pause';
   if (!w.estate_active()) {
